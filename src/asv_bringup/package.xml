@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>asv_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files, per-hull/course/day configuration and udev rules for the RoboBoat ASV.</description>
+  <maintainer email="arkoach01@gmail.com">Apon</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>asv_description</exec_depend>
+  <exec_depend>vn200_driver</exec_depend>
+  <exec_depend>attitude_tf</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <!-- rviz2 is optional (rviz:=true), usually run on a laptop, so it is not a dependency. -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

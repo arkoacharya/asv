@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!--
+  ASV robot description. Sensor positions are NOT written here: they are read from the
+  per-hull extrinsics file (asv_bringup/config/boat/extrinsics.yaml), the single source of
+  truth that the launch files also use (for example to program the VN-200 antenna offset).
+
+  Frame tree (see docs/architecture):
+    map -> odom -> base_footprint          (EKFs; x, y, yaw only)
+    base_footprint -> base_link            (attitude_tf; roll and pitch, 200 Hz)
+    base_link -> sensor frames             (this file, static)
+  base_link: hull centreline, at the waterline, under the centre of gravity; x fwd, y left, z up.
+-->
+<robot name="asv" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="extrinsics" default="$(find asv_description)/config/extrinsics_example.yaml"/>
+  <xacro:property name="ext" value="${xacro.load_yaml('$(arg extrinsics)')}"/>
+  <xacro:property name="hull" value="${ext['hull']}"/>
+
+  <xacro:macro name="fixed_frame" params="name">
+    <link name="${name}"/>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="${' '.join(str(v) for v in ext[name]['xyz'])}"
+              rpy="${' '.join(str(v) for v in ext[name]['rpy'])}"/>
+    </joint>
+  </xacro:macro>
+
+  <link name="base_link">
+    <visual>
+      <!-- Hull box for RViz: sits with its bottom at draft below the waterline. -->
+      <origin xyz="0 0 ${hull['height'] / 2 - hull['draft']}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${hull['length']} ${hull['beam']} ${hull['height']}"/>
+      </geometry>
+      <material name="hull_white">
+        <color rgba="0.92 0.92 0.92 0.8"/>
+      </material>
+    </visual>
+  </link>
+
+  <xacro:fixed_frame name="vn200_link"/>
+  <xacro:fixed_frame name="vn200_gnss"/>
+</robot>

@@ -1,0 +1,8 @@
+# VectorNav VN-200 on its USB-serial cable -> /dev/asv/vn200
+# Installed by scripts/setup_vn200_host.sh, which fills in the adapter's IDs and serial number
+# so the name never depends on plug-in order.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="@VENDOR@", ATTRS{idProduct}=="@PRODUCT@", ATTRS{serial}=="@SERIAL@", SYMLINK+="asv/vn200", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# FTDI adapters batch incoming bytes for up to 16 ms by default; 1 ms keeps the link prompt.
+# (The driver also requests low-latency mode itself; this covers every other program.)
+ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"

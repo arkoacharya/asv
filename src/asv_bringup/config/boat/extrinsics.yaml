@@ -1,0 +1,28 @@
+# Sensor mounting on THIS hull. Single source of truth for the URDF and for anything a
+# sensor needs to know about its own mounting (e.g. the VN-200 GNSS antenna offset).
+#
+# base_link: hull centreline, at the static waterline, directly under the centre of gravity.
+# Axes REP-103: x toward the bow, y to port, z up. xyz in metres, rpy in radians.
+#
+# Measure with a tape from base_link to each sensor's reference point:
+#   vn200_link  the VN-200 case origin printed on its label (centre of the IMU), axes = its
+#               printed x-axis forward; if its label faces up and x points to the bow, rpy = 0.
+#   vn200_gnss  phase centre of the antenna feeding the VN-200 (centre of the antenna top).
+#
+# Set measured: true after measuring. Until then the launch file will not program the
+# antenna offset into the VN-200 (a wrong lever arm is worse than none).
+measured: false
+
+hull:
+  length: 1.0
+  beam: 0.6
+  height: 0.25
+  draft: 0.08
+
+vn200_link:
+  xyz: [0.00, 0.00, 0.15]
+  rpy: [0.0, 0.0, 0.0]
+
+vn200_gnss:
+  xyz: [0.00, 0.00, 0.60]
+  rpy: [0.0, 0.0, 0.0]

@@ -1,0 +1,48 @@
+# VN-200 driver and attitude_tf parameters for this hull.
+# The GNSS antenna offset is NOT set here: the launch file computes it from extrinsics.yaml
+# so the URDF and the VN-200's own configuration can never disagree.
+
+/**/vn200:
+  ros__parameters:
+    port: /dev/asv/vn200            # udev symlink, see asv_bringup/udev
+    baud: 921600                    # outputs use ~19% of this link; 115200 cannot carry them
+    async_port: 3                   # emit on both VN-200 serial ports (works whichever is wired)
+
+    # Output rates as divisors of 800 Hz.
+    rate_divisors:
+      fast: 4                       # 200 Hz attitude + IMU: attitude_tf, LiDAR deskew, wave estimator
+      ins: 16                       # 50 Hz INS solution: cross-check only
+      gnss: 80                      # 10 Hz polling of the 5 Hz receiver; repeats are dropped
+
+    # INS Basic Configuration (register 67). Written only if different, then saved to flash
+    # once (the unit resets and the driver reconnects automatically).
+    ins:
+      manage: true
+      scenario: 2                   # GNSS/INS without barometer: altitude is irrelevant on water,
+                                    # and pressure inside a sealed box drifts with temperature
+      ahrs_aiding: true             # magnetometer keeps INS heading stable when the boat is slow;
+                                    # heading couples into roll/pitch under wave accelerations
+
+    persist_if_changed: true
+
+    frame_id: vn200_link
+    gnss_frame_id: vn200_gnss
+    time_source: device             # VN-200 clock mapped to host time; 'receive' for debugging only
+
+    # The architecture never uses VN-200 heading (magnetometer/motion based). Its yaw variance
+    # is inflated so no consumer can accidentally rely on it. Roll/pitch are unaffected.
+    trust_yaw: false
+
+    angular_velocity_stddev: 0.002  # rad/s
+    linear_acceleration_stddev: 0.03  # m/s^2
+    stale_timeout_s: 0.25
+    reconnect_timeout_s: 2.0
+    realtime_priority: 0            # set e.g. 80 once rtprio limits are configured for the user
+
+/**/attitude_tf:
+  ros__parameters:
+    imu_topic: /vn200/imu
+    parent_frame: base_footprint
+    child_frame: base_link
+    base_link_height_m: 0.0         # base_link is defined at the waterline
+    stale_timeout_s: 0.1
