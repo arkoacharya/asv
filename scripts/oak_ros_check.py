@@ -45,7 +45,7 @@ class Probe(Node):
         for topic, typ, hz in TOPICS:
             if typ is None:
                 continue
-            self.stats[topic] = {'arrivals': [], 'ages': [], 'valid': [], 'hz': hz}
+            self.stats[topic] = {'arrivals': [], 'ages': [], 'valid': [], 'hz': hz, 'size': ''}
             self.create_subscription(typ, topic, self._cb(topic), qos_profile_sensor_data)
 
     def _cb(self, topic):
@@ -53,6 +53,8 @@ class Probe(Node):
             now = self.get_clock().now().nanoseconds
             s = self.stats[topic]
             s['arrivals'].append(time.monotonic())
+            if hasattr(msg, 'width') and hasattr(msg, 'height'):
+                s['size'] = '%dx%d' % (msg.width, msg.height)
             stamp = getattr(msg, 'header', None)
             if stamp is not None:
                 st = stamp.stamp.sec * 1_000_000_000 + stamp.stamp.nanosec
@@ -96,7 +98,7 @@ def main():
     c1, dt = cpu_times(), time.monotonic() - t0
 
     print('\n== Topics over %.0f s' % dt)
-    print('%-28s %8s %8s %10s %10s %8s' % ('topic', 'rate', 'expect', 'age p50', 'age p95', 'valid'))
+    print('%-28s %8s %8s %10s %10s %8s %10s' % ('topic', 'rate', 'expect', 'age p50', 'age p95', 'valid', 'size'))
     for topic, s in node.stats.items():
         n = len(s['arrivals'])
         rate = (n - 1) / (s['arrivals'][-1] - s['arrivals'][0]) if n > 1 else 0.0
@@ -104,7 +106,7 @@ def main():
         p95 = '%.0f ms' % np.percentile(s['ages'], 95) if s['ages'] else '-'
         valid = '%.0f %%' % np.mean(s['valid']) if s['valid'] else '-'
         flag = '' if n and rate >= 0.8 * s['hz'] else '  <-- low' if n else '  (none)'
-        print('%-28s %6.1f Hz %6.0f %10s %10s %8s%s' % (topic, rate, s['hz'], p50, p95, valid, flag))
+        print('%-28s %6.1f Hz %6.0f %10s %10s %8s %10s%s' % (topic, rate, s['hz'], p50, p95, valid, s['size'], flag))
 
     print('\n== CPU (100 %% = one core; %d cores)' % os.cpu_count())
     for pid, (name, t) in sorted(c1.items(), key=lambda x: x[1][0]):

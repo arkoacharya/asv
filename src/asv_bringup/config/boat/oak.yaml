@@ -6,7 +6,7 @@
 # Topics (node name "oak", no namespace):
 #   /oak/rgb/image_raw/ffmpeg   ffmpeg_image_transport_msgs/FFMPEGPacket  H.265, 1920x1200, 30 Hz
 #   /oak/rgb/camera_info        sensor_msgs/CameraInfo                    every colour frame
-#   /oak/stereo/image_raw       sensor_msgs/Image 16UC1 (mm)              1280x800, 10 Hz, aligned to colour
+#   /oak/stereo/image_raw       sensor_msgs/Image 16UC1 (mm)              1920x1200, 10 Hz, aligned to colour
 #   /oak/stereo/camera_info     sensor_msgs/CameraInfo
 # Both carry frame_id oak_rgb_camera_optical_frame and the mid-exposure capture time.
 
@@ -86,10 +86,12 @@
       i_brightness_filter_max_brightness: 250  # sun glints saturate and match anything
       i_enable_temporal_filter: false  # would smear depth while the hull rocks
       i_enable_spatial_filter: false   # ranging takes a median in each box anyway
-      # Factor 1 does no decimation; enabling the filter is what makes the driver call
-      # setOutputSize(i_width, i_height), so aligned depth is 1280x800 (2 MB) instead of
-      # the colour camera's 1920x1200 (4.6 MB per frame).
-      i_enable_decimation_filter: true
+      # OFF (E-010). It was on (factor 1) only because that makes the driver call
+      # setOutputSize(1280, 800), but the filter pass costs the stereo engine ~3x: depth fell to
+      # ~4 fps with ~2.6 s of queue. Measured off: 9.9 Hz, 234 ms, same 65 % fill. Aligned
+      # depth is now the colour camera's 1920x1200 (4.6 MB a frame); matching still runs at
+      # 1280x800, so range precision is unchanged (C-014).
+      i_enable_decimation_filter: false
       i_decimation_filter_decimation_factor: 1
       i_add_exposure_offset: true
       i_exposure_offset: 1
@@ -117,7 +119,7 @@
     backoff_initial_s: 10.0
     backoff_max_s: 120.0
     window_s: 10.0
-    age_warn_ms: 250.0
+    age_warn_ms: 300.0          # depth 1920x1200 through ROS: ~235 ms (E-010)
     age_error_ms: 400.0         # a saturated stereo engine shows up as ~450 ms depth age (E-007)
     temp_warn_c: 85.0
     temp_error_c: 100.0

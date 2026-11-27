@@ -1,7 +1,7 @@
 # OAK-D LR integration
 
 The OAK-D LR gives the boat **colour images for detection** (1920x1200, 30 Hz, encoded to
-H.265 on the camera) and **stereo depth aligned to the colour image** (1280x800, 10 Hz,
+H.265 on the camera) and **stereo depth aligned to the colour image** (1920x1200, 10 Hz,
 15 cm baseline) for ranging buoys under ~15 m. Its IMU and its neural engine are not used:
 the VN-200 is the IMU, and detection runs on the Orin GPU (see the architecture).
 
@@ -25,7 +25,7 @@ What runs:
 | `/oak/rgb/image_raw/ffmpeg` | `ffmpeg_image_transport_msgs/FFMPEGPacket` | 30 Hz | H.265, 1920x1200, keyframe every second. `rgb:=raw` publishes `/oak/rgb/image_raw` (bgr8) instead |
 | `/oak/rgb/camera_info` | `sensor_msgs/CameraInfo` | 30 Hz | One per frame. Image is undistorted on the camera: K only, D = 0 |
 | `/oak/stereo/image_raw` | `sensor_msgs/Image` 16UC1 | 10 Hz | Depth in mm along the optical axis, aligned to colour, 0 = invalid |
-| `/oak/stereo/camera_info` | `sensor_msgs/CameraInfo` | 10 Hz | Colour camera's intrinsics at 1280x800 |
+| `/oak/stereo/camera_info` | `sensor_msgs/CameraInfo` | 10 Hz | Colour camera's intrinsics at 1920x1200 (depth is aligned to colour) |
 | `/oak/status` | `asv_interfaces/CameraStatus` | 1 Hz | link state, level, per-stream rate/gap/latency, chip temperature, restarts |
 | `/oak_horizon_ae/region` | `sensor_msgs/RegionOfInterest` | 2 Hz | Current exposure band, sensor pixels |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | 1 Hz | `oak: sys_logger` (driver), `oak_monitor: streams / timing / device` |
@@ -133,7 +133,7 @@ Exit checks:
 ros2 topic hz /oak/rgb/camera_info                # ~30
 ros2 topic hz /oak/stereo/camera_info             # ~10
 ros2 topic echo /oak/status --once                # level 0, link 1, age_p50_ms ~50-110, chip < 85
-ros2 topic echo /oak/stereo/camera_info --once | grep -E "width|height"   # 1280 / 800
+ros2 topic echo /oak/stereo/camera_info --once | grep -E "width|height"   # 1920 / 1200
 ros2 run tf2_ros tf2_echo base_footprint oak_rgb_camera_optical_frame
 ros2 topic echo /oak_horizon_ae/region            # y_offset moves when you rock the boat
 ```
@@ -260,7 +260,11 @@ false matches at buoy edges. Brightness filter at 250: sun glints are saturated 
 anything. Threshold 0.5-30 m: beyond 30 m sigma exceeds 2 m. Speckle filter: isolated
 wave-crest matches. Temporal filter off: it smears depth while the hull rocks. Spatial
 filter off: ranging takes the median of valid pixels in each box anyway. Depth is
-aligned to colour on the camera, at 1280x800 (2 MB a frame) rather than 1920x1200.
+aligned to colour on the camera. It was meant to come out at 1280x800 (2 MB a frame) by
+enabling the decimation filter at factor 1, but through the ROS driver that filter cut the
+stereo engine to ~4 fps with ~2.6 s of queue (E-010, A/B table in PROJECT_MEMORY.md); with it
+off, depth runs at 9.9 Hz / 234 ms and comes out at the colour size, 1920x1200 (4.6 MB a frame,
+~46 MB/s). Matching still runs at 1280x800, so range precision is unchanged (C-014).
 
 ### Timestamps
 
@@ -330,9 +334,8 @@ exactly when the watchdog and `horizon_ae` need them.
 
 These could not be tested without the camera; the steps above check each one.
 
-- The aligned depth is 1280x800 (`/oak/stereo/camera_info` width/height). The config gets
-  this by enabling the decimation filter with factor 1, which makes the driver set the output
-  size.
+- ~~The aligned depth is 1280x800 via the decimation filter.~~ Measured 2026-11-28: that
+  filter slows depth to ~4 fps through ROS (E-010); depth is now 1920x1200, 9.9 Hz, 234 ms.
 - ~~Colour 1920x1200 at 30 fps undistorted + H.265 + stereo at 15 fps fit the camera.~~ Measured
   2026-11-28: colour 30 fps + H.265 fit; stereo fits at 10-12 fps, not 15 (see above).
 - The exposure region is in sensor pixels: tilting the camera so the band covers sky or water

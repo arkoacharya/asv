@@ -396,6 +396,14 @@ ROS image (`docker/Dockerfile.dev`, `.github/workflows/ci.yaml`).
 package with one subfolder per node; new `asv_common`; `tools/` for repo checks and studies;
 this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
 
+### C-014 · OAK-D LR depth: decimation filter off, depth aligned at 1920x1200
+2026-11-28, from the A/B in E-010. Alternatives: keep the filter (4 fps, 2.6 s: unusable);
+decimation factor 2 (960x600; the filter itself is the slow part, coarser image); align depth
+to a smaller colour output (gives 1280x800 cheaply but needs a driver code change). Chosen:
+filter off; depth 1920x1200 (4.6 MB, ~46 MB/s over a 10 Gbit/s link), 9.9 Hz, 234 ms, same
+fill; matching still at 1280x800 so precision is unchanged. Cost: data volume; if logging
+size matters, record depth at a lower rate. Monitor `age_warn_ms` 300.
+
 ### C-013 · Operator viewer: our own browser viewer (`asv_viewer`)
 2026-11-28, asked by Apon (needed on the bench and in competition). Alternatives: RViz2 on
 the laptop (needs ROS + DDS over Wi-Fi, against D-016; no depth readout), Foxglove (app and
@@ -531,7 +539,23 @@ size/rate (driver requests 1280x800 @ stereo.i_fps like the probe), alignment so
 colour output), host load. Remaining differences vs the probe: decimation filter (used only
 to set the output size), disparity width (driver default DISPARITY_96), distortion
 correction, confidence / LR thresholds, preset handling. Next: `scripts/oak_stereo_ab.py`
-measures each variant. Status: open.
+measures each variant. Result (Jetson, our unit, H.265 colour):
+
+| variant | depth rate | age p50 | valid |
+| --- | --- | --- | --- |
+| baseline | 3.5 Hz | 2623 ms | 65 % |
+| stereo fps 5 | 3.8 Hz | 2631 ms | 67 % |
+| **decimation filter off** | **9.9 Hz** | **234 ms** | 65 % |
+| disparity width 64 | 4.1 Hz | 2660 ms | 69 % |
+| all post-filters off | 8.4 Hz | 234 ms | 63 % |
+| distortion correction off | 3.8 Hz | 2600 ms | 65 % |
+| LR check off | 4.2 Hz | 2622 ms | 65 % |
+| subpixel off | 3.2 Hz | 2699 ms | 72 % |
+| preset FAST_ACCURACY | 9.0 Hz | 422 ms | 52 % |
+
+Cause: the decimation filter (enabled at factor 1 only to set a 1280x800 output size). Fix:
+C-014. Status: fixed in config; recheck with `oak_ros_check.py`. Lesson: a "no-op" filter is
+not free; measure every setting that exists for a side effect.
 
 ### E-009 · Luxonis driver segfaults on the first H.265 frame when exposure offset is on
 Observed 2026-11-28, first run of the ROS driver with our unit: "Driver ready!", then exit
