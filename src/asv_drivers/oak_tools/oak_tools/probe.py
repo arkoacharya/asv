@@ -356,7 +356,8 @@ def run(dai, a):
                 pipeline.stop()
             rgb_s = summarize_stream("colour", m["rgb"], m["duration"])
             dep_s = summarize_stream("depth", m["depth"], m["duration"])
-            schecks = check_stream(rgb_s, a.rgb_fps, a.max_latency_ms) + check_stream(dep_s, a.depth_fps, a.max_latency_ms)
+            schecks = check_stream(rgb_s, a.rgb_fps, a.max_latency_ms) + check_stream(dep_s, a.depth_fps, a.max_depth_latency_ms,
+                                                                                  a.fail_depth_latency_ms)
             schecks.append(check_bitrate(m["bytes"] * 8 / 1000.0 / max(m["duration"], 1e-6), a.bitrate_kbps))
             if m["exposure_us"]:
                 schecks.append(Check(INFO, "exposure", "%.0f-%.0f us, ISO %d-%d (auto)" % (
@@ -392,11 +393,17 @@ def parse_args(argv=None):
     ap.add_argument("--rgb-fps", type=float, default=30.0)
     ap.add_argument("--bitrate-kbps", type=int, default=20000)
     ap.add_argument("--depth-size", type=_size, default=(lr_specs.STEREO_WIDTH, lr_specs.STEREO_HEIGHT))
-    ap.add_argument("--depth-fps", type=float, default=15.0)
+    # 10 fps: at 1280x800 + subpixel + LR check + alignment the stereo engine tops out between
+    # 12 and 15 fps; at 15 it is saturated and depth queues up 400-450 ms late (E-007).
+    ap.add_argument("--depth-fps", type=float, default=10.0)
     ap.add_argument("--depth-preset", default="DEFAULT",
                     choices=["DEFAULT", "ROBOTICS", "HIGH_DETAIL", "FAST_ACCURACY", "FACE"],
                     help="stereo preset (the presets the ROS driver accepts as stereo.i_depth_preset)")
-    ap.add_argument("--max-latency-ms", type=float, default=150.0)
+    ap.add_argument("--max-latency-ms", type=float, default=150.0, help="colour latency limit")
+    # Depth has ~155 ms of fixed processing at 1280x800 (measured 2026-11-28); a saturated
+    # stereo engine adds a queue of ~6 frames (390+ ms), which must fail, not warn.
+    ap.add_argument("--max-depth-latency-ms", type=float, default=220.0)
+    ap.add_argument("--fail-depth-latency-ms", type=float, default=300.0)
     ap.add_argument("--target-distance", type=float, default=None,
                     help="metres to a flat textured target centred in view (front of the camera)")
     ap.add_argument("--no-stream", action="store_true", help="identity and calibration only")

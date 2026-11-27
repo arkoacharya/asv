@@ -155,7 +155,10 @@ def summarize_stream(name, samples, duration_s):
                          drops / float(n + drops), percentile(lat, 50), percentile(lat, 95), max(lat))
 
 
-def check_stream(s, target_fps, max_latency_ms):
+def check_stream(s, target_fps, max_latency_ms, fail_latency_ms=None):
+    """Rate, drops and latency of one stream. Latency above max_latency_ms warns, above
+    fail_latency_ms (default 2 x max) fails."""
+    fail_latency_ms = 2 * max_latency_ms if fail_latency_ms is None else fail_latency_ms
     out = []
     if s.frames == 0:
         return [Check(FAIL, s.name, "no frames")]
@@ -163,7 +166,7 @@ def check_stream(s, target_fps, max_latency_ms):
     out.append(Check(lvl, "%s rate" % s.name, "%.1f fps (target %.0f)" % (s.fps, target_fps)))
     lvl = PASS if s.drop_fraction <= 0.01 else (WARN if s.drop_fraction <= 0.05 else FAIL)
     out.append(Check(lvl, "%s drops" % s.name, "%d dropped (%.1f %%)" % (s.drops, 100 * s.drop_fraction)))
-    lvl = PASS if s.latency_p95_ms <= max_latency_ms else (WARN if s.latency_p95_ms <= 2 * max_latency_ms else FAIL)
+    lvl = PASS if s.latency_p95_ms <= max_latency_ms else (WARN if s.latency_p95_ms <= fail_latency_ms else FAIL)
     out.append(Check(lvl, "%s latency" % s.name, "p50 %.0f ms, p95 %.0f ms, max %.0f ms" % (
         s.latency_p50_ms, s.latency_p95_ms, s.latency_max_ms)))
     if s.latency_p50_ms < 0:

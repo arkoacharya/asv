@@ -56,7 +56,7 @@ class CameraMonitor(Node):
         self.camera = p("camera", "oak").value
         names = list(p("streams", ["rgb", "stereo"]).value)
         topics = list(p("info_topics", ["/oak/rgb/camera_info", "/oak/stereo/camera_info"]).value)
-        rates = [float(r) for r in p("expected_hz", [30.0, 15.0]).value]
+        rates = [float(r) for r in p("expected_hz", [30.0, 10.0]).value]
         if not (len(names) == len(topics) == len(rates)):
             raise ValueError("streams, info_topics and expected_hz must have the same length")
         self.rgb_stream = p("rgb_stream", "rgb").value

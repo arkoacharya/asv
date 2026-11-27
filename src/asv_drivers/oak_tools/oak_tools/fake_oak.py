@@ -86,8 +86,11 @@ class FakeOak(Node):
         self.frame_id = p("frame_id", "oak_rgb_camera_optical_frame").value
         self.level_frame = p("level_frame", "base_footprint").value
         self.fallback_frame = p("fallback_frame", "base_link").value
-        self.rgb_w, self.rgb_h = p("rgb.width", 960).value, p("rgb.height", 600).value
-        self.d_w, self.d_h = p("stereo.width", 640).value, p("stereo.height", 400).value
+        # Rendered in Python on the CPU: 640x400 / 320x200 keep a Jetson Orin Nano at 10 / 5 Hz
+        # (960x600 managed only 8 / 4 Hz there, E-008). Ranging noise still follows the real
+        # 1280x800 stereo engine, and the exposure region is still given in sensor pixels.
+        self.rgb_w, self.rgb_h = p("rgb.width", 640).value, p("rgb.height", 400).value
+        self.d_w, self.d_h = p("stereo.width", 320).value, p("stereo.height", 200).value
         rgb_fps, d_fps = p("rgb.fps", 10.0).value, p("stereo.fps", 5.0).value
         hfov = p("hfov_deg", lr_specs.NOMINAL_HFOV_DEG).value
         self.latency_s = p("latency_ms", 40.0).value / 1000.0

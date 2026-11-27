@@ -1,7 +1,7 @@
 # OAK-D LR integration
 
 The OAK-D LR gives the boat **colour images for detection** (1920x1200, 30 Hz, encoded to
-H.265 on the camera) and **stereo depth aligned to the colour image** (1280x800, 15 Hz,
+H.265 on the camera) and **stereo depth aligned to the colour image** (1280x800, 10 Hz,
 15 cm baseline) for ranging buoys under ~15 m. Its IMU and its neural engine are not used:
 the VN-200 is the IMU, and detection runs on the Orin GPU (see the architecture).
 
@@ -24,8 +24,8 @@ What runs:
 | --- | --- | --- | --- |
 | `/oak/rgb/image_raw/ffmpeg` | `ffmpeg_image_transport_msgs/FFMPEGPacket` | 30 Hz | H.265, 1920x1200, keyframe every second. `rgb:=raw` publishes `/oak/rgb/image_raw` (bgr8) instead |
 | `/oak/rgb/camera_info` | `sensor_msgs/CameraInfo` | 30 Hz | One per frame. Image is undistorted on the camera: K only, D = 0 |
-| `/oak/stereo/image_raw` | `sensor_msgs/Image` 16UC1 | 15 Hz | Depth in mm along the optical axis, aligned to colour, 0 = invalid |
-| `/oak/stereo/camera_info` | `sensor_msgs/CameraInfo` | 15 Hz | Colour camera's intrinsics at 1280x800 |
+| `/oak/stereo/image_raw` | `sensor_msgs/Image` 16UC1 | 10 Hz | Depth in mm along the optical axis, aligned to colour, 0 = invalid |
+| `/oak/stereo/camera_info` | `sensor_msgs/CameraInfo` | 10 Hz | Colour camera's intrinsics at 1280x800 |
 | `/oak/status` | `asv_interfaces/CameraStatus` | 1 Hz | link state, level, per-stream rate/gap/latency, chip temperature, restarts |
 | `/oak_horizon_ae/region` | `sensor_msgs/RegionOfInterest` | 2 Hz | Current exposure band, sensor pixels |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | 1 Hz | `oak: sys_logger` (driver), `oak_monitor: streams / timing / device` |
@@ -85,8 +85,8 @@ Exit: `RESULT: PASS`. The probe runs the boat's pipeline for 20 s and checks:
 | sensors | CAM_A/B/C all AR0234 |
 | baselines | B-C 15 cm, A-B 10 cm, A-C 5 cm, each within 0.5 cm |
 | intrinsics | fx = fy within 2 %, principal point near the centre; HFOV printed (~82 deg standard lens) |
-| colour / depth rate | at least 90 % of 30 / 15 fps, under 1 % dropped |
-| latency | p95 under 150 ms from mid-exposure to arrival |
+| colour / depth rate | at least 90 % of 30 / 10 fps, under 1 % dropped |
+| latency | colour p95 under 150 ms; depth p95 under 220 ms (fails above 300 ms: stereo engine saturated, E-007) |
 | chip temperature | under 85 C |
 
 Then the **depth accuracy test**: tape a flat, textured target (cardboard with printed
@@ -129,7 +129,7 @@ Exit checks:
 
 ```bash
 ros2 topic hz /oak/rgb/camera_info                # ~30
-ros2 topic hz /oak/stereo/camera_info             # ~15
+ros2 topic hz /oak/stereo/camera_info             # ~10
 ros2 topic echo /oak/status --once                # level 0, link 1, age_p50_ms ~50-110, chip < 85
 ros2 topic echo /oak/stereo/camera_info --once | grep -E "width|height"   # 1280 / 800
 ros2 run tf2_ros tf2_echo base_footprint oak_rgb_camera_optical_frame
@@ -234,8 +234,12 @@ At the same disparity noise the 15 cm baseline has about 40 % less error than th
 OAK-D the architecture assumed (0.27 vs 0.45 m at 10 m), so stereo stays the strongest range
 cue out to ~15 m (architecture: ~12 m). A-0 buoys get ~11 px at 20 m instead of ~9.
 Minimum stereo depth is 1.16 m without extended disparity; the LiDAR owns docking range.
-Depth runs at 15 Hz: ranging needs it per detection, not per frame, and it halves the
-stereo load. The probe confirms on the real unit that all of this fits the camera.
+Depth runs at **10 Hz**: ranging needs it per detection, not per frame. It was planned at
+15 Hz, but the probe on our unit (2026-11-28) showed that at 1280x800 with subpixel, LR check,
+post-filters and alignment to 1920x1200 the stereo engine tops out between 12 and 15 fps: at
+15 it is saturated and every depth frame waits ~6 frames in its input queue (391-454 ms late,
+constant). At 10 and 12 fps the latency is the engine's own ~155 ms. 10 leaves ~30 %
+headroom; 960x600 at 15 fps (116 ms) was rejected because it costs ~33 % range precision.
 
 ### Stereo settings
 
@@ -315,7 +319,27 @@ These could not be tested without the camera; the steps above check each one.
 - The aligned depth is 1280x800 (`/oak/stereo/camera_info` width/height). The config gets
   this by enabling the decimation filter with factor 1, which makes the driver set the output
   size.
-- Colour 1920x1200 at 30 fps undistorted + H.265 + stereo at 15 fps fit the camera (probe rates).
+- ~~Colour 1920x1200 at 30 fps undistorted + H.265 + stereo at 15 fps fit the camera.~~ Measured
+  2026-11-28: colour 30 fps + H.265 fit; stereo fits at 10-12 fps, not 15 (see above).
 - The exposure region is in sensor pixels: tilting the camera so the band covers sky or water
   should visibly change brightness.
 - Whether this unit is the USB or the PoE variant (the probe prints the link).
+
+## Measured on our unit (2026-11-28, bench, Jetson Orin Nano, JetPack 7.2.1)
+
+Device `194430100191645A00`, OAK-D-LR, **USB** (link `SUPER_PLUS`; the PoE question Q-008 is
+settled), bootloader 0.0.28 (a "network bootloader update" warning appears; it does not
+apply to USB use, not flashed).
+
+| Item | Value |
+| --- | --- |
+| Colour intrinsics (1920x1200) | fx 1142.5, fy 1142.7, cx 934.5, cy 592.0: HFOV **80.1 deg** (architecture assumed 1104 px / 82 deg) |
+| Baselines | B-C 15.00 cm, A-B 9.96 cm, A-C 5.03 cm; stereo rotation 0.55 deg |
+| Colour | 30.0 fps, 0 dropped, latency p50 42 ms / p95 48 ms, H.265 20.0 Mbit/s |
+| Depth 1280x800 @ 15 fps | 15.0 fps, latency **391-454 ms** (saturated: rejected) |
+| Depth 1280x800 @ 10 / 12 fps | 0 dropped, latency p50 155 / 157 ms |
+| Depth 960x600 @ 15 fps | 0 dropped, latency p50 116 ms |
+| Chip temperature | 42 C after 20 s indoors |
+| Min stereo depth | 1.20 m |
+
+Still to do on the bench: depth accuracy at 3 m and 8 m, ROS launch checks, unplug test.

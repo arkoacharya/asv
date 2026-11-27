@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-27 (Claude, repo pushed to GitHub, CI green)
+Last updated: 2026-11-28 (Claude, OAK-D LR bench session on the Jetson)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -108,17 +108,18 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 ## 5. Current status
 
-- **Where things really are (2026-11-27):** the code exists and passes in simulation, but
-  **nothing is set up on Apon's machines yet**: no ROS install, no repo on the laptop or
-  Jetson, no sensor plugged in. The repo `asv` now holds three commits: VN-200 integration,
-  OAK-D LR integration (both from earlier chats), and the skeleton (T-001).
+- **Where things really are (2026-11-28):** the **Jetson** runs JetPack 7.2.1 (L4T R39.2.1,
+  Ubuntu 24.04) with ROS 2 Jazzy, the repo cloned and built (22 packages). The **OAK-D LR** is
+  on the bench: probe passes at the new 10 fps depth rate (C-012); depth accuracy test, ROS
+  launch checks and unplug test still to do. Apon chose the OAK-D LR before the VN-200.
+  Laptop not set up yet.
 - **Verified in a cloud sandbox today** (RoboStack Jazzy): all 22 packages build; `colcon test`
   121 tests, 0 failures, 1 skipped (needs the `depthai` Python module); VN-200
   `sim_integration.py` PASS (clean and corrupted link); OAK `sim_integration.py` PASS
   (rates, depth on water, horizon AE, watchdog restart).
-- **Next up, in order:** T-003 (put the repo on GitHub, install ROS on laptop + Jetson, build,
-  sim demo) (laptop + Jetson install, sim demo) -> T-101/T-102 hardware bring-up (VN-200, then OAK-D LR) -> T-103 UM982 driver +
-  PPS/chrony -> T-104 Livox -> T-105 MAVROS.
+- **Next up, in order:** finish T-102 on the bench (depth accuracy 3 m / 8 m, `oak.launch.py`
+  checks, unplug test, bench bag) -> T-101 VN-200 bench -> both together -> T-103 UM982 driver
+  + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
 - **Tests by package:** asv_common 32, vn200_driver 39, attitude_tf 4, oak_tools 39 (+1
@@ -156,7 +157,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator | `vn200_driver`, `attitude_tf` | code done, sim PASS; hardware todo | `docs/sensors/vn200.md` steps 1-5 |
-| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | code done, sim PASS; hardware todo | `docs/sensors/oak_d_lr.md` steps 1-5 |
+| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
@@ -379,7 +380,9 @@ variant. Starting gains `kp_pos 0.7, kv 1.8, kpsi 1.5, kr 4.0, dob_wc 0.8, wf_si
 ### C-009 · OAK-D LR numbers replace OAK-D
 2026-11-27 (OAK chat). f = 1104 px at 1920 px (82 deg HFOV); 15 cm baseline: stereo is the
 strong range cue to ~15 m (was ~12 m); A-0 buoy ~11 px at 20 m; camera driver in its own
-process; frame `oak_rgb_camera_optical_frame`.
+process; frame `oak_rgb_camera_optical_frame`. Measured on our unit 2026-11-28 (MEASURED):
+fx 1142.5 px, HFOV 80.1 deg (slightly narrower than assumed); A-0 buoy 11.6 px at 20 m.
+Depth rate changed by C-012.
 
 ### C-010 · ROS natively on the Jetson; Docker for CI and laptops only
 Recorded 2026-11-27 (driver chats install ROS natively: `scripts/install_ros2_jazzy.sh`).
@@ -392,11 +395,34 @@ ROS image (`docker/Dockerfile.dev`, `.github/workflows/ci.yaml`).
 package with one subfolder per node; new `asv_common`; `tools/` for repo checks and studies;
 this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
 
+### C-012 · OAK-D LR depth at 10 fps (was 15)
+2026-11-28, from probe measurements on our unit (E-007). At 1280x800 + subpixel + LR check +
+post-filters + alignment to 1920x1200 the stereo engine tops out between 12 and 15 fps; at 15
+it is saturated and depth arrives 391-454 ms late. Options measured: 10 fps (155 ms), 12 fps
+(157 ms), 960x600 @ 15 fps (116 ms). Chosen 1280x800 @ 10 fps: keeps range precision (960x600
+costs ~33 %), ~30 % headroom against heat/firmware changes; ranging is per detection and
+matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/oak.yaml`
+(`stereo.i_fps 10`, monitor `expected_hz [30, 10]`, `age_error_ms 400`), probe defaults
+(`--depth-fps 10`, depth latency warn 220 / fail 300 ms), `docs/sensors/oak_d_lr.md`.
+
 ---
 
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-28 · Jetson set up; OAK-D LR on the bench
+- Jetson: JetPack 7.2.1 (R39.2.1, noble), `install_ros2_jazzy.sh`, clone, rosdep, build: OK.
+  Hit E-006 (fixed in repo) and a duplicate ROS apt source (`ros2.list` next to the
+  `ros2-apt-source` package's `ros2.sources`; removed `ros2.list`).
+- `sim_integration.py` (OAK) on the Jetson: behaviour checks PASS, rate checks FAIL (E-008).
+- `setup_oak_host.sh` OK (camera first enumerates as the bootloader at 480 Mbit/s: normal).
+- `oak_probe`: model, link USB SUPER_PLUS, sensors, calibration, colour 30 fps / 42 ms, chip
+  42 C all PASS; depth latency FAIL at 15 fps -> experiments -> C-012 (10 fps). Measured
+  numbers in `docs/sensors/oak_d_lr.md` ("Measured on our unit").
+- Repo: depth rate and latency checks changed (C-012), simulator lightened (E-008); oak_tools
+  39 tests pass and OAK `sim_integration.py` PASS in the sandbox after the change.
+- Left for T-102: depth accuracy 3 m / 8 m, ROS launch checks, unplug test, bench bag.
 
 ### 2026-11-27 · Repo on GitHub, CI green
 - Apon created `arkoacharya/asv` and connected GitHub to Claude; Claude pushed the 4 commits
@@ -475,6 +501,22 @@ resolved 2026-11-27 (GitHub). Earlier: Apon uploaded the repo and it is assemble
 connected (Q-011): resolved 2026-11-27, repo on GitHub. Lesson: every session starts from the latest repo (GitHub or upload) and
 hands back a patch or tarball, never a parallel copy.
 
+### E-008 · OAK simulator too slow on the Jetson (8 / 4 Hz instead of 10 / 5)
+Observed 2026-11-28: `sim_integration.py` on the Jetson failed only its rate checks, also in
+the highest power mode. Cause: `fake_oak` renders in Python on one CPU core; at 960x600 a
+colour frame costs ~130 ms even on a desktop core. Fix: simulator renders 640x400 colour /
+320x200 depth (sensor-pixel exposure region and stereo noise model unchanged). Status: fixed
+in the repo; recheck on the Jetson.
+
+### E-007 · OAK-D LR depth 400-450 ms late at 15 fps
+Observed 2026-11-28 with `oak_probe` on our unit: depth p50 454 ms (constant), colour 42 ms.
+Ruled out: host-side queues (the probe drains them), colour/depth rate mismatch (rgb 15 fps
+still gave 391 ms). Cause: stereo engine saturated at 15 fps with our settings (asking 30 gave
+15 and 7 % drops), so each frame waits behind ~6 in its input queue. Fix: C-012 (10 fps:
+155 ms, no backlog). Lesson: a processor run at its limit adds a full queue of latency
+without dropping anything; measure latency, not only rate. The probe now fails above 300 ms
+and the ROS monitor errors above 400 ms.
+
 ### E-006 · `rosdep` fails: "Cannot locate rosdep definition for [ament_python]"
 Observed 2026-11-28 on the Jetson (first `rosdep install`). Cause: the three Python skeleton
 packages declared `<buildtool_depend>ament_python</buildtool_depend>`; `ament_python` is a
@@ -526,7 +568,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-005 | Is RTK (own base or NTRIP) allowed and practical at the venue? | Absolute error 1.1-1.4 m vs centimetres | Apon | Phase 3 | open |
 | Q-006 | Hull mass, beam, thruster positions | Model, allocation, URDF | Apon (measure) | Phase 1-4 | open |
 | Q-007 | VN-200 over USB or UART; does it have its own GNSS antenna? | Driver config, cross-check | Apon | Phase 1 | open |
-| Q-008 | OAK-D LR USB or PoE variant | Host setup, power | Apon | Phase 1 | open |
+| Q-008 | OAK-D LR USB or PoE variant | Host setup, power | Apon | Phase 1 | resolved 2026-11-28: used over USB (SUPER_PLUS) |
 | Q-009 | Which upgrades from the Components chat to adopt | Purchases | Apon | before Phase 2 | open |
 | Q-010 | Repository license (package.xml says TBD) | Publishing | Apon | before publishing | open |
 | Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | resolved 2026-11-27: <https://github.com/arkoacharya/asv>, connected |

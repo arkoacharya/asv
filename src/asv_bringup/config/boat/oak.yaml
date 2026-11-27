@@ -6,7 +6,7 @@
 # Topics (node name "oak", no namespace):
 #   /oak/rgb/image_raw/ffmpeg   ffmpeg_image_transport_msgs/FFMPEGPacket  H.265, 1920x1200, 30 Hz
 #   /oak/rgb/camera_info        sensor_msgs/CameraInfo                    every colour frame
-#   /oak/stereo/image_raw       sensor_msgs/Image 16UC1 (mm)              1280x800, 15 Hz, aligned to colour
+#   /oak/stereo/image_raw       sensor_msgs/Image 16UC1 (mm)              1280x800, 10 Hz, aligned to colour
 #   /oak/stereo/camera_info     sensor_msgs/CameraInfo
 # Both carry frame_id oak_rgb_camera_optical_frame and the mid-exposure capture time.
 
@@ -62,7 +62,8 @@
       i_aligned: true
       i_width: 1280                    # 16:10 like the sensor, so the full field of view is kept
       i_height: 800
-      i_fps: 15.0
+      i_fps: 10.0                      # NOT 15: the stereo engine saturates between 12 and 15 fps at
+                                       # this size and depth then arrives ~450 ms late (E-007, probe 2026-11-28)
       i_depth_preset: DEFAULT
       i_subpixel: true                 # 1/8 px disparity steps: what gives the LR its range
       i_subpixel_fractional_bits: 3
@@ -96,7 +97,7 @@
     camera: oak
     streams: [rgb, stereo]
     info_topics: [/oak/rgb/camera_info, /oak/stereo/camera_info]
-    expected_hz: [30.0, 15.0]
+    expected_hz: [30.0, 10.0]
     rgb_stream: rgb
     depth_stream: stereo
     expected_frame_id: oak_rgb_camera_optical_frame
@@ -112,7 +113,7 @@
     backoff_max_s: 120.0
     window_s: 10.0
     age_warn_ms: 250.0
-    age_error_ms: 1000.0
+    age_error_ms: 400.0         # a saturated stereo engine shows up as ~450 ms depth age (E-007)
     temp_warn_c: 85.0
     temp_error_c: 100.0
 
