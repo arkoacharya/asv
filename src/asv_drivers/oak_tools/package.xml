@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>oak_tools</name>
+  <version>0.1.0</version>
+  <description>OAK-D LR support: oak_probe bench test, camera_monitor (health + restart watchdog), horizon_ae (water-band auto-exposure), fake_oak simulator.</description>
+  <maintainer email="arkoach01@gmail.com">Apon</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- The camera driver itself is Luxonis's; rosdep installs it from the Jazzy apt repo. -->
+  <exec_depend>depthai_ros_driver_v3</exec_depend>
+  <!-- Decodes the H.265 colour stream for RViz / rqt_image_view (image_transport "ffmpeg"). -->
+  <exec_depend>ffmpeg_image_transport</exec_depend>
+  <exec_depend>ffmpeg_image_transport_msgs</exec_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>asv_interfaces</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

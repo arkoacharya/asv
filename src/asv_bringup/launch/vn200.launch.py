@@ -78,9 +78,10 @@ def launch_setup(context):
         actions.append(ExecuteProcess(
             cmd=["python3", sim_script, "--link", SIM_PORT, "--quiet"], name="vn200_sim", output="screen"))
 
-    actions.append(Node(
-        package="robot_state_publisher", executable="robot_state_publisher", name="robot_state_publisher",
-        parameters=[{"robot_description": robot_description}], output="screen"))
+    if LaunchConfiguration("description").perform(context).lower() == "true":
+        actions.append(Node(
+            package="robot_state_publisher", executable="robot_state_publisher", name="robot_state_publisher",
+            parameters=[{"robot_description": robot_description}], output="screen"))
 
     container = ComposableNodeContainer(
         name="drivers", namespace="", package="rclcpp_components", executable="component_container",
@@ -108,6 +109,8 @@ def generate_launch_description():
         DeclareLaunchArgument("sim", default_value="false", description="Use the fake VN-200"),
         DeclareLaunchArgument("rviz", default_value="false", description="Start RViz"),
         DeclareLaunchArgument("port", default_value="/dev/asv/vn200", description="Serial device"),
+        DeclareLaunchArgument("description", default_value="true",
+                              description="Start robot_state_publisher (false when another launch file does)"),
         DeclareLaunchArgument("params", default_value=os.path.join(bringup, "config", "boat", "vn200.yaml")),
         DeclareLaunchArgument("extrinsics",
                               default_value=os.path.join(bringup, "config", "boat", "extrinsics.yaml")),

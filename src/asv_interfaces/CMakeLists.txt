@@ -8,6 +8,8 @@ find_package(std_msgs REQUIRED)
 # Interfaces are added here as each subsystem is integrated (see docs/architecture).
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/InertialStatus.msg"
+  "msg/StreamStatus.msg"
+  "msg/CameraStatus.msg"
   DEPENDENCIES std_msgs
 )
 

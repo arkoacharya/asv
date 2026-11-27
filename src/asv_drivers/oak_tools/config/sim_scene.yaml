@@ -1,0 +1,14 @@
+# Buoys for fake_oak, in base_footprint (x toward the bow, y to port, metres). Vertical
+# cylinders standing on the water. Red on port, as in the RoboBoat handbook.
+#   Sur-Mark (Task 1 gates): 39 in tall, 18 in wide  -> radius 0.23, height 1.0
+#   A-2 (Task 3 gate):       1 ft above water, 36.8 cm -> radius 0.18, height 0.30
+#   A-0 (Task 2):            0.5 ft above water, 20.3 cm -> radius 0.10, height 0.15
+buoys:
+  - {x: 8.0, y: 1.2, radius: 0.23, height: 1.0, color: red}
+  - {x: 8.0, y: -1.2, radius: 0.23, height: 1.0, color: green}
+  - {x: 15.0, y: 1.4, radius: 0.23, height: 1.0, color: red}
+  - {x: 15.0, y: -1.0, radius: 0.23, height: 1.0, color: green}
+  - {x: 4.0, y: 1.0, radius: 0.10, height: 0.15, color: red}
+  - {x: 4.0, y: -1.0, radius: 0.10, height: 0.15, color: green}
+  - {x: 11.0, y: 0.3, radius: 0.10, height: 0.15, color: black}
+  - {x: 22.0, y: -3.5, radius: 0.18, height: 0.30, color: yellow}

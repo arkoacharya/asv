@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<!--
+  OAK-D LR frames. Geometry from Luxonis's depthai_descriptions (OAK-D-LR): three AR0234
+  cameras in a row; CAM_A ("rgb") at the body origin, CAM_B ("left") 10 cm to its left,
+  CAM_C ("right") 5 cm to its right, so the stereo pair spans 15 cm.
+
+  ${name}_link                           body frame, FLU: x along the optical axis, y left,
+                                         z up, origin at the centre (rgb) camera. Its pose on
+                                         the hull is extrinsics.yaml -> oak_link.
+  ${name}_{rgb,left,right}_camera_frame  per-camera FLU frames
+  ${name}_*_camera_optical_frame         ROS optical frames (x right, y down, z forward); the
+                                         driver stamps colour AND aligned depth with
+                                         ${name}_rgb_camera_optical_frame.
+
+  The driver's own TF publishing is switched off (i_publish_tf_from_calibration: false) so
+  this file is the single source of every frame, in simulation and on the boat.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="oak_d_lr_camera" params="name cam y">
+    <link name="${name}_${cam}_camera_frame"/>
+    <joint name="${name}_${cam}_camera_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_${cam}_camera_frame"/>
+      <origin xyz="0 ${y} 0" rpy="0 0 0"/>
+    </joint>
+    <link name="${name}_${cam}_camera_optical_frame"/>
+    <joint name="${name}_${cam}_camera_optical_joint" type="fixed">
+      <parent link="${name}_${cam}_camera_frame"/>
+      <child link="${name}_${cam}_camera_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi / 2} 0 ${-pi / 2}"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="oak_d_lr" params="name parent xyz rpy">
+    <link name="${name}_link">
+      <visual>
+        <!-- Approximate housing, for RViz only: centred between the outer cameras. -->
+        <origin xyz="-0.015 0.025 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.03 0.20 0.04"/>
+        </geometry>
+        <material name="oak_grey">
+          <color rgba="0.25 0.25 0.28 1.0"/>
+        </material>
+      </visual>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <xacro:oak_d_lr_camera name="${name}" cam="rgb" y="0.0"/>
+    <xacro:oak_d_lr_camera name="${name}" cam="left" y="0.10"/>
+    <xacro:oak_d_lr_camera name="${name}" cam="right" y="-0.05"/>
+  </xacro:macro>
+</robot>

@@ -12,3 +12,12 @@ vn200_link:
 vn200_gnss:
   xyz: [0.0, 0.0, 0.60]
   rpy: [0.0, 0.0, 0.0]
+
+# OAK-D LR. Reference point: the centre (colour) lens; axes x along the optical axis, y to
+# its left, z up (so a camera looking at the bow with its label up has rpy = 0).
+# Pitch it down a few degrees: the useful view is the water below the horizon (buoys 2-30 m
+# away sit 1.5-22 deg below it at 0.8 m height) and 82 deg x 57 deg leaves plenty of sky
+# margin for +/-10 deg of wave pitch. Positive pitch = looking down (REP-103).
+oak_link:
+  xyz: [0.45, 0.00, 0.60]
+  rpy: [0.0, 0.14, 0.0]      # 8 deg down

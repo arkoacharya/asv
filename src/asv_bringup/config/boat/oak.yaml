@@ -1,0 +1,135 @@
+# OAK-D LR on this boat: Luxonis depthai_ros_driver_v3 (node "oak") plus our camera_monitor
+# ("oak_monitor") and horizon_ae ("oak_horizon_ae"). Reasons for each choice are in
+# docs/sensors/oak_d_lr.md. Parameters starting with i_ are read once at start; r_ ones can
+# be changed at runtime (ros2 param set /oak rgb.r_auto_exposure_limit 2000).
+#
+# Topics (node name "oak", no namespace):
+#   /oak/rgb/image_raw/ffmpeg   ffmpeg_image_transport_msgs/FFMPEGPacket  H.265, 1920x1200, 30 Hz
+#   /oak/rgb/camera_info        sensor_msgs/CameraInfo                    every colour frame
+#   /oak/stereo/image_raw       sensor_msgs/Image 16UC1 (mm)              1280x800, 15 Hz, aligned to colour
+#   /oak/stereo/camera_info     sensor_msgs/CameraInfo
+# Both carry frame_id oak_rgb_camera_optical_frame and the mid-exposure capture time.
+
+/**/oak:
+  ros__parameters:
+    driver:
+      i_device_id: ""                  # pin this unit once there are several cameras (oak_probe --list)
+      i_ip: ""                         # PoE: the camera's address instead
+      i_usb_speed: SUPER_PLUS          # ask for the fastest link; anything below USB 3 is flagged
+      i_publish_tf_from_calibration: false  # asv_description owns every frame
+      i_enable_ir: false               # the LR has no IR projector or flood light
+      i_restart_on_diagnostics_error: true  # rebuild the pipeline if the device stops reporting
+
+    pipeline_gen:
+      i_pipeline_type: RGBD            # colour on CAM_A + depth from CAM_B/CAM_C aligned to it
+      i_nn_type: none                  # detection runs on the Orin GPU, not the camera
+      i_enable_imu: false              # the VN-200 is the IMU; saves USB and host CPU
+      i_enable_diagnostics: true       # SystemLogger: chip temperature and load -> /diagnostics
+      i_enable_rgbd: false             # no point cloud: nothing on the boat uses it
+
+    rgb:
+      i_board_socket_id: 0             # CAM_A, the centre camera
+      i_width: 1920                    # full sensor: distant buoys need every pixel
+      i_height: 1200
+      i_fps: 30.0
+      i_resize_mode: CROP
+      i_undistorted: true              # pinhole image: K alone describes it (D = 0)
+      i_add_exposure_offset: true
+      i_exposure_offset: 1             # stamp = middle of the exposure (dai::CameraExposureOffset::MIDDLE)
+      i_update_ros_base_time_on_ros_msg: true  # re-map device->ROS time on every frame: follows chrony
+      i_enable_lazy_publisher: false   # the recorder and the monitor always want it
+      i_max_q_size: 8
+      # Encoded on the camera: H.265, profile 3 = H265_MAIN. ~2.5 MB/s instead of ~200 MB/s raw.
+      i_low_bandwidth: true
+      i_publish_compressed: true
+      i_low_bandwidth_profile: 3
+      i_low_bandwidth_bitrate: 20000   # kbit/s; high enough that 10-px buoys survive compression
+      i_low_bandwidth_frame_freq: 30   # one keyframe per second: any log can be cut anywhere
+      i_low_bandwidth_ffmpeg_encoder: hevc  # tells decoders the codec (FFMPEGPacket.encoding)
+      # Auto-exposure
+      r_set_auto_exposure_limit: true
+      r_auto_exposure_limit: 3000      # us: under ~1.5 px of motion blur at 25 deg/s of roll
+      r_set_auto_exp_region: true      # meter a band on the water; horizon_ae keeps it there
+      r_auto_exp_region_start_x: 0     # sensor pixels (1920x1200)
+      r_auto_exp_region_start_y: 380   # starting guess, covers the water band for a mount
+      r_auto_exp_region_width: 1920    # pitched 0-8 deg down
+      r_auto_exp_region_height: 500
+
+    stereo:
+      i_board_socket_id: 0             # align depth to CAM_A (colour)
+      i_left_socket_id: 1              # CAM_B and CAM_C: the 15 cm pair
+      i_right_socket_id: 2
+      i_aligned: true
+      i_width: 1280                    # 16:10 like the sensor, so the full field of view is kept
+      i_height: 800
+      i_fps: 15.0
+      i_depth_preset: DEFAULT
+      i_subpixel: true                 # 1/8 px disparity steps: what gives the LR its range
+      i_subpixel_fractional_bits: 3
+      i_lr_check: true                 # drops occlusion errors at buoy edges
+      i_lrc_threshold: 10
+      i_extended_disp: false           # min depth ~1.2 m is enough; LiDAR owns close range
+      i_stereo_conf_threshold: 15
+      i_enable_speckle_filter: true    # removes isolated wave-crest matches
+      i_speckle_filter_speckle_range: 50
+      i_enable_threshold_filter: true
+      i_threshold_filter_min_range: 500     # mm
+      i_threshold_filter_max_range: 30000   # mm; beyond this stereo is noise (see the doc's table)
+      i_enable_brightness_filter: true
+      i_brightness_filter_min_brightness: 2
+      i_brightness_filter_max_brightness: 250  # sun glints saturate and match anything
+      i_enable_temporal_filter: false  # would smear depth while the hull rocks
+      i_enable_spatial_filter: false   # ranging takes a median in each box anyway
+      # Factor 1 does no decimation; enabling the filter is what makes the driver call
+      # setOutputSize(i_width, i_height), so aligned depth is 1280x800 (2 MB) instead of
+      # the colour camera's 1920x1200 (4.6 MB per frame).
+      i_enable_decimation_filter: true
+      i_decimation_filter_decimation_factor: 1
+      i_add_exposure_offset: true
+      i_exposure_offset: 1
+      i_update_ros_base_time_on_ros_msg: true
+      i_enable_lazy_publisher: false
+      i_max_q_size: 4
+
+/**/oak_monitor:
+  ros__parameters:
+    camera: oak
+    streams: [rgb, stereo]
+    info_topics: [/oak/rgb/camera_info, /oak/stereo/camera_info]
+    expected_hz: [30.0, 15.0]
+    rgb_stream: rgb
+    depth_stream: stereo
+    expected_frame_id: oak_rgb_camera_optical_frame
+    status_topic: /oak/status
+    driver_node: /oak
+    driver_diag_name: "oak: sys_logger"
+    restart_enabled: true
+    stale_s: 1.0
+    restart_after_s: 10.0       # the driver's own diagnostics restart acts first (~6 s)
+    startup_grace_s: 45.0       # USB boot + pipeline build takes 5-15 s
+    restart_grace_s: 30.0
+    backoff_initial_s: 10.0
+    backoff_max_s: 120.0
+    window_s: 10.0
+    age_warn_ms: 250.0
+    age_error_ms: 1000.0
+    temp_warn_c: 85.0
+    temp_error_c: 100.0
+
+/**/oak_horizon_ae:
+  ros__parameters:
+    enabled: true
+    level_frame: base_footprint
+    fallback_frame: base_link
+    camera_frame: oak_rgb_camera_optical_frame
+    camera_info_topic: /oak/rgb/camera_info
+    driver_node: /oak
+    param_prefix: rgb
+    elev_top_deg: 3.0           # just above the horizon: Sur-Mark tops at 10 m are +1 deg
+    elev_bottom_deg: -14.0      # water ~3 m away at 0.8 m height
+    rate_hz: 2.0
+    window_s: 3.0               # union over a wave cycle instead of chasing each wave
+    deadband_px: 24
+    min_height_fraction: 0.15
+    sensor_width: 1920
+    sensor_height: 1200

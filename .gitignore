@@ -6,3 +6,4 @@ __pycache__/
 *.mcap
 *.db3
 .vscode/
+.pytest_cache/
