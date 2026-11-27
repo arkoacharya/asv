@@ -1,0 +1,578 @@
+# PROJECT_MEMORY: RoboBoat 2027 ASV
+
+Last updated: 2026-11-27 (Claude, repo skeleton session)
+
+The single source of truth for **what we are building, what was decided and why, what is
+done, what broke, and what is next**. Every chat and agent reads it before working and updates
+it before finishing. The git documentation is written from it.
+
+---
+
+## 1. How to use this file
+
+**Read first.** Before any work: section 5 (status), the phase you are working on in section 6,
+the decisions and plan changes it cites (sections 7-8), then the package README.
+
+**Update last.** Before ending a work session, in this order:
+
+1. `Last updated:` line (date + who).
+2. Section 5 (status) and the task rows you touched in section 6 (`todo / doing / done / blocked / dropped`).
+3. A new entry at the **top** of section 9 (execution log): what was done, how it was verified, what is left.
+4. Section 10 for anything that broke (even if fixed), section 12 for new questions, section 13
+   for checks that need hardware.
+5. Section 7 for a new standing decision, section 8 when the plan changes; mark the old entry
+   `Superseded by C-0xx` instead of deleting it.
+6. Section 15 if a package changed status.
+7. Run `python3 tools/check_repo.py` (IDs defined and unique, sections present).
+8. Mirror this file to the claude.ai Project doc `claude/project-memory.md`, so chats in the
+   RoboBoat Project see it. The repo file wins; if they differ, sync from the newer one.
+
+**ID scheme.** IDs are never reused or renumbered.
+
+| Prefix | Meaning | Defined as |
+| --- | --- | --- |
+| `D-nnn` | Standing decision, with alternatives and reason | `### D-001 · title` in section 7 |
+| `C-nnn` | Change to the plan (vs. the architecture doc or an earlier decision) | `### C-001 · title` in section 8 |
+| `E-nnn` | Error / failure: symptom, cause, fix, lesson | `### E-001 · title` in section 10 |
+| `Q-nnn` | Open question | table row in section 12 |
+| `T-pnn` | Task; `p` = phase | table row in section 6 |
+
+**Style.** Short entries, facts with numbers, links for detail. Write what was *observed*
+separately from what is *assumed*. When a section passes 50 entries, move the oldest to
+`docs/memory/archive/YYYY-MM.md` (see the README there).
+
+---
+
+## 2. Mission and scope
+
+- **Goal:** a fully autonomous surface vehicle for **RoboBoat 2027** (RoboNation). Apon is the
+  team's only AI/software engineer; the whole software stack is written with Claude.
+- **In scope:** Task 1 Evacuation Route (entry and exit gates), Task 2 Debris Clearance
+  (channel, debris field, beacon rescue orbits), Task 3 Emergency Response Sprint (speed run),
+  Task 5 Navigate the Marina (docking). Names from the 2026 handbook; recheck against 2027 (Q-002).
+- **Out of scope for now:** the sound-signal task (Harbor Alert), delivery actuators. They slot
+  in later as new skills without touching lower layers.
+- **Environment:** heavy waves on the competition river (Apon). Holding position and heading,
+  and returning to the path after a push, are first-class requirements.
+- **Principles:** robust before clever; every layer testable alone (unit, replay, simulation);
+  nothing depends on pre-surveyed coordinates (course assigned late, 2026 handbook section 3.5);
+  every decision argued against alternatives before it is taken.
+
+---
+
+## 3. Hardware baseline
+
+| Function | Device | Link to Jetson | Job | Status |
+| --- | --- | --- | --- | --- |
+| Compute | Jetson Orin Nano 8 GB, Ubuntu 24.04 / JetPack 7.2 | — | Everything autonomous | in hand |
+| Autopilot | CUAV Pixhawk V6X, ArduPilot Rover | Ethernet MAVLink (MAVROS) | Thruster mixing, RC takeover, failsafes | in hand |
+| Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
+| IMU / attitude | VectorNav VN-200 | Serial 921600 | Roll, pitch, rates, acceleration (yaw never used) | integrated in sim |
+| GNSS + heading | Unicore UM982, two antennas, PPS | Serial (+ 2nd port to Pixhawk), PPS to GPIO | Position, Doppler velocity, dual-antenna heading, time | next (T-103) |
+| Camera | Luxonis OAK-D LR (USB or PoE: Q-008) | USB 3 | Colour 1920x1200@30 (H.265), stereo 1280x800@15 | integrated in sim |
+| LiDAR | Livox Mid-360, mounted upside down | Ethernet | Obstacles, buoy and dock geometry | planned (T-104) |
+| RC | Transmitter + ExpressLRS receiver (confirm: Q-014) | to Pixhawk | Manual control, takeover switch | to verify |
+| Safety | Hardware e-stops (physical + wireless), electrical safety items | — | Cut thruster power | in hand; MCU bridge planned (T-106) |
+
+Replaced earlier: RPLIDAR A2M12 (2D) -> Mid-360; generic GPS module -> UM982. Upgrades from
+the Components chat not yet adopted: Q-009.
+
+---
+
+## 4. Architecture summary
+
+Full design: `docs/architecture/ARCHITECTURE.md` (snapshot of 2026-10-13, with a table of what
+later changes superseded). Rules: `docs/conventions.md`.
+
+```text
+sensors -> drivers -> localization (gnss_frontend, 2 EKFs, monitor) --------------------+
+                   -> perception (detector, classifier, ranging, LiDAR) -> world model  |
+                                        (tracker, semantic map) -> planning             |
+mission (BT) -> skills (actions) -> guidance (references, odom frame) -> control (DP) <-+
+                                                 -> actuator gate -> MAVROS -> Pixhawk -> thrusters
+safety (guard, geofence, supervisor) watches everything and can stop the gate.
+```
+
+- **Estimation:** heading from UM982 only; attitude from VN-200; two `robot_localization` EKFs
+  (odom without GNSS position, map with it); frames `map -> odom -> base_footprint -> base_link`.
+- **Perception and world:** one YOLO TensorRT engine with horizon-band tiling; LiDAR clustering;
+  fusion in an IMM-EKF tracker; semantic layer for gates, channel, marina.
+- **Control:** dynamic positioning in the odom frame: wave filter + accelerometer disturbance
+  observer + cascade controller + heading-priority allocation (C-008); the same controller
+  follows paths through a moving reference.
+- **Mission:** BehaviorTree.CPP v4; skills are action servers; time-budget manager.
+- **Safety:** hardware e-stop -> ArduPilot override timeout -> actuator gate -> collision guard
+  -> geofence -> supervisor with degraded modes decided in advance.
+
+---
+
+## 5. Current status
+
+- **Phase 0 (repo foundation): done in the overlay**, waiting to be merged into the real repo
+  (T-003). **Phase 1 (sensors and time): in progress**: VN-200 and OAK-D LR integrated and
+  verified in simulation (separate chats); no hardware run yet.
+- **Next up:** T-003 merge the overlay into `~/asv` and push to GitHub -> T-103 UM982 driver +
+  PPS/chrony -> T-104 Livox Mid-360 -> T-105 MAVROS link.
+- **Blocker:** Claude sessions cannot see the real `~/asv` (no GitHub link, Q-011), so this
+  session built an overlay (E-004).
+- **Tests:** asv_common 32 (13 gtest + 19 pytest), vn200_driver/attitude_tf 45, oak_tools 84.
+
+---
+
+## 6. Plan
+
+| Phase | Goal | Exit criterion | Status |
+| --- | --- | --- | --- |
+| 0 | Repo foundation | Repo builds and tests in CI; memory and conventions in place | done in overlay; merge pending |
+| 1 | Sensors and time | A 10-minute drive recorded (MCAP) with every sensor on one PPS-disciplined clock, all topics at rate, diagnostics OK | doing |
+| 2 | Move safely | RC takeover and a Jetson kill both stop the boat on the water; motor directions verified | todo |
+| 3 | Know where we are | A recorded loop closes within 1 m; heading agrees with the Pixhawk within 2 deg; an injected GNSS jump does not move `odom` | todo |
+| 4 | Identify and control | Station keeping wander <= 0.3 m and heading <= 3 deg RMS in the roughest water available; 40 N push recovered; square path within 0.3 m | todo |
+| 5 | See | Replay finds every gate in ten recorded runs with no false gates | todo |
+| 6 | Tasks | Each skill passes in simulation with randomized layouts, then on a mock course on water | todo |
+| 7 | Compete | Full timed mock runs with randomized layouts | todo |
+
+### Phase 0: repo foundation
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-001 | Repo skeleton, conventions, CI, memory file, agent instructions | repo root, `docs/`, `tools/` | done | 2026-11-27, as an overlay |
+| T-002 | `asv_common`: angles, geodesy + local tangent plane, StreamCache, tagged values | `src/asv_common` | done | 32 tests |
+| T-003 | Merge the overlay into the real `~/asv`, push to GitHub, connect GitHub to Claude | Apon | todo | `apply_overlay.sh`; then Q-011, Q-012 |
+| T-004 | CI green on GitHub | `.github/workflows/ci.yaml` | todo | after T-003 |
+| T-005 | Git documentation for the repo | Apon | todo | written from this file |
+| T-006 | `check_config` (declared params, tagged values, list GUESS) | `asv_tools` | todo | needed before first water run |
+
+### Phase 1: sensors and time
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-101 | VN-200 driver, attitude TF, probe, simulator | `vn200_driver`, `attitude_tf` | done (sim) | hardware steps 1-5: section 13 |
+| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | done (sim) | hardware steps 1-5: section 13 |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony | `um982_driver`, `scripts/` | todo (next) | C-005 rules; host scripts |
+| T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
+| T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
+| T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
+| T-107 | Always-on MCAP recorder (zstd) + bag index | `asv_bringup`, `data/bags.md` | todo | |
+| T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
+| T-109 | Every sensor measured into `extrinsics.yaml` (`measured: true`) | `asv_bringup` | todo | needs the boat |
+
+### Phase 2: move safely
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-201 | ArduPilot parameter baseline: OmniX, MANUAL, override timeout, RCx_OPTION=46, failsafes | `asv_bringup/config/boat/` | todo | C-002 |
+| T-202 | `param_guard` + `preflight` | `asv_tools` | todo | C-007 |
+| T-203 | `actuator_gate`: only writer of RC override; stale -> neutral; latch after takeover; shadow mode | `asv_control` | todo | C-002 |
+| T-204 | Supervisor, minimal: health aggregation -> STOP | `asv_safety` | todo | |
+| T-205 | Collision guard (LiDAR) | `asv_safety` | todo | |
+| T-206 | Geofence | `asv_safety` | todo | |
+| T-207 | ELRS failsafe test: transmitter off -> ArduPilot RC failsafe | Pixhawk + RC | todo | C-002 |
+| T-208 | Motor Test on water: OmniX order, directions, thrust signs | Pixhawk | todo | |
+
+### Phase 3: know where we are
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-301 | `gnss_frontend` | `asv_localization` | todo | D-006 |
+| T-302 | EKF configs (odom, map) | `asv_localization/config` | todo | D-007 |
+| T-303 | `localization_monitor` | `asv_localization` | todo | |
+| T-304 | Datum: `SetDatum`, `/localization/datum` | `asv_localization` | todo | D-005 |
+| T-305 | Replay harness v1 + first fixtures | `asv_tools` | todo | |
+
+### Phase 4: identify and control
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-401 | System ID on water: bollard, coast-down, steps -> M, D, thrust maps (tagged) | water + `asv_tools` | todo | replaces GUESS in the study |
+| T-402 | Wave estimator | `asv_control` | todo | |
+| T-403 | Wave filter (SMOOTH / STIFF) + disturbance observer | `asv_control` | todo | C-008 |
+| T-404 | Cascade DP controller | `asv_control` | todo | C-008 |
+| T-405 | Allocator (heading priority, deadband, slew) | `asv_control` | todo | |
+| T-406 | `dp_control_node`; shadow mode on water, then live | `asv_control` | todo | |
+| T-407 | Reference generator (hold, path, orbit, loop) | `asv_guidance` | todo | |
+| T-408 | Setpoint bridge (rate-limited map -> odom) | `asv_guidance` | todo | |
+| T-409 | Landmark-relative pose | `asv_guidance` | todo | |
+| T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
+| T-411 | `sysid` tool | `asv_tools` | todo | |
+
+### Phase 5: see
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-501 | Data collection and labelling (manifests) | `data/` | todo | from Phase 3-4 runs |
+| T-502 | `detector_trt`; recall raw vs H.265 | `asv_perception` | todo | E-003 |
+| T-503 | `beacon_classifier` | `asv_perception` | todo | C-006 |
+| T-504 | `camera_ranging` + on-water pitch calibration | `asv_perception` | todo | |
+| T-505 | `lidar_pipeline` | `asv_perception` | todo | C-004 |
+| T-506 | Tracker | `asv_world_model` | todo | C-006, Q-013 |
+| T-507 | Semantic map | `asv_world_model` | todo | |
+| T-508 | Costmap layers | `asv_world_model` | todo | |
+| T-509 | Dataset export | `asv_tools` | todo | |
+
+### Phase 6: tasks
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-601 | Passage planner | `asv_planning` | todo | C-001 |
+| T-602 | Nav2 Smac config | `asv_planning` | todo | C-003 |
+| T-603 | `PassGates` (Task 1) | `asv_skills` | todo | |
+| T-604 | `TransitChannel` (Task 2) | `asv_skills` | todo | |
+| T-605 | `SurveyField` (Task 2) | `asv_skills` | todo | |
+| T-606 | `Orbit` (Task 2) | `asv_skills` | todo | |
+| T-607 | `SpeedLoop` (Task 3) | `asv_skills` | todo | |
+| T-608 | `Dock` (Task 5) | `asv_skills` | todo | Q-004 |
+| T-609 | Course generator + referees | `asv_sim` | todo | C-007 |
+
+### Phase 7: compete
+
+| ID | Task | Where | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T-701 | BT executive + tier trees | `asv_mission` | todo | D-014 |
+| T-702 | Time-budget manager | `asv_mission` | todo | |
+| T-703 | Run-start gate + TaskAttempt heartbeat | `asv_mission` | todo | |
+| T-704 | Reporter | `asv_comms` | todo | Q-003 |
+| T-705 | Zenoh bridge allowlist | `asv_comms` | todo | D-016 |
+| T-706 | Mock competition runs | water | todo | |
+
+---
+
+## 7. Decision log
+
+Standing decisions. Each was argued against alternatives; details in the architecture doc or
+the linked study.
+
+### D-001 · ROS 2 Jazzy on Ubuntu 24.04 / JetPack 7.2
+2026-10-13. Alternatives: Humble on JetPack 6 (Ubuntu 22.04, older OS), ROS 1 (end of life).
+Why: native distro of the Jetson's OS, supported to May 2029, pairs with Gazebo Harmonic.
+
+### D-002 · Pixhawk mixes and fails safe; the Jetson sends RC overrides in MANUAL at 50 Hz
+2026-10-13. Alternatives: GUIDED-mode velocity setpoints (ArduPilot's own loops between our
+controller and the thrusters; less control over wave rejection), Jetson driving ESCs directly
+(loses hardware RC takeover and failsafes). Why: keep ArduPilot's proven RC takeover, failsafes
+and OmniX mixer; our controller owns the dynamics.
+
+### D-003 · Four T200s in the OmniX layout
+2026-10. Alternatives: differential thrust (no sway, so docking and station keeping fight the
+hull), Omni3. Why: holonomic control for docking and dynamic positioning.
+
+### D-004 · Heading only from the UM982's two antennas
+2026-10-13. Alternative: VN-200 magnetometer/INS heading. Why: magnetometer disturbed by
+thruster currents; INS heading unobservable at low speed. Roll and pitch from the VN-200 are excellent.
+
+### D-005 · REP-105 frames, datum at the first good fix, one local tangent plane
+2026-10-13. Alternatives: UTM; pre-surveyed datum. Why: course assigned late; one projection
+(`asv_common::LocalTangentPlane`) avoids mismatches; roll/pitch only in `base_footprint -> base_link`.
+
+### D-006 · Our own `gnss_frontend` instead of `navsat_transform`
+2026-10-13. Why: explicit lever arm, epoch timing and heading conventions; the node is small.
+
+### D-007 · Two `robot_localization` EKFs
+2026-10-13. Odom EKF without GNSS position (smooth), map EKF with it (`map -> odom`). Why: GNSS
+jumps only ever move `map -> odom`, never the frame control and perception use.
+
+### D-008 · Our own VN-200 driver
+2026-10-13 (VN-200 chat). Alternative: `dawonn/vectornav` (right-forward-up body frame,
+arrival-time stamps). Why: REP-103 frame, lower-envelope timestamps (~2 us error vs ~1 ms),
+verified configuration, simulator. Doc: Project doc `claude/vn200-integration.md`.
+
+### D-009 · OAK-D LR through the Luxonis driver, run by `component_runner`, colour as H.265
+2026-11-27 (OAK chat). Alternative: our own DepthAI node. Why: vendor handles device, firmware
+and calibration; H.265 makes the log identical to what the detector sees; URDF owns frames;
+horizon-band auto-exposure. Doc: Project doc `claude/oak-d-lr-integration.md`.
+
+### D-010 · One YOLO TensorRT FP16 engine on the Orin GPU with horizon-band tiling
+2026-10-13. Alternatives: the camera's on-device network (too small for tiled full resolution),
+several models. Why: pixels on target decide detection range; one engine fits the 8 GB budget.
+
+### D-011 · Fusion in the tracker ("see once, remember always")
+2026-10-13. Each sensor gives independent measurements; tracks carry class beliefs; tasks read
+the map, never single frames. Refined by C-006.
+
+### D-012 · One 3-DOF DP controller for holding and for path following
+2026-10-13. Alternatives: line-of-sight heading control for paths + separate hold controller;
+PID that fights every wave. Redesigned by C-008.
+
+### D-013 · Geometry-first task primitives; Nav2 for transits
+2026-10-13. Refined by C-001 (passage planner) and C-003 (MPPI deferred).
+
+### D-014 · BehaviorTree.CPP v4 + Groot2; skills are action servers
+2026-10-13. Alternatives: SMACH/FlexBE state machines, py_trees. Why: Nav2-native, reactive
+fallbacks, live monitoring in Groot2.
+
+### D-015 · Layered safety in an isolated process
+2026-10-13. Hardware e-stop -> override timeout -> actuator gate -> collision guard ->
+geofence -> supervisor with degraded modes decided in advance.
+
+### D-016 · Cyclone DDS on board; zenoh bridge with an allowlist to shore
+2026-10-13. Why: DDS discovery over a lossy Wi-Fi link is unstable.
+
+### D-017 · One memory file in the repo, mirrored to the Project
+2026-11-27. Alternatives: separate plan/decision/log files (more files for every agent to
+read and keep consistent); only claude.ai memory (invisible to git and to other tools); GitHub
+issues/projects (not readable by chats without GitHub). Why: one read gives any agent the whole
+state; git history shows every change; `tools/check_repo.py` keeps IDs consistent; the archive
+keeps it short.
+
+---
+
+## 8. Plan changes
+
+Changes to the architecture of 2026-10-13 or to an earlier decision. Newest last.
+
+### C-001 · Side-constrained passage planner for Tasks 1-2
+2026-11-21 (rx26 review). A* over a topology graph where ray-crossing parity enforces which
+side of each buoy the path passes (red on port), with receding-horizon replanning. Why: a
+costmap planner cannot express "pass between and on the correct side". Affects `asv_planning`.
+
+### C-002 · RC override switch, takeover latch, ELRS failsafe check
+2026-11-21 (rx26 review). A transmitter switch (RCx_OPTION=46, RC Override Enable) lets the
+safety pilot disable Jetson overrides instantly; the actuator gate latches after an RC takeover
+until the operator re-enables autonomy; the ELRS receiver's failsafe must be detected by
+ArduPilot, proven by a transmitter-off test (T-207). Affects `asv_control` (gate), T-201.
+
+### C-003 · MPPI deferred
+2026-11-21. Nav2 Smac + our guidance and DP controller cover path following; MPPI's omni model
+adds a tuning burden. Revisit only if moving obstacles need it.
+
+### C-004 · Mid-360 mounted upside down
+2026-11 (hardware). The flip lives in the URDF (`extrinsics.yaml`), not in driver settings, so
+every consumer sees a normal cloud. Affects T-104, `lidar_pipeline`.
+
+### C-005 · UM982 rules
+2026-11-21. Heading is used only at NARROW_INT; baseline LENGTH from UNIHEADINGA is checked
+against the measured baseline; sigmas come from the receiver; fixes stamped at the GNSS epoch;
+PPS disciplines the Jetson clock through chrony. Affects `um982_driver`, `gnss_frontend`.
+
+### C-006 · Perception and tracker defences
+2026-11-21. Beacon classifier abstains below ~8 px and votes per track; camera and LiDAR
+objects are pre-associated in the body frame before tracking; IMM-EKF tracker with Hungarian
+assignment and Mahalanobis gating; visibility-aware existence (out of view is not absence).
+
+### C-007 · Engineering rules adopted from rx26_asv
+2026-11-21. ROS-free cores; StreamCache for every input; declared parameters + `check_config`;
+ArduPilot parameter baseline + `param_guard` + `preflight`; shadow mode; simulation referees;
+replay fixtures; proven-only boat launch; hull numbers tagged MEASURED/TEAM/SPEC/GUESS;
+reporter semantics (heartbeat = latest-wins slot, reports = FIFO with receipts and dedupe).
+Where: `docs/conventions.md`, `asv_common`, `asv_tools`, `asv_comms`.
+
+### C-008 · DP redesign from the station-keeping study
+2026-11-27. Study: `tools/studies/dp_station_keeping/`. Changes to the architecture's control
+section: (1) fused navigation (IMU + Doppler + GNSS), never raw coordinates; (2) controller in
+`odom`, map setpoints through a rate-limited bridge; (3) accelerometer disturbance observer;
+(4) model-based LF/WF wave filter with presets SMOOTH (sigma_LF 0.4) and STIFF (bypass);
+(5) heading loop with priority in allocation, deadband compensation, slew limits;
+(6) landmark-relative mode; (7) path guidance with monotone windowed progress, XTE-scaled
+speed, capped pull-back; (8) weathervaning off by default. Evidence (model, medians of 3 seeds):
+wander 0.45 m GNSS-only -> 0.16 m fused -> 0.06 m landmark; GNSS-jump shift 0.54 -> 0.19 m;
+thrust 13/19 % -> 10/13 % with the wave filter; absolute error 1.1-1.4 m for any GNSS-based
+variant. Starting gains `kp_pos 0.7, kv 1.8, kpsi 1.5, kr 4.0, dob_wc 0.8, wf_sig_lf 0.4` (GUESS model).
+
+### C-009 · OAK-D LR numbers replace OAK-D
+2026-11-27 (OAK chat). f = 1104 px at 1920 px (82 deg HFOV); 15 cm baseline: stereo is the
+strong range cue to ~15 m (was ~12 m); A-0 buoy ~11 px at 20 m; camera driver in its own
+process; frame `oak_rgb_camera_optical_frame`.
+
+### C-010 · ROS natively on the Jetson; Docker for CI and laptops only
+Recorded 2026-11-27 (driver chats install ROS natively: `scripts/install_ros2_jazzy.sh`).
+Replaces "everything in one Docker image". Why: direct access to serial, USB, GPIO/PPS,
+CUDA/TensorRT and real-time priorities without container plumbing; CI still uses the official
+ROS image (`docker/Dockerfile.dev`, `.github/workflows/ci.yaml`).
+
+### C-011 · Repository layout convention
+2026-11-27. `src/asv_drivers/` is a folder of per-device packages; each other layer is one
+package with one subfolder per node; new `asv_common`; `tools/` for repo checks and studies;
+this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
+
+---
+
+## 9. Execution log
+
+Newest first.
+
+### 2026-11-27 · Repo skeleton, conventions, project memory
+- Built as an **overlay** for `~/asv` (E-004): 15 new packages (`asv_common` implemented;
+  `um982_driver`, `safety_mcu_bridge`, `asv_localization`, `asv_perception`, `asv_world_model`,
+  `asv_control`, `asv_guidance`, `asv_planning`, `asv_safety`, `asv_skills`, `asv_mission`,
+  `asv_comms`, `asv_sim`, `asv_tools`: 14 buildable skeletons with full READMEs).
+- Added: `docs/conventions.md`, architecture snapshot, package README template, CI workflow,
+  `docker/Dockerfile.dev`, `tools/check_repo.py`, the DP study under `tools/studies/`,
+  `firmware/safety_mcu/`, `models/` and `data/` READMEs, this file, `CLAUDE.md`,
+  `apply_overlay.sh` (copies only missing files, merges `.gitignore` and `CLAUDE.md`, commits on a branch).
+- Verified in a cloud sandbox (RoboStack ROS 2 Jazzy): `colcon build` of all 15 packages and
+  `colcon test`: 32 tests pass (asv_common), skeleton import tests pass; `check_repo.py` clean.
+- Left: T-003 (merge into the real repo), then T-103.
+
+### 2026-11-27 · Station keeping / wave rejection study
+- 3-DOF OmniX simulation, 5 controller variants, hold/push/GNSS-jump and path scenarios,
+  moderate and heavy waves, wave-filter bandwidth sweep. Result -> C-008.
+
+### 2026-11-27 · OAK-D LR integration (separate chat)
+- Luxonis driver config, `component_runner`, `oak_tools` (monitor, horizon AE, probe, fake
+  camera), launch files, host setup; 84 tests; sim integration PASS. -> D-009, C-009, E-002, E-003.
+
+### 2026-11-21 · rx26_asv review (Team Inspiration, RobotX 2026)
+- Strengths adopted -> C-001, C-002, C-003, C-005, C-006, C-007.
+
+### 2026-10-13 · VN-200 integration (separate chat)
+- Own driver, `attitude_tf`, probe, simulator, launch, host setup; 45 tests. -> D-008.
+
+### 2026-10-13 · Architecture document (Tasks 1, 2, 3, 5)
+- After reviewing the Team Inspiration RoboBoat 2025 repo; deep research. -> D-001...D-016.
+
+### 2026-10-04 · Handbook and champion TDR analysis; hardware review
+- Must-have component list for Tasks 1, 2 and 5; GNSS vs GPS vs RTK, PPS explained; UM982
+  recommended for dual-band position + dual-antenna heading; 3D LiDAR; OmniX chosen (D-003).
+
+---
+
+## 10. Error log
+
+### E-001 · ROS apt repository and Docker Hub blocked in Claude cloud sandboxes
+Observed 2026-11 in sandbox sessions. `packages.ros.org` refused, no Docker daemon. Fix: ROS 2
+Jazzy from RoboStack (micromamba, conda env `ros`), system `g++` 13 for compiling; see
+`CLAUDE.md`. Status: workaround in use. Lesson: GitHub CI uses the official ROS image, so
+sandbox-only quirks never reach the boat.
+
+### E-002 · Generic component container comes back empty after a respawn
+Observed in the OAK chat. Reloading the component from launch raced with DDS still advertising
+the dead container's service (failed on the 1st respawn, and on the 2nd with a delay). Fix:
+`component_runner` creates the component in `main()`; came back 3 of 3 times in 2-5 s.
+Status: fixed. Lesson: any driver that must survive a crash runs through `component_runner`.
+
+### E-003 · Luxonis driver cannot output raw and H.265 colour at once
+Observed in the OAK chat. Fix: H.265 by default (logs = detector input), raw with `rgb:=raw`.
+Status: open until T-502 measures detector recall on raw vs decoded frames; if raw wins, the
+detector moves into the driver's process.
+
+### E-004 · Claude sessions cannot reach the real repository
+Observed 2026-11-27: `~/asv` lives on Apon's machine, GitHub is not connected to Claude. Fix:
+this session delivered an overlay + `apply_overlay.sh` instead of editing the repo. Status:
+open until T-003 / Q-011. Lesson: until then, every session starts by asking for the current
+repo (upload or GitHub) or works in an overlay that never overwrites files.
+
+---
+
+## 11. Known pitfalls
+
+Learned by us or seen in other teams' code. Check new work against this list.
+
+1. Holding on raw GNSS coordinates: the boat wanders with GNSS error and jumps when it jumps (C-008).
+2. Fighting every wave: thrust doubles and saturates without holding better (C-008).
+3. Magnetometer or INS heading on a slow boat near thrusters (D-004).
+4. UM982 heading outside NARROW_INT, or with a wrong baseline length (C-005).
+5. Arrival-time stamps: biased by latency and load; stamp at measurement time (D-008, conventions section 5).
+6. DepthAI's default ROS time conversion happens once at start: after chrony steps the clock,
+   every image stamp is off (fixed by converting on every frame, OAK doc).
+7. Whole-frame auto-exposure darkens the water under a bright sky (horizon AE, D-009).
+8. Generic component containers do not survive a respawn (E-002).
+9. Pre-surveyed course coordinates: the course is assigned late (D-005).
+10. DDS discovery over Wi-Fi (D-016).
+11. An RC receiver that keeps sending frames after the link is lost hides the failsafe (C-002, T-207).
+12. Pixhawk parameters drifting between sessions (C-007 `param_guard`).
+13. Tuning against guessed hull numbers as if they were measured (C-007 tagged values).
+14. A second publisher of the same TF (driver and URDF both): the URDF owns sensor frames.
+
+---
+
+## 12. Open questions
+
+| ID | Question | Why it matters | Owner | Needed by | Status |
+| --- | --- | --- | --- | --- | --- |
+| Q-001 | 2027 venue and water: wave height and period, current | DP targets, wave-filter presets | Apon / organisers | Phase 4 | open |
+| Q-002 | Final 2027 handbook | Task rules, light, reporting | organisers | Phase 6 | open |
+| Q-003 | Reporting protocol spec (RoboCommand) | `asv_comms` reporter | organisers | Phase 7 | open |
+| Q-004 | Task 5: slip-selection rule ("lowest number" / colour) and what counts as docked | `Dock` skill | Apon / handbook | Phase 6 | open |
+| Q-005 | Is RTK (own base or NTRIP) allowed and practical at the venue? | Absolute error 1.1-1.4 m vs centimetres | Apon | Phase 3 | open |
+| Q-006 | Hull mass, beam, thruster positions | Model, allocation, URDF | Apon (measure) | Phase 1-4 | open |
+| Q-007 | VN-200 over USB or UART; does it have its own GNSS antenna? | Driver config, cross-check | Apon | Phase 1 | open |
+| Q-008 | OAK-D LR USB or PoE variant | Host setup, power | Apon | Phase 1 | open |
+| Q-009 | Which upgrades from the Components chat to adopt | Purchases | Apon | before Phase 2 | open |
+| Q-010 | Repository license (package.xml says TBD) | Publishing | Apon | before publishing | open |
+| Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | open |
+| Q-012 | Check section 15's "existing packages" (reconstructed from the integration docs) against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent after T-003 | T-003 | open |
+| Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
+| Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
+
+---
+
+## 13. Pending hardware checks
+
+Each item is a step with an exit check in the device's integration doc.
+
+- **VN-200** (Project doc `claude/vn200-integration.md`): host setup; probe PASS with roll/pitch
+  sign checks; mount near CG, extrinsics measured; INS TRACKING outdoors; gravity angle < 2 deg
+  in waves; 10-minute log as first replay fixture.
+- **OAK-D LR** (Project doc `claude/oak-d-lr-integration.md`): USB 3 at 5000 Mbit/s; probe PASS
+  incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
+  fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
+  chip < 85 C after 30 min in sun; 10-minute log.
+- **UM982:** PPS wired to a Jetson GPIO and selected by chrony; heading at NARROW_INT with the
+  measured baseline; static 30-minute log (GNSS wander for the study); second port feeding the Pixhawk.
+- **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
+- **Pixhawk / RC:** OmniX motor order and directions (Motor Test, T-208); override switch
+  (RCx_OPTION=46); override timeout stops the boat; ELRS failsafe detected (T-207).
+- **Hull:** mass, beam, thruster positions (Q-006).
+
+---
+
+## 14. Conventions
+
+Full rules: `docs/conventions.md`. The ones most often needed:
+
+- SI units and radians; ENU yaw; compass headings only at driver boundaries.
+- Stamp at measurement time; ROS time everywhere; PPS-disciplined clock.
+- Every input in a StreamCache with a max age; every parameter declared.
+- Only `actuator_gate` writes `/mavros/rc/override`.
+- ROS-free cores with unit tests; thin components; status ladder up to water-verified;
+  only bench-verified nodes in the boat launch.
+- Commit subjects start with the ID (`T-103: ...`); this file is updated in the same commit.
+
+---
+
+## 15. Repo map
+
+Existing packages are reconstructed from the integration docs (verify: Q-012).
+
+| Path | Package | Status | Phase | Notes |
+| --- | --- | --- | --- | --- |
+| `src/asv_interfaces` | `asv_interfaces` | exists | 1 | `InertialStatus`, `CameraStatus`; new messages added per README notes |
+| `src/asv_description` | `asv_description` | exists? (Q-012) | 1 | URDF incl. `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` |
+| `src/asv_bringup` | `asv_bringup` | exists | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
+| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified | 1 | 45 tests with `attitude_tf` |
+| `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | |
+| `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
+| `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 84 tests |
+| `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
+| `src/asv_drivers/um982_driver` | `um982_driver` | skeleton | 1 | next: T-103 |
+| `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
+| `src/asv_localization` | `asv_localization` | skeleton | 3 | |
+| `src/asv_perception` | `asv_perception` | skeleton | 5 | |
+| `src/asv_world_model` | `asv_world_model` | skeleton | 5 | |
+| `src/asv_control` | `asv_control` | skeleton | 2, 4 | |
+| `src/asv_guidance` | `asv_guidance` | skeleton | 4 | |
+| `src/asv_planning` | `asv_planning` | skeleton | 6 | |
+| `src/asv_safety` | `asv_safety` | skeleton | 2 | |
+| `src/asv_skills` | `asv_skills` | skeleton | 6 | Python |
+| `src/asv_mission` | `asv_mission` | skeleton | 7 | |
+| `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
+| `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
+| `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
+
+Other folders: `scripts/` (existing: `install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
+`setup_oak_host.sh`, `oak_probe.sh`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
+
+---
+
+## 16. Related documents
+
+- Architecture (live, claude.ai): <https://claude.ai/code/artifact/c3e9cd4c-beee-4148-a70a-d5ccae41f9ed>;
+  snapshot in `docs/architecture/ARCHITECTURE.md`; PDF in the Project files
+  (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
+- Integration docs (claude.ai Project docs): `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`.
+- This file's mirror (claude.ai Project doc): `claude/project-memory.md`.
+- Rules: `docs/conventions.md`; package README template: `docs/templates/package_README.md`.
+- Study: `tools/studies/dp_station_keeping/README.md`.
+- Competition: RoboBoat 2026 Team Handbook (Project file); 2027 handbook pending (Q-002).
+- Reviewed code: Team Inspiration RoboBoat 2025 repo; Team Inspiration `rx26_asv` (RobotX 2026).

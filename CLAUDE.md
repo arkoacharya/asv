@@ -1,0 +1,85 @@
+# CLAUDE.md: instructions for AI agents working in this repository
+
+<!-- asv-agent-instructions v1 (apply_overlay.sh uses this marker) -->
+
+You are working on the software of an autonomous surface vehicle for **RoboBoat 2027**
+(ROS 2 Jazzy, Jetson Orin Nano, Pixhawk V6X with ArduPilot Rover, VN-200, UM982, OAK-D LR,
+Livox Mid-360). Apon is the only software engineer; you write code with him.
+
+## 1. Before you start
+
+1. Read `PROJECT_MEMORY.md`: section 5 (status), your phase in section 6, the decisions and
+   plan changes it cites (sections 7-8), section 10 (errors) and section 11 (pitfalls).
+2. Read `docs/conventions.md` and the README of every package you will touch.
+3. If the task changes a decision or the plan, say so before writing code, argue the
+   alternatives, and record the outcome as a `D-` or `C-` entry.
+
+## 2. How to work
+
+- **Argue before deciding.** For every design choice: state the proposal, at least one real
+  alternative, compare them on the criteria that matter (robustness first), then conclude.
+  Put the comparison in the package README's "Design decisions" section.
+- **Follow the driver pattern** (see `vn200_driver`, `oak_tools`): ROS-free core with unit
+  tests, thin component, bench probe without ROS, simulator speaking the real protocol,
+  bring-up steps each with an exit check, troubleshooting table.
+- **Never overwrite** existing work you have not read. Never touch another package's files
+  without saying why in the execution log.
+- **Safety:** only `actuator_gate` writes `/mavros/rc/override`. New control code runs in
+  shadow mode before it drives the boat.
+- **Numbers about the boat** are tagged (`MEASURED / TEAM / SPEC / GUESS`); never present a
+  GUESS as a measurement.
+- Commit only when Apon asks. Commit subject starts with the task ID (`T-103: ...`). End agent
+  commits with the attribution lines your harness gives you.
+
+## 3. Build and test
+
+On the Jetson or any Ubuntu 24.04 machine with ROS 2 Jazzy installed natively:
+
+```bash
+cd ~/asv
+source /opt/ros/jazzy/setup.bash
+rosdep install --from-paths src --ignore-src -y
+colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+source install/setup.bash
+colcon test && colcon test-result --verbose
+python3 tools/check_repo.py
+```
+
+In a Claude cloud sandbox `packages.ros.org` and Docker Hub are blocked (E-001). Install ROS 2
+Jazzy from RoboStack instead (~2 GB, ~5 min):
+
+```bash
+# micromamba from GitHub releases (allowed), then a conda env with ROS 2 Jazzy
+mkdir -p ~/mamba && cd ~/mamba
+curl -fsSL -o micromamba \
+  https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64
+chmod +x micromamba
+export MAMBA_ROOT_PREFIX=~/mamba/root
+./micromamba create -y -n ros -c conda-forge -c robostack-jazzy \
+  ros-jazzy-ros-base ros-jazzy-ament-cmake-python ros-jazzy-ament-cmake-pytest \
+  colcon-common-extensions catkin_pkg pytest python=3.12
+eval "$(./micromamba shell hook -s bash)" && micromamba activate ros
+export CC=/usr/bin/gcc CXX=/usr/bin/g++      # system compiler works with the env
+cd /path/to/asv && colcon build && colcon test && colcon test-result --verbose
+```
+
+Hardware-only steps (probes, bring-up) cannot run in a sandbox: write them, test them against
+the simulator, and add them to `PROJECT_MEMORY.md` section 13.
+
+## 4. Before you finish
+
+Update `PROJECT_MEMORY.md` as its section 1 says: `Last updated` line, status, task rows,
+an execution-log entry at the top (what, how verified, what is left), errors, questions,
+hardware checks, decisions and plan changes, repo map. Run `python3 tools/check_repo.py`.
+In a claude.ai Project session, also write the file to the Project doc `claude/project-memory.md`.
+
+## 5. Where things are
+
+| Need | Look in |
+| --- | --- |
+| Plan, status, decisions, logs | `PROJECT_MEMORY.md` |
+| Rules (layout, names, units, time, params, QoS, tests, git) | `docs/conventions.md` |
+| Full design (snapshot; later changes in the memory file) | `docs/architecture/ARCHITECTURE.md` |
+| What a package should do | its `README.md` |
+| Shared helpers (angles, geodesy, StreamCache, tagged values) | `src/asv_common` |
+| Control design evidence | `tools/studies/dp_station_keeping/` |

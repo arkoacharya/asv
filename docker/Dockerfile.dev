@@ -1,0 +1,23 @@
+# Development / CI image (x86-64 or arm64). NOT used on the boat: the Jetson runs ROS 2 Jazzy
+# natively on JetPack 7.2 (PROJECT_MEMORY.md C-010).
+#
+#   docker build -f docker/Dockerfile.dev -t asv-dev .
+#   docker run --rm -it -v "$PWD":/ws/asv -w /ws/asv asv-dev \
+#     bash -lc "colcon build --symlink-install && colcon test && colcon test-result --verbose"
+FROM ros:jazzy-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake git python3-pip python3-pytest python3-colcon-common-extensions \
+        python3-rosdep python3-yaml python3-numpy python3-matplotlib \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pre-install the workspace's dependencies (rosdep reads every package.xml) so CI and laptops
+# start fast. The sources themselves are mounted at run time, not baked in.
+WORKDIR /ws/asv
+COPY src /tmp/asv_src
+RUN apt-get update && (rosdep update || true) \
+    && rosdep install --from-paths /tmp/asv_src --ignore-src -y -r \
+    && rm -rf /var/lib/apt/lists/* /tmp/asv_src
+
+RUN echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc
