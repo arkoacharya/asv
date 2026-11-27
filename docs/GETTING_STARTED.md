@@ -36,7 +36,7 @@ tar -xzf asv_repo_2026-11-27.tar.gz -C ~      # creates ~/asv
 cd ~/asv && git log --oneline                  # 4 commits, newest: T-003 ...
 ```
 
-Create an **empty private** repository on GitHub named `asv` (no README, no .gitignore), then:
+Create an **empty** repository (done: `arkoacharya/asv`) on GitHub named `asv` (no README, no .gitignore), then:
 
 ```bash
 git remote add origin git@github.com:<your-user>/asv.git

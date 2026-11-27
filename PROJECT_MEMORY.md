@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-27 (Claude, repo assembled from the VN-200 + OAK-D LR commits + skeleton)
+Last updated: 2026-11-27 (Claude, repo pushed to GitHub, CI green)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -117,10 +117,10 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   `sim_integration.py` PASS (clean and corrupted link); OAK `sim_integration.py` PASS
   (rates, depth on water, horizon AE, watchdog restart).
 - **Next up, in order:** T-003 (put the repo on GitHub, install ROS on laptop + Jetson, build,
-  sim demo) -> T-101/T-102 hardware bring-up (VN-200, then OAK-D LR) -> T-103 UM982 driver +
+  sim demo) (laptop + Jetson install, sim demo) -> T-101/T-102 hardware bring-up (VN-200, then OAK-D LR) -> T-103 UM982 driver +
   PPS/chrony -> T-104 Livox -> T-105 MAVROS.
-- **Blocker for agents:** until GitHub is connected (Q-011), each session must be given the
-  repo (upload) and hands back a patch or tarball.
+- **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
+  first push. Agents work on it directly: clone, branch per task, push.
 - **Tests by package:** asv_common 32, vn200_driver 39, attitude_tf 4, oak_tools 39 (+1
   skipped without `depthai`), skeleton import tests 3, ctest wrappers 4. (Earlier chats quoted
   45 and 84; those counts used different counting; the numbers here are measured.)
@@ -146,8 +146,8 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-001 | Repo skeleton, conventions, CI, memory file, agent instructions | repo root, `docs/`, `tools/` | done | 2026-11-27, merged onto the sensor commits |
 | T-002 | `asv_common`: angles, geodesy + local tangent plane, StreamCache, tagged values | `src/asv_common` | done | 32 tests |
-| T-003 | Get started: ROS 2 Jazzy on laptop + Jetson, repo on GitHub, build + tests + sim demo on both, connect GitHub to Claude | Apon | todo (next) | `docs/GETTING_STARTED.md` steps 1-4; Q-011 |
-| T-004 | CI green on GitHub | `.github/workflows/ci.yaml` | todo | after T-003 |
+| T-003 | Get started: ROS 2 Jazzy on laptop + Jetson, repo on GitHub, build + tests + sim demo on both, connect GitHub to Claude | Apon | doing: GitHub done 2026-11-27; laptop + Jetson todo | `docs/GETTING_STARTED.md` steps 2-3 |
+| T-004 | CI green on GitHub | `.github/workflows/ci.yaml` | done | 2026-11-27, first run: all steps pass |
 | T-005 | Git documentation for the repo | Apon | todo | written from this file |
 | T-006 | `check_config` (declared params, tagged values, list GUESS) | `asv_tools` | todo | needed before first water run |
 
@@ -398,6 +398,11 @@ this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
 
 Newest first.
 
+### 2026-11-27 · Repo on GitHub, CI green
+- Apon created `arkoacharya/asv` and connected GitHub to Claude; Claude pushed the 4 commits
+  (full history). First CI run (ros:jazzy container: repo checks, rosdep, build, test) passed.
+- Resolved Q-011 and E-004. Left in T-003: ROS + build + sim demo on laptop and Jetson.
+
 ### 2026-11-27 · Repo assembled; starting order written
 - Apon: nothing set up locally yet. He uploaded the OAK chat's output (`asv_oak.tar.gz` = repo
   with the VN-200 and OAK-D LR commits; the `.patch` is the same OAK commit; the doc matches
@@ -466,8 +471,8 @@ detector moves into the driver's process.
 ### E-004 · Claude sessions cannot reach the real repository
 Observed 2026-11-27: `~/asv` lives on Apon's machine, GitHub is not connected to Claude. Fix:
 this session delivered an overlay + `apply_overlay.sh` instead of editing the repo. Status:
-partly resolved: Apon uploaded the repo and it is assembled; fully resolved when GitHub is
-connected (Q-011). Lesson: every session starts from the latest repo (GitHub or upload) and
+resolved 2026-11-27 (GitHub). Earlier: Apon uploaded the repo and it is assembled; fully resolved when GitHub is
+connected (Q-011): resolved 2026-11-27, repo on GitHub. Lesson: every session starts from the latest repo (GitHub or upload) and
 hands back a patch or tarball, never a parallel copy.
 
 ### E-005 · Sandbox build: linker cannot find `lttng-ust`; RoboStack env missing packages
@@ -517,7 +522,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-008 | OAK-D LR USB or PoE variant | Host setup, power | Apon | Phase 1 | open |
 | Q-009 | Which upgrades from the Components chat to adopt | Purchases | Apon | before Phase 2 | open |
 | Q-010 | Repository license (package.xml says TBD) | Publishing | Apon | before publishing | open |
-| Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | open |
+| Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | resolved 2026-11-27: <https://github.com/arkoacharya/asv>, connected |
 | Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
 | Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
@@ -600,6 +605,7 @@ Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
   (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
 - Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`).
 - Getting started (zero to first water run): `docs/GETTING_STARTED.md`.
+- Repository: <https://github.com/arkoacharya/asv>.
 - This file's mirror (claude.ai Project doc): `claude/project-memory.md`.
 - Rules: `docs/conventions.md`; package README template: `docs/templates/package_README.md`.
 - Study: `tools/studies/dp_station_keeping/README.md`.
