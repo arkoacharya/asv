@@ -475,6 +475,13 @@ resolved 2026-11-27 (GitHub). Earlier: Apon uploaded the repo and it is assemble
 connected (Q-011): resolved 2026-11-27, repo on GitHub. Lesson: every session starts from the latest repo (GitHub or upload) and
 hands back a patch or tarball, never a parallel copy.
 
+### E-006 · `rosdep` fails: "Cannot locate rosdep definition for [ament_python]"
+Observed 2026-11-28 on the Jetson (first `rosdep install`). Cause: the three Python skeleton
+packages declared `<buildtool_depend>ament_python</buildtool_depend>`; `ament_python` is a
+build type, not a rosdep key. CI missed it because it ran `rosdep install -r` (continue on
+errors). Fix: line removed; CI now runs rosdep without `-r`, so an unresolvable key fails the
+build. Status: fixed. Lesson: CI must be at least as strict as a fresh machine.
+
 ### E-005 · Sandbox build: linker cannot find `lttng-ust`; RoboStack env missing packages
 Observed 2026-11-27 building the full repo in RoboStack with the system compiler:
 `ld: cannot find -llttng-ust` (component_runner) and `diagnostic_updater` not found
