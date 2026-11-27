@@ -6,10 +6,10 @@ protocol, so it is tested before it meets the hardware (pattern set by `vn200_dr
 
 | Package | Device | Status | Doc |
 | --- | --- | --- | --- |
-| `vn200_driver` | VectorNav VN-200 (attitude, rates, acceleration) | sim-verified, 45 tests; hardware pending | Project doc `claude/vn200-integration.md` |
-| `attitude_tf` | `base_footprint -> base_link` from the VN-200 | sim-verified | same |
-| `component_runner` | runs one component per process, respawn-safe (E-002) | sim-verified | Project doc `claude/oak-d-lr-integration.md` |
-| `oak_tools` | OAK-D LR monitor, horizon AE, probe, fake camera (Luxonis driver from apt) | sim-verified, 84 tests; hardware pending | same |
+| `vn200_driver` | VectorNav VN-200 (attitude, rates, acceleration) | sim-verified (39 tests + sim integration); hardware pending | `docs/sensors/vn200.md` |
+| `attitude_tf` | `base_footprint -> base_link` from the VN-200 | sim-verified (4 tests) | `docs/sensors/vn200.md` |
+| `component_runner` | runs one component per process, respawn-safe (E-002) | sim-verified | `docs/sensors/oak_d_lr.md` |
+| `oak_tools` | OAK-D LR monitor, horizon AE, probe, fake camera (Luxonis driver from apt) | sim-verified (39 tests + sim integration); hardware pending | `docs/sensors/oak_d_lr.md` |
 | `um982_driver` | Unicore UM982 GNSS + dual-antenna heading | skeleton, next (T-103) | `um982_driver/README.md` |
 | `safety_mcu_bridge` | safety microcontroller (e-stops, battery, light) | skeleton (T-106) | `safety_mcu_bridge/README.md` |
 | Livox Mid-360 | `livox_ros_driver2` (vendor) + our config | planned (T-104) | — |

@@ -1,0 +1,12 @@
+# asv_interfaces
+
+Every custom message, service and action of the stack.
+
+| Status | Phase | Language |
+| --- | --- | --- |
+| implemented | 1+ | C++ / IDL |
+
+Messages so far: `InertialStatus` (VN-200), `CameraStatus` + `StreamStatus` (OAK-D LR). New ones are added here, never in a feature package (conventions section 1); each skeleton README lists the messages it will need.
+
+Full bring-up steps, topics, troubleshooting and design decisions: `docs/architecture/ARCHITECTURE.md (Custom interfaces)`.
+Plan and status: `PROJECT_MEMORY.md`.

@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-27 (Claude, repo skeleton session)
+Last updated: 2026-11-27 (Claude, repo assembled from the VN-200 + OAK-D LR commits + skeleton)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -67,9 +67,9 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | Compute | Jetson Orin Nano 8 GB, Ubuntu 24.04 / JetPack 7.2 | — | Everything autonomous | in hand |
 | Autopilot | CUAV Pixhawk V6X, ArduPilot Rover | Ethernet MAVLink (MAVROS) | Thruster mixing, RC takeover, failsafes | in hand |
 | Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
-| IMU / attitude | VectorNav VN-200 | Serial 921600 | Roll, pitch, rates, acceleration (yaw never used) | integrated in sim |
+| IMU / attitude | VectorNav VN-200 | Serial 921600 | Roll, pitch, rates, acceleration (yaw never used) | code done, sim PASS; not yet run on hardware |
 | GNSS + heading | Unicore UM982, two antennas, PPS | Serial (+ 2nd port to Pixhawk), PPS to GPIO | Position, Doppler velocity, dual-antenna heading, time | next (T-103) |
-| Camera | Luxonis OAK-D LR (USB or PoE: Q-008) | USB 3 | Colour 1920x1200@30 (H.265), stereo 1280x800@15 | integrated in sim |
+| Camera | Luxonis OAK-D LR (USB or PoE: Q-008) | USB 3 | Colour 1920x1200@30 (H.265), stereo 1280x800@15 | code done, sim PASS; not yet run on hardware |
 | LiDAR | Livox Mid-360, mounted upside down | Ethernet | Obstacles, buoy and dock geometry | planned (T-104) |
 | RC | Transmitter + ExpressLRS receiver (confirm: Q-014) | to Pixhawk | Manual control, takeover switch | to verify |
 | Safety | Hardware e-stops (physical + wireless), electrical safety items | — | Cut thruster power | in hand; MCU bridge planned (T-106) |
@@ -108,14 +108,22 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 ## 5. Current status
 
-- **Phase 0 (repo foundation): done in the overlay**, waiting to be merged into the real repo
-  (T-003). **Phase 1 (sensors and time): in progress**: VN-200 and OAK-D LR integrated and
-  verified in simulation (separate chats); no hardware run yet.
-- **Next up:** T-003 merge the overlay into `~/asv` and push to GitHub -> T-103 UM982 driver +
-  PPS/chrony -> T-104 Livox Mid-360 -> T-105 MAVROS link.
-- **Blocker:** Claude sessions cannot see the real `~/asv` (no GitHub link, Q-011), so this
-  session built an overlay (E-004).
-- **Tests:** asv_common 32 (13 gtest + 19 pytest), vn200_driver/attitude_tf 45, oak_tools 84.
+- **Where things really are (2026-11-27):** the code exists and passes in simulation, but
+  **nothing is set up on Apon's machines yet**: no ROS install, no repo on the laptop or
+  Jetson, no sensor plugged in. The repo `asv` now holds three commits: VN-200 integration,
+  OAK-D LR integration (both from earlier chats), and the skeleton (T-001).
+- **Verified in a cloud sandbox today** (RoboStack Jazzy): all 22 packages build; `colcon test`
+  121 tests, 0 failures, 1 skipped (needs the `depthai` Python module); VN-200
+  `sim_integration.py` PASS (clean and corrupted link); OAK `sim_integration.py` PASS
+  (rates, depth on water, horizon AE, watchdog restart).
+- **Next up, in order:** T-003 (put the repo on GitHub, install ROS on laptop + Jetson, build,
+  sim demo) -> T-101/T-102 hardware bring-up (VN-200, then OAK-D LR) -> T-103 UM982 driver +
+  PPS/chrony -> T-104 Livox -> T-105 MAVROS.
+- **Blocker for agents:** until GitHub is connected (Q-011), each session must be given the
+  repo (upload) and hands back a patch or tarball.
+- **Tests by package:** asv_common 32, vn200_driver 39, attitude_tf 4, oak_tools 39 (+1
+  skipped without `depthai`), skeleton import tests 3, ctest wrappers 4. (Earlier chats quoted
+  45 and 84; those counts used different counting; the numbers here are measured.)
 
 ---
 
@@ -123,7 +131,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | Phase | Goal | Exit criterion | Status |
 | --- | --- | --- | --- |
-| 0 | Repo foundation | Repo builds and tests in CI; memory and conventions in place | done in overlay; merge pending |
+| 0 | Repo foundation | Repo builds and tests in CI; memory and conventions in place; ROS on laptop and Jetson | doing (repo done; install and GitHub pending) |
 | 1 | Sensors and time | A 10-minute drive recorded (MCAP) with every sensor on one PPS-disciplined clock, all topics at rate, diagnostics OK | doing |
 | 2 | Move safely | RC takeover and a Jetson kill both stop the boat on the water; motor directions verified | todo |
 | 3 | Know where we are | A recorded loop closes within 1 m; heading agrees with the Pixhawk within 2 deg; an injected GNSS jump does not move `odom` | todo |
@@ -136,9 +144,9 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-001 | Repo skeleton, conventions, CI, memory file, agent instructions | repo root, `docs/`, `tools/` | done | 2026-11-27, as an overlay |
+| T-001 | Repo skeleton, conventions, CI, memory file, agent instructions | repo root, `docs/`, `tools/` | done | 2026-11-27, merged onto the sensor commits |
 | T-002 | `asv_common`: angles, geodesy + local tangent plane, StreamCache, tagged values | `src/asv_common` | done | 32 tests |
-| T-003 | Merge the overlay into the real `~/asv`, push to GitHub, connect GitHub to Claude | Apon | todo | `apply_overlay.sh`; then Q-011, Q-012 |
+| T-003 | Get started: ROS 2 Jazzy on laptop + Jetson, repo on GitHub, build + tests + sim demo on both, connect GitHub to Claude | Apon | todo (next) | `docs/GETTING_STARTED.md` steps 1-4; Q-011 |
 | T-004 | CI green on GitHub | `.github/workflows/ci.yaml` | todo | after T-003 |
 | T-005 | Git documentation for the repo | Apon | todo | written from this file |
 | T-006 | `check_config` (declared params, tagged values, list GUESS) | `asv_tools` | todo | needed before first water run |
@@ -147,9 +155,9 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-101 | VN-200 driver, attitude TF, probe, simulator | `vn200_driver`, `attitude_tf` | done (sim) | hardware steps 1-5: section 13 |
-| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | done (sim) | hardware steps 1-5: section 13 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony | `um982_driver`, `scripts/` | todo (next) | C-005 rules; host scripts |
+| T-101 | VN-200 driver, attitude TF, probe, simulator | `vn200_driver`, `attitude_tf` | code done, sim PASS; hardware todo | `docs/sensors/vn200.md` steps 1-5 |
+| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | code done, sim PASS; hardware todo | `docs/sensors/oak_d_lr.md` steps 1-5 |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
@@ -274,12 +282,12 @@ jumps only ever move `map -> odom`, never the frame control and perception use.
 ### D-008 · Our own VN-200 driver
 2026-10-13 (VN-200 chat). Alternative: `dawonn/vectornav` (right-forward-up body frame,
 arrival-time stamps). Why: REP-103 frame, lower-envelope timestamps (~2 us error vs ~1 ms),
-verified configuration, simulator. Doc: Project doc `claude/vn200-integration.md`.
+verified configuration, simulator. Doc: `docs/sensors/vn200.md`.
 
 ### D-009 · OAK-D LR through the Luxonis driver, run by `component_runner`, colour as H.265
 2026-11-27 (OAK chat). Alternative: our own DepthAI node. Why: vendor handles device, firmware
 and calibration; H.265 makes the log identical to what the detector sees; URDF owns frames;
-horizon-band auto-exposure. Doc: Project doc `claude/oak-d-lr-integration.md`.
+horizon-band auto-exposure. Doc: `docs/sensors/oak_d_lr.md`.
 
 ### D-010 · One YOLO TensorRT FP16 engine on the Orin GPU with horizon-band tiling
 2026-10-13. Alternatives: the camera's on-device network (too small for tiled full resolution),
@@ -390,6 +398,16 @@ this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
 
 Newest first.
 
+### 2026-11-27 · Repo assembled; starting order written
+- Apon: nothing set up locally yet. He uploaded the OAK chat's output (`asv_oak.tar.gz` = repo
+  with the VN-200 and OAK-D LR commits; the `.patch` is the same OAK commit; the doc matches
+  `docs/sensors/oak_d_lr.md`).
+- Applied the skeleton with `apply_overlay.sh` (87 files created, `.gitignore` merged, root
+  README merged by hand), added short READMEs to the 7 existing packages, wrote
+  `docs/GETTING_STARTED.md` (the step-by-step order from zero to first water run).
+- Verified: see section 5 (22 packages, 121 tests, both simulator integrations PASS).
+- Resolved Q-012. New: E-005 (sandbox linker), section 15 corrected.
+
 ### 2026-11-27 · Repo skeleton, conventions, project memory
 - Built as an **overlay** for `~/asv` (E-004): 15 new packages (`asv_common` implemented;
   `um982_driver`, `safety_mcu_bridge`, `asv_localization`, `asv_perception`, `asv_world_model`,
@@ -448,8 +466,18 @@ detector moves into the driver's process.
 ### E-004 · Claude sessions cannot reach the real repository
 Observed 2026-11-27: `~/asv` lives on Apon's machine, GitHub is not connected to Claude. Fix:
 this session delivered an overlay + `apply_overlay.sh` instead of editing the repo. Status:
-open until T-003 / Q-011. Lesson: until then, every session starts by asking for the current
-repo (upload or GitHub) or works in an overlay that never overwrites files.
+partly resolved: Apon uploaded the repo and it is assembled; fully resolved when GitHub is
+connected (Q-011). Lesson: every session starts from the latest repo (GitHub or upload) and
+hands back a patch or tarball, never a parallel copy.
+
+### E-005 · Sandbox build: linker cannot find `lttng-ust`; RoboStack env missing packages
+Observed 2026-11-27 building the full repo in RoboStack with the system compiler:
+`ld: cannot find -llttng-ust` (component_runner) and `diagnostic_updater` not found
+(vn200_driver). Cause: system `ld` does not search the conda env's `lib/`; `ros-base` lacks
+some dependencies. Fix (sandbox only, `CLAUDE.md` section 3): `LDFLAGS` with the env's `lib`,
+and install `ros-jazzy-diagnostic-updater`, `xacro`, `robot-state-publisher`, `tf2-ros-py`,
+`ffmpeg-image-transport-msgs`, `eigen`, `numpy`. Status: fixed. Not relevant on the Jetson
+(apt + rosdep).
 
 ---
 
@@ -490,7 +518,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-009 | Which upgrades from the Components chat to adopt | Purchases | Apon | before Phase 2 | open |
 | Q-010 | Repository license (package.xml says TBD) | Publishing | Apon | before publishing | open |
 | Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | open |
-| Q-012 | Check section 15's "existing packages" (reconstructed from the integration docs) against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent after T-003 | T-003 | open |
+| Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
 | Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
 
@@ -500,10 +528,10 @@ Learned by us or seen in other teams' code. Check new work against this list.
 
 Each item is a step with an exit check in the device's integration doc.
 
-- **VN-200** (Project doc `claude/vn200-integration.md`): host setup; probe PASS with roll/pitch
+- **VN-200** (`docs/sensors/vn200.md`): host setup; probe PASS with roll/pitch
   sign checks; mount near CG, extrinsics measured; INS TRACKING outdoors; gravity angle < 2 deg
   in waves; 10-minute log as first replay fixture.
-- **OAK-D LR** (Project doc `claude/oak-d-lr-integration.md`): USB 3 at 5000 Mbit/s; probe PASS
+- **OAK-D LR** (`docs/sensors/oak_d_lr.md`): USB 3 at 5000 Mbit/s; probe PASS
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
@@ -532,17 +560,17 @@ Full rules: `docs/conventions.md`. The ones most often needed:
 
 ## 15. Repo map
 
-Existing packages are reconstructed from the integration docs (verify: Q-012).
+Checked against the repo on 2026-11-27.
 
 | Path | Package | Status | Phase | Notes |
 | --- | --- | --- | --- | --- |
-| `src/asv_interfaces` | `asv_interfaces` | exists | 1 | `InertialStatus`, `CameraStatus`; new messages added per README notes |
-| `src/asv_description` | `asv_description` | exists? (Q-012) | 1 | URDF incl. `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` |
-| `src/asv_bringup` | `asv_bringup` | exists | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
-| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified | 1 | 45 tests with `attitude_tf` |
-| `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | |
+| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus` |
+| `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`) |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
+| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified | 1 | 39 tests + sim integration PASS |
+| `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
-| `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 84 tests |
+| `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
 | `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
 | `src/asv_drivers/um982_driver` | `um982_driver` | skeleton | 1 | next: T-103 |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
@@ -559,8 +587,8 @@ Existing packages are reconstructed from the integration docs (verify: Q-012).
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 
-Other folders: `scripts/` (existing: `install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
+`setup_oak_host.sh`, `oak_probe.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---
@@ -570,7 +598,8 @@ Other folders: `scripts/` (existing: `install_ros2_jazzy.sh`, `setup_vn200_host.
 - Architecture (live, claude.ai): <https://claude.ai/code/artifact/c3e9cd4c-beee-4148-a70a-d5ccae41f9ed>;
   snapshot in `docs/architecture/ARCHITECTURE.md`; PDF in the Project files
   (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
-- Integration docs (claude.ai Project docs): `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`.
+- Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`).
+- Getting started (zero to first water run): `docs/GETTING_STARTED.md`.
 - This file's mirror (claude.ai Project doc): `claude/project-memory.md`.
 - Rules: `docs/conventions.md`; package README template: `docs/templates/package_README.md`.
 - Study: `tools/studies/dp_station_keeping/README.md`.

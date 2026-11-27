@@ -46,7 +46,8 @@ python3 tools/check_repo.py
 ```
 
 In a Claude cloud sandbox `packages.ros.org` and Docker Hub are blocked (E-001). Install ROS 2
-Jazzy from RoboStack instead (~2 GB, ~5 min):
+Jazzy from RoboStack instead (~2 GB, ~10 min). The depthai driver is not in RoboStack:
+OAK launch files run only with `sim:=true` there.
 
 ```bash
 # micromamba from GitHub releases (allowed), then a conda env with ROS 2 Jazzy
@@ -58,8 +59,12 @@ export MAMBA_ROOT_PREFIX=~/mamba/root
 ./micromamba create -y -n ros -c conda-forge -c robostack-jazzy \
   ros-jazzy-ros-base ros-jazzy-ament-cmake-python ros-jazzy-ament-cmake-pytest \
   colcon-common-extensions catkin_pkg pytest python=3.12
+./micromamba install -y -n ros -c conda-forge -c robostack-jazzy \
+  ros-jazzy-diagnostic-updater ros-jazzy-xacro ros-jazzy-robot-state-publisher \
+  ros-jazzy-tf2-ros-py ros-jazzy-ffmpeg-image-transport-msgs eigen numpy
 eval "$(./micromamba shell hook -s bash)" && micromamba activate ros
 export CC=/usr/bin/gcc CXX=/usr/bin/g++      # system compiler works with the env
+export LDFLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib -Wl,-rpath-link,$CONDA_PREFIX/lib"  # E-005
 cd /path/to/asv && colcon build && colcon test && colcon test-result --verbose
 ```
 
@@ -81,5 +86,7 @@ In a claude.ai Project session, also write the file to the Project doc `claude/p
 | Rules (layout, names, units, time, params, QoS, tests, git) | `docs/conventions.md` |
 | Full design (snapshot; later changes in the memory file) | `docs/architecture/ARCHITECTURE.md` |
 | What a package should do | its `README.md` |
+| Sensor bring-up, topics, troubleshooting | `docs/sensors/` |
+| Order of work from zero to first sensors | `docs/GETTING_STARTED.md` |
 | Shared helpers (angles, geodesy, StreamCache, tagged values) | `src/asv_common` |
 | Control design evidence | `tools/studies/dp_station_keeping/` |
