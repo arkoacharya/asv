@@ -34,8 +34,13 @@
       i_fps: 30.0
       i_resize_mode: CROP
       i_undistorted: true              # pinhole image: K alone describes it (D = 0)
-      i_add_exposure_offset: true
-      i_exposure_offset: 1             # stamp = middle of the exposure (dai::CameraExposureOffset::MIDDLE)
+      # OFF for colour: with i_low_bandwidth the frames are dai::EncodedFrame, and the driver's
+      # exposure-offset path reads them as ImgFrame -> segfault right after "Driver ready!"
+      # (E-009, backtrace 2026-11-28). Colour is stamped with the device's default capture time;
+      # with exposure capped at 3 ms that is <= 1.5 ms from mid-exposure (< 1 px at 30 deg/s).
+      # Depth (raw ImgFrame) keeps the mid-exposure offset below.
+      i_add_exposure_offset: false
+      i_exposure_offset: 1             # (MIDDLE; unused while the offset is off)
       i_update_ros_base_time_on_ros_msg: true  # re-map device->ROS time on every frame: follows chrony
       i_enable_lazy_publisher: false   # the recorder and the monitor always want it
       i_max_q_size: 8

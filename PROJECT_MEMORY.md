@@ -518,6 +518,17 @@ resolved 2026-11-27 (GitHub). Earlier: Apon uploaded the repo and it is assemble
 connected (Q-011): resolved 2026-11-27, repo on GitHub. Lesson: every session starts from the latest repo (GitHub or upload) and
 hands back a patch or tarball, never a parallel copy.
 
+### E-009 · Luxonis driver segfaults on the first H.265 frame when exposure offset is on
+Observed 2026-11-28, first run of the ROS driver with our unit: "Driver ready!", then exit
+code -11 every 5 s (respawn loop); viewer showed "no data yet". gdb backtrace:
+`ImagePublisher::publish -> ImageConverter::toRosMsgRawPtr(EncodedFrame) -> getRosHeader(...,
+CameraExposureOffset) -> ImgFrame::getTimestamp(offset) -> Buffer::getTimestamp` SIGSEGV: the
+exposure-offset path treats the on-camera-encoded `EncodedFrame` as an `ImgFrame`. Fix:
+`rgb.i_add_exposure_offset: false` (depth keeps it). Cost: colour stamps at the device's
+default capture time, <= 1.5 ms from mid-exposure with the 3 ms cap. Status: fix pushed,
+recheck on the Jetson; worth reporting upstream (depthai-ros). Lesson: the probe proves the
+camera, not the ROS driver; every driver setting needs one real run.
+
 ### E-008 · OAK simulator too slow on the Jetson (8 / 4 Hz instead of 10 / 5)
 Observed 2026-11-28: `sim_integration.py` on the Jetson failed only its rate checks, also in
 the highest power mode. Cause: `fake_oak` renders in Python on one CPU core; at 960x600 a

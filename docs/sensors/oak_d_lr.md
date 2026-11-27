@@ -30,7 +30,9 @@ What runs:
 | `/oak_horizon_ae/region` | `sensor_msgs/RegionOfInterest` | 2 Hz | Current exposure band, sensor pixels |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | 1 Hz | `oak: sys_logger` (driver), `oak_monitor: streams / timing / device` |
 
-Every image is stamped at the **middle of its exposure** in ROS time, with frame
+Depth images are stamped at the **middle of their exposure** in ROS time; colour (H.265)
+with the device's default capture time, because the driver's exposure-offset option crashes
+on encoded frames (E-009; at most 1.5 ms off with the 3 ms exposure cap). Frame
 `oak_rgb_camera_optical_frame` (depth too, because it is aligned to colour). Frames come
 from the URDF only: `base_link -> oak_link -> oak_{rgb,left,right}_camera_frame ->
 ..._camera_optical_frame`, mounting from `extrinsics.yaml`.
@@ -266,7 +268,9 @@ Each frame's time is the camera's own clock, kept in sync with the host by Depth
 at the **middle of the exposure** and converted to ROS time **on every frame**
 (`i_update_ros_base_time_on_ros_msg`). The default converts once at start-up, so when chrony
 later steps or slews the clock to GNSS/PPS every camera stamp would stay off by that
-amount. Mid-exposure matters at dusk: a 20 ms exposure stamped at its end is 10 ms late,
+amount. **Colour exception (E-009):** `i_add_exposure_offset` is off for colour, because with
+on-camera H.265 the driver reads `EncodedFrame`s as `ImgFrame`s in that code path and
+segfaults. Depth keeps it. Mid-exposure matters at dusk: a 20 ms exposure stamped at its end is 10 ms late,
 which at 30 deg/s of yaw is 0.3 deg, about 6 px. `camera_monitor` checks the result: ages
 must be positive and steady.
 
