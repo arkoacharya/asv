@@ -439,7 +439,11 @@ Newest first.
 - Apon asked for a live view -> `asv_viewer` (C-013, T-110): 11 unit tests; with the simulated
   camera in the sandbox: page, MJPEG, hover depth, pinned point, centre box, status all work.
   Full repo: 23 packages, 132 tests, 0 failures.
-- Left for T-102: depth accuracy with the viewer, ROS launch checks, unplug test, bench bag.
+- E-009 fixed (H.265 colour 30.8 Hz / 39 ms through ROS). New: E-010 (ROS depth ~4 fps, 2.6 s
+  old). Added `scripts/oak_ros_check.py` (streams through ROS) and `scripts/oak_stereo_ab.py`
+  (stereo-setting A/B), both tested against the simulated camera.
+- Left for T-102: E-010, then depth accuracy with the viewer, unplug test, bench bag; H.265
+  viewing path (decoder) unverified.
 
 ### 2026-11-27 · Repo on GitHub, CI green
 - Apon created `arkoacharya/asv` and connected GitHub to Claude; Claude pushed the 4 commits
@@ -517,6 +521,17 @@ this session delivered an overlay + `apply_overlay.sh` instead of editing the re
 resolved 2026-11-27 (GitHub). Earlier: Apon uploaded the repo and it is assembled; fully resolved when GitHub is
 connected (Q-011): resolved 2026-11-27, repo on GitHub. Lesson: every session starts from the latest repo (GitHub or upload) and
 hands back a patch or tarball, never a parallel copy.
+
+### E-010 · Depth through the ROS driver at ~4 fps and ~2.6 s old (probe: 10 fps, 155 ms)
+Observed 2026-11-28 with `scripts/oak_ros_check.py`: in both colour modes `/oak/stereo/image_raw`
+4.2 Hz (2.4 with raw colour), age p50 ~2600 ms, 65 % valid pixels; colour H.265 30.8 Hz /
+39 ms (E-009 fix confirmed); `component_runner` 3 % CPU, so the stereo engine on the camera is
+the bottleneck (~11 frames queued). Ruled out from the driver source (kilted branch): input
+size/rate (driver requests 1280x800 @ stereo.i_fps like the probe), alignment source (same
+colour output), host load. Remaining differences vs the probe: decimation filter (used only
+to set the output size), disparity width (driver default DISPARITY_96), distortion
+correction, confidence / LR thresholds, preset handling. Next: `scripts/oak_stereo_ab.py`
+measures each variant. Status: open.
 
 ### E-009 · Luxonis driver segfaults on the first H.265 frame when exposure offset is on
 Observed 2026-11-28, first run of the ROS driver with our unit: "Driver ready!", then exit
