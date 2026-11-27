@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-28 (Claude, OAK-D LR bench session; live viewer added)
+Last updated: 2026-11-28 (Claude, OAK-D LR bench session: driver working through ROS + viewer)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -110,8 +110,8 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 - **Where things really are (2026-11-28):** the **Jetson** runs JetPack 7.2.1 (L4T R39.2.1,
   Ubuntu 24.04) with ROS 2 Jazzy, the repo cloned and built (22 packages). The **OAK-D LR** is
-  on the bench: probe passes at the new 10 fps depth rate (C-012); depth accuracy test, ROS
-  launch checks and unplug test still to do. Apon chose the OAK-D LR before the VN-200.
+  on the bench: probe passes (C-012); the ROS driver runs (E-009, E-010 fixed) and the browser
+  viewer shows colour + depth; depth accuracy, unplug test and bench bag still to do. Apon chose the OAK-D LR before the VN-200.
   Laptop not set up yet.
 - **Verified in a cloud sandbox today** (RoboStack Jazzy): all 22 packages build; `colcon test`
   121 tests, 0 failures, 1 skipped (needs the `depthai` Python module); VN-200
@@ -450,8 +450,11 @@ Newest first.
 - E-009 fixed (H.265 colour 30.8 Hz / 39 ms through ROS). New: E-010 (ROS depth ~4 fps, 2.6 s
   old). Added `scripts/oak_ros_check.py` (streams through ROS) and `scripts/oak_stereo_ab.py`
   (stereo-setting A/B), both tested against the simulated camera.
-- Left for T-102: E-010, then depth accuracy with the viewer, unplug test, bench bag; H.265
-  viewing path (decoder) unverified.
+- After C-014 Apon reports the full launch (`oak.launch.py viewer:=true`, H.265 colour +
+  decoder + depth) "worked quite well". First `oak_ros_check` run showed zeros only because it
+  ran before the driver finished starting (10-20 s): wait for "Driver ready!".
+- Left for T-102 (daylight): depth accuracy against a tape-measured textured wall with the
+  viewer's centre box, unplug test, 2-min bench bag, an `oak_ros_check.py` table for the record.
 
 ### 2026-11-27 · Repo on GitHub, CI green
 - Apon created `arkoacharya/asv` and connected GitHub to Claude; Claude pushed the 4 commits
@@ -554,7 +557,8 @@ measures each variant. Result (Jetson, our unit, H.265 colour):
 | preset FAST_ACCURACY | 9.0 Hz | 422 ms | 52 % |
 
 Cause: the decimation filter (enabled at factor 1 only to set a 1280x800 output size). Fix:
-C-014. Status: fixed in config; recheck with `oak_ros_check.py`. Lesson: a "no-op" filter is
+C-014. Status: fixed; Apon confirmed 2026-11-28 ~03:50 that the camera now runs well through
+ROS with the viewer (numbers from `oak_ros_check.py` not captured yet). Lesson: a "no-op" filter is
 not free; measure every setting that exists for a side effect.
 
 ### E-009 · Luxonis driver segfaults on the first H.265 frame when exposure offset is on
