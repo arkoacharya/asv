@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-28 (Claude, OAK-D LR bench session on the Jetson)
+Last updated: 2026-11-28 (Claude, OAK-D LR bench session; live viewer added)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -165,6 +165,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-107 | Always-on MCAP recorder (zstd) + bag index | `asv_bringup`, `data/bags.md` | todo | |
 | T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
 | T-109 | Every sensor measured into `extrinsics.yaml` (`measured: true`) | `asv_bringup` | todo | needs the boat |
+| T-110 | Live viewer in the browser: colour, depth overlay, depth under cursor, probe box, health | `asv_viewer` | done (sim); Jetson check todo | C-013; grows each phase |
 
 ### Phase 2: move safely
 
@@ -395,6 +396,16 @@ ROS image (`docker/Dockerfile.dev`, `.github/workflows/ci.yaml`).
 package with one subfolder per node; new `asv_common`; `tools/` for repo checks and studies;
 this file and `CLAUDE.md` at the root. Details: `docs/conventions.md` section 1.
 
+### C-013 · Operator viewer: our own browser viewer (`asv_viewer`)
+2026-11-28, asked by Apon (needed on the bench and in competition). Alternatives: RViz2 on
+the laptop (needs ROS + DDS over Wi-Fi, against D-016; no depth readout), Foxglove (app and
+account, needs a converter for our H.265 packets, third-party dependency at the event). Chosen:
+a small HTTP server on the Jetson (standard library) streaming downscaled MJPEG, with JSON
+endpoints for depth at a point and status; any browser, bandwidth capped on the boat. RViz
+stays the development tool. Grows with the stack: detections, tracks, map, task, health. In
+competition it will show the detector's annotated reduced image, so the full H.265 stream is
+not decoded twice. `oak.launch.py viewer:=true`.
+
 ### C-012 · OAK-D LR depth at 10 fps (was 15)
 2026-11-28, from probe measurements on our unit (E-007). At 1280x800 + subpixel + LR check +
 post-filters + alignment to 1920x1200 the stereo engine tops out between 12 and 15 fps; at 15
@@ -422,7 +433,13 @@ Newest first.
   numbers in `docs/sensors/oak_d_lr.md` ("Measured on our unit").
 - Repo: depth rate and latency checks changed (C-012), simulator lightened (E-008); oak_tools
   39 tests pass and OAK `sim_integration.py` PASS in the sandbox after the change.
-- Left for T-102: depth accuracy 3 m / 8 m, ROS launch checks, unplug test, bench bag.
+- Depth accuracy attempts: first runs measured whatever sat in the centre box (same ~2.1 m
+  at "3 m" and "8 m"; then 2.87 m / 3.67 m with the camera not moved between runs). Not a
+  camera fault; method: tape-measured distance to a textured wall, centre box clear, good light.
+- Apon asked for a live view -> `asv_viewer` (C-013, T-110): 11 unit tests; with the simulated
+  camera in the sandbox: page, MJPEG, hover depth, pinned point, centre box, status all work.
+  Full repo: 23 packages, 132 tests, 0 failures.
+- Left for T-102: depth accuracy with the viewer, ROS launch checks, unplug test, bench bag.
 
 ### 2026-11-27 · Repo on GitHub, CI green
 - Apon created `arkoacharya/asv` and connected GitHub to Claude; Claude pushed the 4 commits
@@ -640,6 +657,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
+| `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,

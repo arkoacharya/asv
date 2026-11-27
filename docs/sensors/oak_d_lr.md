@@ -136,7 +136,17 @@ ros2 run tf2_ros tf2_echo base_footprint oak_rgb_camera_optical_frame
 ros2 topic echo /oak_horizon_ae/region            # y_offset moves when you rock the boat
 ```
 
-To look at the images from a laptop on the same network (it needs
+**Live viewer (recommended):** start the camera with `viewer:=true` and open
+`http://<jetson-ip>:8080` in any browser on the same network (`hostname -I` on the Jetson
+prints the address; `http://localhost:8080` on the Jetson itself). It shows colour, a depth
+overlay, the depth under the cursor, the probe's centre box with its reading, and camera
+health; details in `src/asv_viewer/README.md`.
+
+```bash
+ros2 launch asv_bringup oak.launch.py viewer:=true
+```
+
+With RViz instead: to look at the images from a laptop on the same network (it needs
 `ros-jazzy-ffmpeg-image-transport` to decode H.265):
 `ros2 run rqt_image_view rqt_image_view` and pick `/oak/rgb/image_raw` with transport
 `ffmpeg`, or run the launch file with `rviz:=true` on the laptop, which starts a decoder there.

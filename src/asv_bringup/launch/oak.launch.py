@@ -3,6 +3,7 @@
     ros2 launch asv_bringup oak.launch.py                    # camera on USB (or PoE, see oak.yaml)
     ros2 launch asv_bringup oak.launch.py sim:=true rviz:=true   # fake camera, rocking on its own
     ros2 launch asv_bringup oak.launch.py rgb:=raw           # raw colour instead of H.265
+    ros2 launch asv_bringup oak.launch.py viewer:=true       # + live viewer: http://<jetson-ip>:8080
     ros2 launch asv_bringup sensors.launch.py sim:=true      # with the VN-200 (sim) driving the attitude
 
 Process layout. The driver runs in its own process through component_runner (one
@@ -90,13 +91,22 @@ def launch_setup(context):
             package="oak_tools", executable="horizon_ae", name="oak_horizon_ae", output="screen",
             parameters=[params]))
 
-    if _true(context, "rviz"):
-        if not sim and rgb_mode == "h265":
-            # Decode for viewing on the machine running RViz (laptop), not on the Jetson.
-            actions.append(Node(
-                package="image_transport", executable="republish", name="oak_rgb_decoder",
-                parameters=[{"in_transport": "ffmpeg", "out_transport": "raw"}],
-                remappings=[("in", "/oak/rgb/image_raw"), ("out", "/oak/rgb/image_decoded")]))
+    rviz, viewer = _true(context, "rviz"), _true(context, "viewer")
+    decoded = not sim and rgb_mode == "h265"
+    if decoded and (rviz or viewer):
+        # H.265 -> raw for viewing. With rviz only, run this launch on the laptop so the decode
+        # happens there; the web viewer decodes on the Jetson (software, ~1 core) and sends
+        # only small JPEGs to the browser.
+        actions.append(Node(
+            package="image_transport", executable="republish", name="oak_rgb_decoder",
+            parameters=[{"in_transport": "ffmpeg", "out_transport": "raw"}],
+            remappings=[("in", "/oak/rgb/image_raw"), ("out", "/oak/rgb/image_decoded")]))
+    if viewer:
+        actions.append(Node(
+            package="asv_viewer", executable="web_viewer", name="web_viewer", output="screen",
+            parameters=[{"colour_topic": "/oak/rgb/image_decoded" if decoded else "/oak/rgb/image_raw",
+                         "port": int(LaunchConfiguration("viewer_port").perform(context))}]))
+    if rviz:
         rviz_cfg = os.path.join(get_package_share_directory("asv_bringup"), "rviz", "oak.rviz")
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", rviz_cfg], output="log"))
     return actions
@@ -108,6 +118,9 @@ def generate_launch_description():
         DeclareLaunchArgument("sim", default_value="false", description="Use fake_oak instead of the camera"),
         DeclareLaunchArgument("rviz", default_value="false", description="Start RViz"),
         DeclareLaunchArgument("rgb", default_value="h265", description="h265 (encoded on the camera) or raw"),
+        DeclareLaunchArgument("viewer", default_value="false",
+                              description="Start the browser viewer (asv_viewer) on viewer_port"),
+        DeclareLaunchArgument("viewer_port", default_value="8080"),
         DeclareLaunchArgument("device_id", default_value="", description="Pin one camera (oak_probe --list)"),
         DeclareLaunchArgument("description", default_value="true",
                               description="Start robot_state_publisher (false when another launch file does)"),
