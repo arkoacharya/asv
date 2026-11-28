@@ -39,6 +39,17 @@ jobs:
           colcon test --event-handlers console_cohesion+
           colcon test-result --verbose
 
+      # As a normal user: the container runs as root, and root bypasses tty exclusive mode,
+      # which hid E-012 (probe could not reopen its port after a reset on the Jetson).
+      - name: VN-200 simulator integration (non-root, like the Jetson)
+        run: |
+          useradd -m ci
+          mkdir -p /tmp/vn200_it
+          cp build/vn200_driver/vn200_probe /tmp/vn200_it/
+          cp -r src/asv_drivers/vn200_driver/test src/asv_drivers/vn200_driver/tools /tmp/vn200_it/
+          chmod -R a+rX /tmp/vn200_it
+          su ci -c "cd /tmp && python3 /tmp/vn200_it/test/sim_integration.py --probe /tmp/vn200_it/vn200_probe"
+
       - name: Upload test logs
         if: failure()
         uses: actions/upload-artifact@v4

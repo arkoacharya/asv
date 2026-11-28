@@ -44,6 +44,7 @@ set(VN200_TESTS
   test/test_clock_sync.cpp
   test/test_frames.cpp
   test/test_processor.cpp
+  test/test_serial_port.cpp
 )
 
 if(ament_cmake_FOUND)

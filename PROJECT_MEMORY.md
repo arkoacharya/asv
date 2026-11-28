@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 00:40 (Claude, T-101 chat: E-012 open, VN-200 sim test fails on the Jetson; test now reports the probe's error)
+Last updated: 2026-11-29 00:55 (Claude, T-101 chat: E-012 fixed; Apon to rerun step 0, then steps 1-4)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -128,7 +128,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   UM982 + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
-- **Tests by package:** asv_common 32, vn200_driver 43, attitude_tf 4, oak_tools 39 (+1
+- **Tests by package:** asv_common 32, vn200_driver 45, attitude_tf 4, oak_tools 39 (+1
   skipped without `depthai`), skeleton import tests 3, ctest wrappers 4. (Earlier chats quoted
   45 and 84; those counts used different counting; the numbers here are measured.)
 
@@ -443,6 +443,16 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: E-012 found and fixed (port reopen EBUSY for non-root)
+- With the error now shown, Apon's Jetson run said: after the reset, `open .../vn200_sim:
+  Device or resource busy`. Reproduced in the sandbox as a non-root user (`useradd tester`):
+  same message. Cause and fix in E-012.
+- Verified: new `test_serial_port.cpp` (2 tests) fails without the fix (exclusive flag still 1
+  after close) and passes with it; `sim_integration.py` as the non-root user: clean,
+  magnetometer, corrupted link PASS; vn200_driver 45 tests; repo 138 tests, 0 failures.
+- CI: new step runs the VN-200 simulator integration as a non-root user.
+- Left: Apon reruns step 0 on the Jetson, then steps 1-4.
+
 ### 2026-11-29 · T-101: VN-200 sim integration fails on the Jetson (E-012)
 - Apon, Jetson, step 0: `sim_integration.py` crashed with `FileNotFoundError: probe.csv` after
   the simulator logged the reset, so the probe exited after configuring and before streaming.
@@ -666,12 +676,19 @@ Fix: check rates with a small rclpy subscriber (got 200/50/10 Hz). Status: worka
 only. Lesson: a missing topic in the sandbox is not evidence of a driver bug; on the Jetson
 the CLI is the exit check.
 
-### E-012 · VN-200 `sim_integration.py` fails on the Jetson after the reset
-Observed 2026-11-29 (T-101, step 0). The simulator logged "reset: rebooting with saved
-settings (921600 baud)", then the probe exited without writing its CSV and the script
-crashed reading it. Cause: unknown (the probe's output was not shown). Not reproducible in the
-sandbox (Release, sanitizers, CPU load). Fix so far: the script reports the probe's output.
-Status: open. Lesson: a test harness must print what its subprocess said when it fails.
+### E-012 · VN-200 probe cannot reopen its port after a reset: "Device or resource busy"
+Observed 2026-11-29 (T-101, step 0, Jetson, normal user). The simulator logged the reset,
+then the probe exited without writing its CSV; the script hid the probe's output and crashed
+reading the CSV. With the output shown: `open .../vn200_sim: Device or resource busy` right
+after "saved new settings ... reconnecting". Cause: `SerialPort::open` sets `TIOCEXCL`, which
+is a property of the tty, not of our fd; the simulator holds the pty slave open, so the flag
+survived our `close()` and blocked our own reopen. Root bypasses `TIOCEXCL`, so the sandbox
+and CI (both root) never saw it. The same reopen happens in the ROS driver after a reset or a
+link error, so it could also hit the boat whenever anything else holds the tty. Fix:
+`SerialPort::close()` clears it (`TIOCNXCL`) first; regression test with `TIOCGEXCL`; the
+script prints the probe's output; CI runs the simulator test as a non-root user. Status:
+fixed in the repo, recheck on the Jetson. Lessons: run hardware-facing tests as the user the
+boat runs as; a test harness must print what its subprocess said when it fails.
 
 ## 11. Known pitfalls
 
@@ -692,6 +709,8 @@ Learned by us or seen in other teams' code. Check new work against this list.
 12. Pixhawk parameters drifting between sessions (C-007 `param_guard`).
 13. Tuning against guessed hull numbers as if they were measured (C-007 tagged values).
 14. A second publisher of the same TF (driver and URDF both): the URDF owns sensor frames.
+15. Testing device code as root: root bypasses tty exclusive mode and file permissions, so
+    permission bugs only show on the boat (E-012). Run hardware-facing tests as a normal user.
 
 ---
 
@@ -761,7 +780,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus` |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`) |
 | `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
-| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 43 tests + sim integration PASS (incl. magnetometer) |
+| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 45 tests + sim integration PASS (incl. magnetometer, non-root) |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |

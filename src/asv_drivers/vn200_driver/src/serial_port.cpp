@@ -116,6 +116,10 @@ void SerialPort::applyTermios(uint32_t baud)
 void SerialPort::close()
 {
   if (fd_ >= 0) {
+    // TIOCEXCL is a property of the tty, not of our fd: if anyone else still holds the tty
+    // (the simulator's pty slave, a stray process), it outlives our close and our own reopen
+    // after a reset fails with EBUSY for non-root users (E-012). Clear it first.
+    (void)::ioctl(fd_, TIOCNXCL);
     ::flock(fd_, LOCK_UN);
     ::close(fd_);
     fd_ = -1;
