@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 02:25 (Claude, T-101 chat: bench bring-up done; bench bag, roll sign, outdoor INS/GNSS deferred)
+Last updated: 2026-11-29 02:30 (Claude, T-101 chat: T-103 handed to its own chat; VN-200 outdoor checks later)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -123,10 +123,14 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   VN-200 `sim_integration.py` PASS (clean, magnetometer, corrupted). On the Jetson: steps 0-2
   bench bring-up done 2026-11-29 (steps 0, 1, 2, 4 on the real unit; see execution log
   for what is deferred: roll sign, outdoor INS/GNSS, bench bag, magnetometer calibration).
-- **Next up, in order (Apon, 2026-11-28):** T-101 VN-200 bring-up on the Jetson, in a
-  separate chat, collecting *all* its data (see D-004 note) -> back to T-102 loose ends
-  (depth accuracy, unplug test, bench bag, rates table) -> both sensors together -> T-103
-  UM982 + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
+- **Next up (Apon, 2026-11-29):** T-103 UM982 driver + PPS/chrony in its **own chat** (it
+  leads T-103); the T-101 chat resumes later with the VN-200 outdoor checks (fix, INS
+  TRACKING, bench bag, roll sign, magnetometer calibration once mounted). Then T-102 loose
+  ends -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
+- **Two chats share this repo and this file:** `git pull --rebase` before editing and again
+  before pushing; edit only your task's rows and your own log entries; never undo another
+  chat's entries; say in the execution log when you touch a shared file (`asv_interfaces`,
+  `asv_description`, `extrinsics.yaml`, launch files, CI, `scripts/`).
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
 - **Tests by package:** asv_common 32, vn200_driver 46, attitude_tf 4, oak_tools 39 (+1
@@ -165,7 +169,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | next: own chat (2026-11-29) | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
