@@ -48,6 +48,26 @@ if [[ -z "$VENDOR" || -z "$PRODUCT" ]]; then
 fi
 echo "== $DEV is USB $VENDOR:$PRODUCT serial '${SERIAL:-none}'"
 
+# Other rules for the same adapter type (left over from earlier setups) can rename the device,
+# widen its permissions (MODE:= even locks them) or grab every adapter of this type.
+RULES_DIR=${RULES_DIR:-/etc/udev/rules.d}
+conflicts=()
+for f in "$RULES_DIR"/*.rules; do
+  [[ -e "$f" && "$f" != "$RULE" ]] || continue
+  if grep -qiE "idVendor\}==\"$VENDOR\"" "$f" && grep -qiE "idProduct\}==\"$PRODUCT\"" "$f"; then
+    conflicts+=("$f")
+  fi
+done
+if (( ${#conflicts[@]} )); then
+  echo "WARNING: other udev rules also match USB $VENDOR:$PRODUCT and can override /dev/asv/vn200's"
+  echo "         permissions or claim other adapters of this type:"
+  for f in "${conflicts[@]}"; do
+    echo "           $f: $(grep -iE "idVendor" "$f" | head -1)"
+  done
+  echo "         If nothing else uses them, move them aside:"
+  echo "           sudo mkdir -p /etc/udev/rules.d.disabled && sudo mv <file> /etc/udev/rules.d.disabled/"
+fi
+
 sed -e "s/@VENDOR@/$VENDOR/" -e "s/@PRODUCT@/$PRODUCT/" -e "s/@SERIAL@/$SERIAL/" "$TEMPLATE" > "$RULE"
 if [[ -z "$SERIAL" ]]; then
   echo "WARNING: this adapter has no serial number; the rule matches any $VENDOR:$PRODUCT device."

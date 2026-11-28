@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 01:20 (Claude, T-101 chat: step 1 PASS; step 2 hit E-013, fixed; Apon to rerun the probe)
+Last updated: 2026-11-29 01:10 (Claude, T-101 chat: step 2 probe PASS after E-013; full output pending; leftover udev rules found)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -443,6 +443,19 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: step 2 probe PASS on the real VN-200; leftover udev rules
+- Apon, Jetson, commit 67746fc: `vn200_probe --seconds 40` -> `RESULT: PASS` (E-013 fix works
+  on hardware). Full output (detected port, sign checks, magnetometer) not pasted yet.
+- Cause of `crw-rw-rw-` found: leftover rules in `/etc/udev/rules.d` from earlier setups, not
+  in the repo: `99-vectornav.rules` (every FTDI 0403:6001 -> `/dev/vectornav`, `MODE:="0666"`
+  locks permissions), `99-boat.rules` (this cable, serial AV0M7L3M -> `/dev/vectornav`, 0666),
+  `99-rplidar.rules` (every CP2102 10c4:ea60 -> `/dev/rplidar`; RPLIDAR no longer used, and
+  CP2102 is common on GNSS boards: risk for T-103). Advised moving all three to
+  `/etc/udev/rules.d.disabled/`.
+- `setup_vn200_host.sh` now lists other rules matching the adapter's vendor:product (tested
+  on a copy of Apon's rules: flags exactly the two VectorNav ones; silent when none).
+- Left: full probe output; udev cleanup check; step 4 (ROS) + bench bag.
+
 ### 2026-11-29 · T-101: step 1 PASS; first real probe run -> E-013 fixed
 - Step 1 (Jetson, real unit): `/dev/ttyUSB0` (FTDI: latency timer file present), setup script,
   reboot: in `dialout`, `/dev/asv/vn200 -> ../ttyUSB0`, latency timer 1 ms. PASS. Notes: the
@@ -783,6 +796,9 @@ Each item is a step with an exit check in the device's integration doc.
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
+- **Jetson udev leftovers:** `99-vectornav.rules`, `99-boat.rules`, `99-rplidar.rules` moved
+  aside; `/dev/ttyUSB0` then `crw-rw----`; recheck before T-103 that no rule claims the
+  UM982's adapter.
 - **UM982:** PPS wired to a Jetson GPIO and selected by chrony; heading at NARROW_INT with the
   measured baseline; static 30-minute log (GNSS wander for the study); second port feeding the Pixhawk.
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
