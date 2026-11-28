@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 01:10 (Claude, T-101 chat: step 2 probe PASS after E-013; full output pending; leftover udev rules found)
+Last updated: 2026-11-29 01:20 (Claude, T-101 chat: step 2 link + static magnetometer PASS on hardware; sign checks + full turn to redo)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -128,7 +128,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   UM982 + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
-- **Tests by package:** asv_common 32, vn200_driver 45, attitude_tf 4, oak_tools 39 (+1
+- **Tests by package:** asv_common 32, vn200_driver 46, attitude_tf 4, oak_tools 39 (+1
   skipped without `depthai`), skeleton import tests 3, ctest wrappers 4. (Earlier chats quoted
   45 and 84; those counts used different counting; the numbers here are measured.)
 
@@ -442,6 +442,21 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-101: step 2 full output: link and static magnetometer good; sign checks not done
+- udev cleanup done: `/dev/ttyUSB0` `crw-rw---- root dialout`, `/dev/vectornav` gone. PASS.
+- Unit: VN-200T-CR hw rev 3, s/n 0100105908, firmware 2.1.0.0; connected through its serial
+  port 1 (detected). 40 s at 921600: imu 199.9, INS 49.9, mag 49.9, GNSS 5 Hz; 0 CRC errors in
+  10401 packets; latency timer 1 ms; clock +2.9 ppm, 0.52 ms jitter removed (MEASURED).
+- Static 34 s (indoors, no fix, INS NOT_TRACKING as expected): roll -3.9, pitch +1.8 deg (bench
+  surface not level), grav 0.0-0.1 deg, |a| 9.823; |B| 42.6-43.1 uT; mag-hdg - hdg within
+  ~0.4 deg (MEASURED). Last 5 s: fast tumbling (roll to +-135 deg), |B| up to 59.4 uT,
+  mag-hdg vs hdg up to 33 deg apart -> verdict spread 7.2 deg; explained by timing (mag sample
+  up to 20 ms older than attitude), the VN-200 heading leaning on gyros in fast motion, and a
+  magnetic disturbance. New unit test: tilt-compensated heading exact (<0.01 deg) over roll
+  +-180, pitch +-80 (2000 attitudes), so not the formula.
+- Not done: the roll/pitch sign checks and a slow full turn (1 line per second cannot show
+  the direction of fast moves). Redo with a timed 90 s procedure, CSVs recorded.
 
 ### 2026-11-29 · T-101: step 2 probe PASS on the real VN-200; leftover udev rules
 - Apon, Jetson, commit 67746fc: `vn200_probe --seconds 40` -> `RESULT: PASS` (E-013 fix works
@@ -796,9 +811,8 @@ Each item is a step with an exit check in the device's integration doc.
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
-- **Jetson udev leftovers:** `99-vectornav.rules`, `99-boat.rules`, `99-rplidar.rules` moved
-  aside; `/dev/ttyUSB0` then `crw-rw----`; recheck before T-103 that no rule claims the
-  UM982's adapter.
+- **Jetson udev leftovers:** moved aside 2026-11-29, `/dev/ttyUSB0` now `crw-rw----` (done);
+  recheck before T-103 that no rule claims the UM982's adapter.
 - **UM982:** PPS wired to a Jetson GPIO and selected by chrony; heading at NARROW_INT with the
   measured baseline; static 30-minute log (GNSS wander for the study); second port feeding the Pixhawk.
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
@@ -831,7 +845,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus` |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`) |
 | `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
-| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 45 tests + sim integration PASS (incl. magnetometer, non-root) |
+| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |

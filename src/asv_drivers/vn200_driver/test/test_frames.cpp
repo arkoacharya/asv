@@ -144,3 +144,21 @@ TEST(Frames, MagneticHeadingCardinalDirections)
   EXPECT_NEAR(deg(magneticHeadingRad({0.0, -0.3, -0.3}, 0, 0)), -90.0, kTol);
   EXPECT_NEAR(std::abs(deg(magneticHeadingRad({-0.3, 0.0, -0.3}, 0, 0))), 180.0, kTol);
 }
+
+TEST(Frames, MagneticHeadingHoldsAtAnyAttitudeAwayFromGimbalLock)
+{
+  // Bench handling reaches roll +-180 deg (first real run, 2026-11-29); the formula must not
+  // depend on small tilts. Only pitch near +-90 (heading undefined) is excluded.
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<double> yaw_d(-180.0, 180.0), roll_d(-180.0, 180.0), pitch_d(-80.0, 80.0);
+  const double dip = 30.0 * kDegToRad;
+  const Eigen::Vector3d b_ned(0.43 * std::cos(dip), 0.0, 0.43 * std::sin(dip));
+  for (int i = 0; i < 2000; ++i) {
+    const double yaw = yaw_d(rng), pitch = pitch_d(rng), roll = roll_d(rng);
+    const Eigen::Matrix3d r = nedFrdFromYpr(yaw * kDegToRad, pitch * kDegToRad, roll * kDegToRad);
+    const Eigen::Vector3d b_flu = frdToFlu(r.transpose() * b_ned);
+    const Rpy ros = rosRpy(float(yaw), float(pitch), float(roll));
+    EXPECT_NEAR(deg(wrapPi(magneticHeadingRad(b_flu, ros.roll, ros.pitch) - yaw * kDegToRad)), 0.0, 1e-2)
+      << "yaw " << yaw << " pitch " << pitch << " roll " << roll;
+  }
+}
