@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 00:55 (Claude, T-101 chat: E-012 fixed; Apon to rerun step 0, then steps 1-4)
+Last updated: 2026-11-29 00:40 (Claude, T-101 chat: step 0 PASS on the Jetson; next step 1 host setup)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,7 +121,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   (`/vn200/mag`, `/vn200/mag_uncompensated`, 50 Hz), pressure and temperature; yaw stays in
   `/vn200/imu`; `scripts/record_vn200.sh` logs every VN-200 topic. Sandbox: 136 tests pass,
   VN-200 `sim_integration.py` PASS (clean, magnetometer, corrupted). On the Jetson: steps 0-2
-  being run by Apon.
+  step 0 PASS 2026-11-29 (after E-012); steps 1-4 next.
 - **Next up, in order (Apon, 2026-11-28):** T-101 VN-200 bring-up on the Jetson, in a
   separate chat, collecting *all* its data (see D-004 note) -> back to T-102 loose ends
   (depth accuracy, unplug test, bench bag, rates table) -> both sensors together -> T-103
@@ -443,6 +443,12 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: step 0 PASS on the Jetson
+- Apon, Jetson, commit 83eeb7c: VN-200 `sim_integration.py` clean link (1593 samples, 4.7e-6
+  deg), magnetometer (398 samples, heading 0.0 deg, |B| 8.3e-7 G), corrupted link (1570) all
+  PASS. E-012 fix confirmed on the Jetson as a normal user.
+- Left: step 1 host setup with the real unit (USB), step 2 probe, step 4 ROS + bench bag.
+
 ### 2026-11-29 · T-101: E-012 found and fixed (port reopen EBUSY for non-root)
 - With the error now shown, Apon's Jetson run said: after the reset, `open .../vn200_sim:
   Device or resource busy`. Reproduced in the sandbox as a non-root user (`useradd tester`):
@@ -687,7 +693,7 @@ and CI (both root) never saw it. The same reopen happens in the ROS driver after
 link error, so it could also hit the boat whenever anything else holds the tty. Fix:
 `SerialPort::close()` clears it (`TIOCNXCL`) first; regression test with `TIOCGEXCL`; the
 script prints the probe's output; CI runs the simulator test as a non-root user. Status:
-fixed in the repo, recheck on the Jetson. Lessons: run hardware-facing tests as the user the
+fixed; confirmed on the Jetson 2026-11-29 (step 0 PASS). Lessons: run hardware-facing tests as the user the
 boat runs as; a test harness must print what its subprocess said when it fails.
 
 ## 11. Known pitfalls
