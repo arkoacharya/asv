@@ -6,7 +6,9 @@
   ros__parameters:
     port: /dev/asv/vn200            # udev symlink, see asv_bringup/udev
     baud: 921600                    # outputs use ~20% of this link; 115200 cannot carry them
-    async_port: 3                   # emit on both VN-200 serial ports (works whichever is wired)
+    async_port: 0                   # 0 = detect the VN-200 serial port this cable is on and send
+                                    # only there; 1/2 force a port; 3 = both, which fails unless the
+                                    # other port's baud is high enough too (E-013)
 
     # Output rates as divisors of 800 Hz.
     rate_divisors:

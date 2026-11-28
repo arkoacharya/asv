@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 00:40 (Claude, T-101 chat: step 0 PASS on the Jetson; next step 1 host setup)
+Last updated: 2026-11-29 01:20 (Claude, T-101 chat: step 1 PASS; step 2 hit E-013, fixed; Apon to rerun the probe)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -443,6 +443,22 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: step 1 PASS; first real probe run -> E-013 fixed
+- Step 1 (Jetson, real unit): `/dev/ttyUSB0` (FTDI: latency timer file present), setup script,
+  reboot: in `dialout`, `/dev/asv/vn200 -> ../ttyUSB0`, latency timer 1 ms. PASS. Notes: the
+  tty is still `crw-rw-rw-` (another udev rule widens the mode; harmless, to check); device
+  nodes dated 1970 (no clock at boot; NTP synced afterwards, `timedatectl` OK).
+- Step 2, first run: unit answered at 115200, switched to 921600, then refused output 1:
+  `VNWRG,75,3,4,11,1129,100: insufficient baud rate` -> E-013. Fix: detect the VN-200 serial
+  port the cable is on (`async_port: 0`, new default) and send only there; better errors for
+  forced ports; simulator models both ports and refuses what a port cannot carry.
+- Verified (sandbox, as non-root): probe vs simulator for async_port 3 (reproduces the real
+  error + hint), 0 on port 1 and on port 2 (detected, PASS), 2 on port 2 (PASS), 1 on port 2
+  (refused + hint); `sim_integration.py` 5 checks PASS (new: serial port 2, both ports
+  refused); ROS launch `sim:=true`: port detected, imu 200, mag 50, pressure 10 Hz; 138 tests,
+  0 failures.
+- Left: Apon reruns step 2 (probe with the sign and magnetometer checks), then step 4.
+
 ### 2026-11-29 · T-101: step 0 PASS on the Jetson
 - Apon, Jetson, commit 83eeb7c: VN-200 `sim_integration.py` clean link (1593 samples, 4.7e-6
   deg), magnetometer (398 samples, heading 0.0 deg, |B| 8.3e-7 G), corrupted link (1570) all
@@ -696,6 +712,18 @@ script prints the probe's output; CI runs the simulator test as a non-root user.
 fixed; confirmed on the Jetson 2026-11-29 (step 0 PASS). Lessons: run hardware-facing tests as the user the
 boat runs as; a test harness must print what its subprocess said when it fails.
 
+### E-013 · VN-200 refuses outputs: "insufficient baud rate" on its other serial port
+Observed 2026-11-29 (T-101, step 2, first run with the real unit over USB): after the switch
+from 115200 to 921600 the unit rejected `VNWRG,75,3,4,11,1129,100`. Cause: `async_port: 3`
+sends every output to both VN-200 serial ports, and the baud change applies only to the port
+it is sent on; the other port stayed at its factory 115200, which cannot carry 66 bytes at
+200 Hz (13.2 kB/s vs 11.5 kB/s). The simulator modelled one port, so it accepted the same
+setting. Fix: detect our port (D in `docs/sensors/vn200.md`, "Output port"), default
+`async_port: 0`; simulator models both ports with their own baud and refuses what a port
+cannot carry; `sim_integration.py` checks port 2 and the refusal. Status: fixed in the repo,
+recheck on the Jetson. Lesson: a simulator that is more permissive than the device hides
+configuration bugs; model the device's refusals, not only its happy path.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -717,6 +745,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 14. A second publisher of the same TF (driver and URDF both): the URDF owns sensor frames.
 15. Testing device code as root: root bypasses tty exclusive mode and file permissions, so
     permission bugs only show on the boat (E-012). Run hardware-facing tests as a normal user.
+16. A simulator more permissive than the device (E-013): model what the device refuses.
 
 ---
 

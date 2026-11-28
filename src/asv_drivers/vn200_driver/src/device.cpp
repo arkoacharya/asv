@@ -331,6 +331,42 @@ DeviceInfo Vn200Device::connect(const DeviceConfig & config)
   throw DeviceError("VN-200 configuration did not settle after a reset");
 }
 
+uint8_t Vn200Device::detectActivePort()
+{
+  // A test output on register 75: TimeStartup only, 20 Hz (14-byte packets, 280 B/s), small
+  // enough for any baud, so the unit accepts it whichever port it names; only whether the
+  // packets arrive on our link tells which port we are on. Its layout (Common group with
+  // TimeStartup alone) is used by no real output, so packets from outputs still running from
+  // saved settings cannot be mistaken for it.
+  for (const uint8_t candidate : {uint8_t{1}, uint8_t{2}}) {
+    BinaryOutputConfig test;
+    test.async_mode = candidate;
+    test.rate_divisor = 40;
+    test.fields[kCommon] = common_field::kTimeStartup;
+    try {
+      writeRegister(75, test.registerArgs());
+    } catch (const DeviceError & e) {
+      log(LogLevel::kDebug, "port test " + std::to_string(candidate) + ": " + e.what());
+      continue;
+    }
+    bool seen = false;
+    const auto deadline = std::chrono::steady_clock::now() + 400ms;
+    while (!seen && std::chrono::steady_clock::now() < deadline) {
+      poll(20ms, [&](Frame & f) {
+          seen = seen || (f.kind == Frame::Kind::kBinary && f.bytes.size() == 14 &&
+          f.bytes[1] == (1u << kCommon) && f.bytes[2] == common_field::kTimeStartup && f.bytes[3] == 0);
+        });
+    }
+    if (seen) {
+      writeRegister(75, disabledOutput().registerArgs());
+      return candidate;
+    }
+  }
+  writeRegister(75, disabledOutput().registerArgs());
+  throw DeviceError("VN-200 answers commands but sends no binary output on either serial port "
+          "setting; set async_port to 1 or 2 explicitly and check the cable");
+}
+
 bool Vn200Device::configure(const DeviceConfig & config, bool allow_persist)
 {
   const double load = linkLoad(config.outputs, port_.baud());
@@ -347,6 +383,20 @@ bool Vn200Device::configure(const DeviceConfig & config, bool allow_persist)
   }
 
   writeRegister(6, "0");  // ASCII async output off: binary only
+
+  uint8_t port = config.async_port;
+  if (port == 0) {
+    port = detectActivePort();
+    log(LogLevel::kInfo, "connected through VN-200 serial port " + std::to_string(port) +
+      "; outputs go to that port only");
+  }
+  info_.serial_port = port;
+  std::array<BinaryOutputConfig, 3> outputs = config.outputs;
+  for (auto & o : outputs) {
+    if (o.enabled()) {
+      o.async_mode = port;
+    }
+  }
 
   bool flash_dirty = false;
 
@@ -391,12 +441,23 @@ bool Vn200Device::configure(const DeviceConfig & config, bool allow_persist)
 
   for (int i = 0; i < 3; ++i) {
     const int reg = 75 + i;
-    const BinaryOutputConfig want = config.outputs[i].enabled() ? config.outputs[i] : disabledOutput();
+    const BinaryOutputConfig want = outputs[i].enabled() ? outputs[i] : disabledOutput();
     const auto current = BinaryOutputConfig::fromRegisterFields(readRegister(reg));
     if (current && *current == want) {
       continue;
     }
-    writeRegister(reg, want.registerArgs());
+    try {
+      writeRegister(reg, want.registerArgs());
+    } catch (const DeviceError & e) {
+      if (config.async_port != 0 && std::string(e.what()).find("insufficient baud") != std::string::npos) {
+        throw DeviceError(std::string(e.what()) + (port == 3 ?
+                ". async_port 3 sends on both VN-200 serial ports, but the baud change applied "
+                "only to the port we are on; use async_port 0 (detect)" :
+                ". async_port " + std::to_string(port) + " is probably not the port this cable is "
+                "on (the other one is still at its own, lower baud); use async_port 0 (detect)"));
+      }
+      throw;
+    }
     const auto back = BinaryOutputConfig::fromRegisterFields(readRegister(reg));
     if (!back || *back != want) {
       throw DeviceError("binary output " + std::to_string(i + 1) +

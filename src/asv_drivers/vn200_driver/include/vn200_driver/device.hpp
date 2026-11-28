@@ -36,6 +36,8 @@ struct DeviceInfo
   std::string serial_number;
   std::string firmware;
   uint32_t baud{0};
+  /// VN-200 serial port(s) the outputs go to: 1 or 2 (detected or forced), 3 if forced both.
+  uint8_t serial_port{0};
 };
 
 /// INS Basic Configuration register (67).
@@ -54,6 +56,11 @@ struct DeviceConfig
   uint32_t baud{921600};
   std::vector<uint32_t> probe_bauds{921600, 115200, 230400, 460800, 57600, 38400, 19200, 9600};
   std::array<BinaryOutputConfig, 3> outputs{};   ///< registers 75, 76, 77
+  /// Which VN-200 serial port the outputs go to; replaces the async mode of every enabled
+  /// output. 0 = detect the port we are connected through (default). 1 or 2 = that port.
+  /// 3 = both, which only works if the other port's baud can carry the outputs too: a
+  /// baud change applies only to the port it is sent on (E-013).
+  uint8_t async_port{0};
   std::optional<InsBasicConfig> ins;              ///< managed only when set
   std::optional<std::array<double, 3>> gnss_antenna_offset_m;  ///< FRD, sensor to antenna
   /// Save to flash and reset only when a flash-backed register actually changed.
@@ -109,6 +116,8 @@ private:
   AsciiMessage command(const std::string & body, const std::string & expect_header,
     std::optional<int> expect_register, std::chrono::milliseconds timeout, int attempts);
   bool probeAt(uint32_t baud);
+  /// Which VN-200 serial port (1 or 2) is on the other end of our link. Throws DeviceError.
+  uint8_t detectActivePort();
   /// Returns true if flash was written and the device reset (caller must reconnect).
   bool configure(const DeviceConfig & config, bool allow_persist);
   void log(LogLevel level, const std::string & text) const;

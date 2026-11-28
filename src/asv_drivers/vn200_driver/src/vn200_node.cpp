@@ -154,7 +154,9 @@ private:
     const auto probe = param<std::vector<int64_t>>("probe_bauds",
         {921600, 115200, 230400, 460800, 57600, 38400, 19200, 9600},
         "Rates tried, in order, to find the unit");
-    const int async_port = param<int>("async_port", 3, "VN-200 serial port(s) for output: 1, 2 or 3 (both)");
+    const int async_port = param<int>("async_port", 0,
+        "VN-200 serial port for output: 0 = detect the one we are connected through, 1, 2, or 3 = both "
+        "(3 needs the other port at a high enough baud too)");
     const int fast_div = param<int>("rate_divisors.fast", 4, "800 Hz / N for attitude+IMU (4 = 200 Hz)");
     const int ins_div = param<int>("rate_divisors.ins", 16, "800 Hz / N for INS solution (16 = 50 Hz), 0 off");
     const int gnss_div = param<int>("rate_divisors.gnss", 80, "800 Hz / N for GNSS+time (80 = 10 Hz), 0 off");
@@ -193,7 +195,7 @@ private:
         }
       };
     check(vn200::SerialPort::isSupportedBaud(static_cast<uint32_t>(baud)), "baud");
-    check(async_port >= 1 && async_port <= 3, "async_port");
+    check(async_port >= 0 && async_port <= 3, "async_port");
     check(fast_div >= 1 && fast_div <= 800, "rate_divisors.fast");
     check(ins_div >= 0 && ins_div <= 8000, "rate_divisors.ins");
     check(gnss_div >= 0 && gnss_div <= 8000, "rate_divisors.gnss");
@@ -207,8 +209,10 @@ private:
       cfg_.probe_bauds.push_back(static_cast<uint32_t>(b));
     }
     cfg_.outputs = vn200::makeStandardOutputs(static_cast<uint16_t>(fast_div),
-        static_cast<uint16_t>(ins_div), static_cast<uint16_t>(gnss_div), static_cast<uint8_t>(async_port),
+        static_cast<uint16_t>(ins_div), static_cast<uint16_t>(gnss_div),
+        uint8_t{3},  // placeholder: DeviceConfig::async_port decides the port at connect time
         with_mag);
+    cfg_.async_port = static_cast<uint8_t>(async_port);
     if (with_mag && ins_div == 0) {
       RCLCPP_WARN(get_logger(), "outputs.magnetometer is on but rate_divisors.ins is 0: no magnetometer data");
     }
@@ -264,9 +268,9 @@ private:
             latency_timer_ms_ = device.port().latencyTimerMs();
           }
           diagnostics_.setHardwareID(info.model + " s/n " + info.serial_number);
-          RCLCPP_INFO(get_logger(), "%s s/n %s firmware %s on %s at %u baud, link load %.0f%%",
+          RCLCPP_INFO(get_logger(), "%s s/n %s firmware %s on %s at %u baud (VN-200 port %u), link load %.0f%%",
             info.model.c_str(), info.serial_number.c_str(), info.firmware.c_str(),
-            cfg_.port.c_str(), info.baud, 100.0 * vn200::linkLoad(cfg_.outputs, info.baud));
+            cfg_.port.c_str(), info.baud, unsigned(info.serial_port), 100.0 * vn200::linkLoad(cfg_.outputs, info.baud));
           connected = true;
           link_ = InertialStatus::LINK_STREAMING;
           last_data = std::chrono::steady_clock::now();
@@ -564,6 +568,7 @@ private:
     }
     stat.add("port", cfg_.port);
     stat.add("baud", info_.baud);
+    stat.add("VN-200 serial port", int(info_.serial_port));
     stat.add("model", info_.model);
     stat.add("firmware", info_.firmware);
     stat.add("IMU rate (Hz)", fmt("%.1f", imu_rate_hz_.load()));

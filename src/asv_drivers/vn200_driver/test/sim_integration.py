@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.join(HERE, "..", "tools", "vn200_sim.py")
 
 
-def run(probe, workdir, seconds, sim_args):
+def run(probe, workdir, seconds, sim_args, probe_args=()):
     link = os.path.join(workdir, "vn200_sim")
     truth = os.path.join(workdir, "truth.csv")
     out = os.path.join(workdir, "probe.csv")
@@ -33,7 +33,7 @@ def run(probe, workdir, seconds, sim_args):
                 break
             time.sleep(0.1)
         res = subprocess.run([probe, "--port", link, "--seconds", str(seconds), "--csv", out,
-                              "--mag-csv", mag, "--apply-ins", "--quiet"],
+                              "--mag-csv", mag, "--apply-ins", "--quiet"] + list(probe_args),
                              capture_output=True, text=True, timeout=seconds + 60)
     finally:
         sim.terminate()
@@ -140,6 +140,32 @@ def main():
         ok = n > 140 * args.seconds and worst < 1e-3 and mono
         print("corrupted link: %d samples matched, worst attitude error %.1e deg, monotonic %s -> %s"
               % (n, worst, mono, "PASS" if ok else "FAIL"))
+        failures += 0 if ok else 1
+    with tempfile.TemporaryDirectory() as d:
+        # E-013: connected through the VN-200's serial port 2 while port 1 stays at its factory
+        # 115200. The driver must find port 2 by itself and stream only there.
+        res, truth, out, _ = run(args.probe, d, 4, ["--port-number", "2"])
+        if probe_failed(res, out):
+            return 1
+        n, worst, mono = compare(truth, out)
+        found = "connected through VN-200 serial port 2" in res.stdout + res.stderr
+        ok = res.returncode == 0 and found and n > 150 * 4 and worst < 1e-3 and mono
+        print("serial port 2:  port detected %s, %d samples matched -> %s"
+              % (found, n, "PASS" if ok else "FAIL"))
+        if not ok:
+            print(res.stdout[-3000:], res.stderr[-3000:])
+        failures += 0 if ok else 1
+
+    with tempfile.TemporaryDirectory() as d:
+        # E-013 as the real unit showed it: outputs on both ports cannot fit the other port's
+        # 115200, so the unit refuses them, and the error must say what to do.
+        res, truth, out, _ = run(args.probe, d, 2, [], ["--async-port", "3"])
+        text = res.stdout + res.stderr
+        ok = res.returncode != 0 and "insufficient baud rate" in text and "async_port 0" in text
+        print("both ports:     refused with 'insufficient baud rate' and a hint %s -> %s"
+              % (ok, "PASS" if ok else "FAIL"))
+        if not ok:
+            print(text[-3000:])
         failures += 0 if ok else 1
     return 1 if failures else 0
 

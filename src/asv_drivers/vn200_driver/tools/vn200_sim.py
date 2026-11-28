@@ -174,6 +174,7 @@ class FakeVn200:
         self.nv = dict(FACTORY)
         self.nv[5] = str(args.boot_baud)
         self.regs = dict(self.nv)
+        self.other_baud = self.nv_other_baud = args.other_port_baud
         self.motion = Motion()
         self.truth = open(args.truth, "w") if args.truth else None
         if self.truth:
@@ -236,16 +237,21 @@ class FakeVn200:
                 self.send(ascii_msg("VNERR,%02X" % err))
                 return
             self.send(ascii_msg("VNWRG,%02d,%s" % (reg, ",".join(args))))
+            if reg == 5 and len(args) == 2 and int(args[1]) != self.args.port_number:
+                self.other_baud = int(args[0])  # the other port: nothing changes on this link
+                return
             if reg == 5:
                 self.flush_now()  # acknowledgement leaves at the old rate
-            self.regs[reg] = ",".join(args)
+            self.regs[reg] = args[0] if reg == 5 else ",".join(args)
         elif cmd == "VNWNV":
             self.nv = dict(self.regs)
+            self.nv_other_baud = self.other_baud
             self.send(ascii_msg("VNWNV"))
         elif cmd == "VNRST":
             self.send(ascii_msg("VNRST"))
             self.flush_now()
             self.regs = dict(self.nv)
+            self.other_baud = self.nv_other_baud
             self.boot(delay=1.0)
             log("reset: rebooting with saved settings (%s baud)" % self.regs[5])
         elif cmd == "VNRFS":
@@ -253,6 +259,7 @@ class FakeVn200:
             self.flush_now()
             self.nv = dict(FACTORY)
             self.regs = dict(self.nv)
+            self.other_baud = self.nv_other_baud = 115200
             self.boot(delay=1.0)
             log("factory reset")
         else:
@@ -261,7 +268,11 @@ class FakeVn200:
     def validate(self, reg, args):
         try:
             if reg == 5:
-                return 0 if len(args) in (1, 2) and int(args[0]) in BAUDS else 7
+                if not (len(args) in (1, 2) and int(args[0]) in BAUDS):
+                    return 7
+                if len(args) == 2 and int(args[1]) not in (1, 2):
+                    return 7
+                return 0
             if reg in (6, 7):
                 return 0 if len(args) in (1, 2) else 5
             if reg == 57:
@@ -280,10 +291,39 @@ class FakeVn200:
                         return 7
                 if mode and div == 0:
                     return 7
+                # Like the real unit (E-013): refuse outputs that the baud of any serial port
+                # they go to cannot carry. A baud change applies only to the port it came in on,
+                # so the other port is still at its own (factory 115200) rate.
+                for port in (1, 2):
+                    need = 0.0
+                    for r in (75, 76, 77):
+                        f = args if r == reg else self.regs[r].split(",")
+                        need += self.output_bytes_per_s(f, port)
+                    if need > self.port_baud(port) / 10.0:
+                        return 12
                 return 0
             return 0
         except (ValueError, IndexError):
             return 7
+
+    def port_baud(self, port):
+        return self.baud if port == self.args.port_number else self.other_baud
+
+    @staticmethod
+    def output_bytes_per_s(f, port):
+        """Bytes per second a register 75-77 setting sends to serial port `port` (1 or 2)."""
+        try:
+            mode, div = int(f[0]), int(f[1])
+            groups = int(f[2], 16) if len(f) > 2 else 0
+            fields = [int(x, 16) for x in f[3:]]
+        except (ValueError, IndexError):
+            return 0.0
+        if not (mode & port) or div == 0 or groups == 0:
+            return 0.0
+        gi = [g for g in range(7) if groups & (1 << g)]
+        payload = sum(FIELD_SIZES[g][b] for g, fl in zip(gi, fields) for b in range(16) if fl & (1 << b))
+        size = 1 + 1 + 2 * len(gi) + payload + 2
+        return size * IMU_RATE / div
 
     # ---- binary output -----------------------------------------------------------
     def output_config(self, reg):
@@ -505,6 +545,9 @@ def main():
     p.add_argument("--boot-baud", type=int, default=115200, choices=sorted(BAUDS))
     p.add_argument("--port-number", type=int, default=1, choices=(1, 2),
                    help="which VN-200 serial port this pty represents")
+    p.add_argument("--other-port-baud", type=int, default=115200, choices=sorted(BAUDS),
+                   help="baud of the VN-200 serial port that is NOT this pty (outputs sent to "
+                        "both ports must fit it too)")
     p.add_argument("--no-gnss", action="store_true", help="no GNSS fix (AHRS only)")
     p.add_argument("--fix-after", type=float, default=2.0, help="seconds until GNSS fix")
     p.add_argument("--align-time", type=float, default=3.0, help="INS aligning period after fix")

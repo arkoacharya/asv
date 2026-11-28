@@ -45,6 +45,7 @@ struct Args
   std::string csv;
   std::string mag_csv;
   bool no_mag{false};
+  int async_port{0};
   bool quiet{false};
 };
 
@@ -54,6 +55,7 @@ void usage()
     "usage: vn200_probe [--port PATH] [--baud B] [--seconds S] [--csv FILE] [--mag-csv FILE] [--quiet]\n"
     "                   [--rates FAST,INS,GNSS (rate divisors of 800 Hz, default 4,16,80)]\n"
     "                   [--no-mag]      leave the magnetometer out of the INS output\n"
+    "                   [--async-port N] VN-200 serial port for output: 0 detect (default), 1, 2, 3 both\n"
     "                   [--apply-ins]   also apply INS scenario 2 + AHRS aiding and save\n"
     "       vn200_probe --scan\n"
     "       vn200_probe --port PATH --save-baud B\n"
@@ -78,7 +80,10 @@ bool parse(int argc, char ** argv, Args & a)
       a.save_baud = std::stoul(next());
     } else if (s == "--apply-ins") {a.apply_ins = true;} else if (s == "--csv") {
       a.csv = next();
-    } else if (s == "--mag-csv") {a.mag_csv = next();} else if (s == "--no-mag") {
+    } else if (s == "--mag-csv") {a.mag_csv = next();} else if (s == "--async-port") {
+      a.async_port = std::stoi(next());
+      if (a.async_port < 0 || a.async_port > 3) {throw std::runtime_error("--async-port must be 0-3");}
+    } else if (s == "--no-mag") {
       a.no_mag = true;
     } else if (s == "--quiet") {a.quiet = true;} else if (s == "--rates") {
       if (std::sscanf(next().c_str(), "%d,%d,%d", &a.fast_div, &a.ins_div, &a.gnss_div) != 3) {
@@ -243,10 +248,11 @@ int main(int argc, char ** argv)
       cfg.ins = InsBasicConfig{};
     }
     cfg.persist_if_changed = args.apply_ins;
+    cfg.async_port = uint8_t(args.async_port);
     const DeviceInfo info = device.connect(cfg);
-    std::printf("Connected: %s  hw rev %s  serial %s  firmware %s  on %s at %u baud\n",
+    std::printf("Connected: %s  hw rev %s  serial %s  firmware %s  on %s at %u baud, VN-200 serial port %u\n",
       info.model.c_str(), info.hardware_revision.c_str(), info.serial_number.c_str(),
-      info.firmware.c_str(), args.port.c_str(), info.baud);
+      info.firmware.c_str(), args.port.c_str(), info.baud, unsigned(info.serial_port));
     const int latency = device.port().latencyTimerMs();
     std::printf("USB latency timer: %s\n",
       latency < 0 ? "n/a (not a USB-serial adapter)" : (std::to_string(latency) + " ms").c_str());
