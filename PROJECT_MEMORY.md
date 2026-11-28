@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-28 (Claude, OAK-D LR bench session: driver working through ROS + viewer)
+Last updated: 2026-11-28 (Claude, next: VN-200 bring-up in its own chat)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -117,9 +117,10 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   121 tests, 0 failures, 1 skipped (needs the `depthai` Python module); VN-200
   `sim_integration.py` PASS (clean and corrupted link); OAK `sim_integration.py` PASS
   (rates, depth on water, horizon AE, watchdog restart).
-- **Next up, in order:** finish T-102 on the bench (depth accuracy 3 m / 8 m, `oak.launch.py`
-  checks, unplug test, bench bag) -> T-101 VN-200 bench -> both together -> T-103 UM982 driver
-  + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
+- **Next up, in order (Apon, 2026-11-28):** T-101 VN-200 bring-up on the Jetson, in a
+  separate chat, collecting *all* its data (see D-004 note) -> back to T-102 loose ends
+  (depth accuracy, unplug test, bench bag, rates table) -> both sensors together -> T-103
+  UM982 + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
 - **Tests by package:** asv_common 32, vn200_driver 39, attitude_tf 4, oak_tools 39 (+1
@@ -156,7 +157,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-101 | VN-200 driver, attitude TF, probe, simulator | `vn200_driver`, `attitude_tf` | code done, sim PASS; hardware todo | `docs/sensors/vn200.md` steps 1-5 |
+| T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | next (own chat) | `docs/sensors/vn200.md` steps 1-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
@@ -269,6 +270,10 @@ hull), Omni3. Why: holonomic control for docking and dynamic positioning.
 ### D-004 · Heading only from the UM982's two antennas
 2026-10-13. Alternative: VN-200 magnetometer/INS heading. Why: magnetometer disturbed by
 thruster currents; INS heading unobservable at low speed. Roll and pitch from the VN-200 are excellent.
+Note 2026-11-28 (Apon): D-004 is a *fusion* decision, not a data decision. The VN-200's yaw is
+still published (in `/vn200/imu`, variance inflated by `trust_yaw: false`) and logged; the
+magnetometer will be added as a topic. Decide with logged data: VN-200 yaw vs UM982 heading,
+thrusters off and on. If the data contradicts D-004, revise it.
 
 ### D-005 · REP-105 frames, datum at the first good fix, one local tangent plane
 2026-10-13. Alternatives: UTM; pre-surveyed datum. Why: course assigned late; one projection
