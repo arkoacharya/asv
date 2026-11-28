@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 01:35 (Claude, T-101 chat: timed sign run analysed; pitch PASS, roll sign question to Apon, full turn to redo at a clean spot)
+Last updated: 2026-11-29 02:00 (Claude, T-101 chat: Apon skips the roll recheck and full turn; on to step 4)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -457,6 +457,9 @@ Newest first.
   run's spot: 43 uT): a local source ~2-3x Earth's field. There, magnetic heading was ~10 deg
   from the VN-200 heading (which held at 335 deg): a bench-scale preview of D-004's concern.
 - Left: Apon's answer on the roll side; redo the turn at a spot that reads 40-46 uT; step 4.
+- Decision (Apon, 01:56): skip the roll recheck and the full turn for now; roll sign assumed
+  correct (NOT verified). Re-verified after mounting (step 3/4: rock the boat, watch
+  `base_footprint -> base_link`); the full turn becomes part of the HSI calibration.
 
 ### 2026-11-29 · T-101: step 2 full output: link and static magnetometer good; sign checks not done
 - udev cleanup done: `/dev/ttyUSB0` `crw-rw---- root dialout`, `/dev/vectornav` gone. PASS.
@@ -826,6 +829,9 @@ Each item is a step with an exit check in the device's integration doc.
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
+- **VN-200 roll sign:** not verified on the bench (Apon skipped the recheck 2026-11-29; one run
+  showed roll negative for what was meant to be +Y down). Check when mounted: lower the
+  starboard side, `/attitude_tf/roll_pitch` x must go positive.
 - **VN-200 magnetometer calibration:** unit has no hard/soft-iron correction active
   (2026-11-29). After mounting: full slow turns on the water (or on the stand), fit HSI from
   `/vn200/mag_uncompensated`, check |B| constant within ~5 %. Needed before T-111.
