@@ -64,11 +64,13 @@ struct DeviceConfig
 
 /// The three binary outputs the driver uses. Divisors are relative to 800 Hz; 0 disables.
 ///   1: attitude and inertial data at the control rate (default 200 Hz)
-///   2: INS position/velocity solution (default 50 Hz)
-///   3: VN-200's own GNSS receiver, time and temperature (default 10 Hz; fixes are 5 Hz and
-///      de-duplicated by time of week)
+///   2: INS position/velocity solution (default 50 Hz), plus the magnetometer (compensated
+///      and uncompensated) when with_magnetometer is set
+///   3: VN-200's own GNSS receiver, time, temperature and pressure (default 10 Hz; fixes are
+///      5 Hz and de-duplicated by time of week)
 std::array<BinaryOutputConfig, 3> makeStandardOutputs(
-  uint16_t fast_divisor, uint16_t ins_divisor, uint16_t gnss_divisor, uint8_t async_mode);
+  uint16_t fast_divisor, uint16_t ins_divisor, uint16_t gnss_divisor, uint8_t async_mode,
+  bool with_magnetometer = true);
 
 /// Fraction of the serial link the outputs would use at this baud (8N1).
 double linkLoad(const std::array<BinaryOutputConfig, 3> & outputs, uint32_t baud);

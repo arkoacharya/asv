@@ -85,7 +85,8 @@ struct Measurement
   std::optional<Vec3f> uncomp_accel;
   std::optional<Vec3f> uncomp_gyro;
   std::optional<Vec3f> linear_accel_body;    ///< gravity removed by the device
-  std::optional<Vec3f> mag;                  ///< gauss
+  std::optional<Vec3f> mag;                  ///< gauss, body FRD, compensated (factory + user HSI)
+  std::optional<Vec3f> uncomp_mag;           ///< gauss, body FRD, no hard/soft-iron compensation
   std::optional<float> temperature_c;
   std::optional<float> pressure_kpa;
 

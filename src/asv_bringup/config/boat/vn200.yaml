@@ -5,7 +5,7 @@
 /**/vn200:
   ros__parameters:
     port: /dev/asv/vn200            # udev symlink, see asv_bringup/udev
-    baud: 921600                    # outputs use ~19% of this link; 115200 cannot carry them
+    baud: 921600                    # outputs use ~20% of this link; 115200 cannot carry them
     async_port: 3                   # emit on both VN-200 serial ports (works whichever is wired)
 
     # Output rates as divisors of 800 Hz.
@@ -13,6 +13,12 @@
       fast: 4                       # 200 Hz attitude + IMU: attitude_tf, LiDAR deskew, wave estimator
       ins: 16                       # 50 Hz INS solution: cross-check only
       gnss: 80                      # 10 Hz polling of the 5 Hz receiver; repeats are dropped
+
+    # Magnetometer (compensated + uncompensated) rides in the 50 Hz INS output, never in the
+    # 200 Hz control packet. Published as /vn200/mag and /vn200/mag_uncompensated for the
+    # heading study (D-004 note); never fused.
+    outputs:
+      magnetometer: true
 
     # INS Basic Configuration (register 67). Written only if different, then saved to flash
     # once (the unit resets and the driver reconnects automatically).

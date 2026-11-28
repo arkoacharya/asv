@@ -55,6 +55,17 @@ std::array<double, 9> orientationCovariance(
 /// Specific force an ideal accelerometer at rest would read in the FLU body frame.
 Eigen::Vector3d restSpecificForceFlu(const Eigen::Quaterniond & q_enu_flu, double g = kStandardGravity);
 
+/// Tilt-compensated magnetic heading of the body x-axis: compass convention (clockwise from
+/// magnetic north, radians, wrapped to [-pi, pi]). mag_flu is the field in the FLU body
+/// frame (any unit); roll and pitch are the ROS (ZYX) angles of the body in ENU. Only roll
+/// and pitch are used, so the result is independent of the VN-200's own yaw: this is what
+/// lets the logs compare the raw magnetometer, the VN-200 yaw and the UM982 heading.
+/// True heading = magnetic heading + declination (east positive).
+double magneticHeadingRad(const Eigen::Vector3d & mag_flu, double roll, double pitch);
+
+/// ENU yaw (counter-clockwise from east) <-> compass heading (clockwise from north).
+double compassFromEnuYaw(double yaw_enu);
+
 double wrapPi(double angle);
 
 }  // namespace vn200::frames

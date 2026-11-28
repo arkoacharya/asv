@@ -75,6 +75,22 @@ Eigen::Vector3d restSpecificForceFlu(const Eigen::Quaterniond & q_enu_flu, doubl
   return q_enu_flu.toRotationMatrix().transpose() * Eigen::Vector3d(0.0, 0.0, g);
 }
 
+double magneticHeadingRad(const Eigen::Vector3d & mag_flu, double roll, double pitch)
+{
+  // R_enu_flu = Rz(yaw) Ry(pitch) Rx(roll). Removing roll and pitch gives the field in a
+  // level frame that shares the body's heading: x forward, y left, z up.
+  const Eigen::Vector3d level = (Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
+    Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX())) * mag_flu;
+  // Horizontal field points to magnetic north. North at angle a to the left of the nose
+  // (counter-clockwise) means the nose points a clockwise from north.
+  return wrapPi(std::atan2(level.y(), level.x()));
+}
+
+double compassFromEnuYaw(double yaw_enu)
+{
+  return wrapPi(M_PI / 2.0 - yaw_enu);
+}
+
 double wrapPi(double angle)
 {
   return std::remainder(angle, 2.0 * M_PI);

@@ -3,7 +3,7 @@
 //
 // Responsibilities:
 //   * timestamps: device clock mapped to host time (ClockSync), transmission time removed;
-//   * conventions: FRD/NED -> FLU/ENU, degrees -> radians, sigma -> covariance;
+//   * conventions: FRD/NED -> FLU/ENU, degrees -> radians, sigma -> covariance, gauss kept;
 //   * GNSS fixes stamped at the fix epoch (from GPS time of week), duplicates dropped;
 //   * health: latest INS/time status, host-vs-GNSS clock error, and a gravity-consistency
 //     check that catches a wrong frame conversion or a wrongly declared mounting.
@@ -54,6 +54,25 @@ struct GnssSample
   double velocity_sigma_mps{0};
 };
 
+struct MagSample
+{
+  int64_t stamp_ns{0};
+  Eigen::Vector3d field_flu_gauss{Eigen::Vector3d::Zero()};   ///< compensated (what the INS uses)
+  bool has_uncompensated{false};
+  Eigen::Vector3d uncompensated_flu_gauss{Eigen::Vector3d::Zero()};  ///< raw, for our own HSI fit
+  /// Tilt-compensated magnetic heading (compass, rad) using the latest roll/pitch, NaN if no
+  /// attitude within 20 ms. Analysis aid only; never fused (D-004).
+  double magnetic_heading_rad{std::numeric_limits<double>::quiet_NaN()};
+};
+
+/// Temperature and barometric pressure inside the VN-200.
+struct EnvSample
+{
+  int64_t stamp_ns{0};
+  double temperature_c{std::numeric_limits<double>::quiet_NaN()};
+  double pressure_pa{std::numeric_limits<double>::quiet_NaN()};
+};
+
 struct TimeSample
 {
   int64_t stamp_ns{0};   ///< host time of the packet
@@ -71,6 +90,7 @@ struct Health
   std::optional<float> ins_velocity_sigma_mps;
   std::optional<float> temperature_c;
   std::optional<float> pressure_kpa;
+  std::optional<float> mag_norm_ut;   ///< |B| of the compensated field; Earth: ~25-65 uT
   double host_minus_gnss_ms{std::numeric_limits<double>::quiet_NaN()};
   /// Angle between "up" and the measured specific force rotated into ENU with the published
   /// orientation, averaged over ~2.5 s so wave accelerations cancel. Near 0 when every
@@ -78,7 +98,8 @@ struct Health
   /// flipped accelerometer sign. accel_norm_mps2 is the magnitude of that average (~g).
   double gravity_angle_deg{std::numeric_limits<double>::quiet_NaN()};
   double accel_norm_mps2{std::numeric_limits<double>::quiet_NaN()};
-  uint64_t imu_samples{0}, ins_samples{0}, gnss_samples{0}, dropped_unsynced{0}, stamp_fixups{0};
+  uint64_t imu_samples{0}, ins_samples{0}, gnss_samples{0}, mag_samples{0}, dropped_unsynced{0},
+    stamp_fixups{0};
 };
 
 class Processor
@@ -98,6 +119,8 @@ public:
     std::optional<ImuSample> imu;
     std::optional<InsSample> ins;
     std::optional<GnssSample> gnss;
+    std::optional<MagSample> mag;
+    std::optional<EnvSample> env;
     std::optional<TimeSample> time;
   };
 
@@ -120,6 +143,9 @@ private:
   uint64_t last_fix_gps_ns_{0};
   Eigen::Vector3d gravity_avg_enu_{Eigen::Vector3d::Zero()};
   bool gravity_init_{false};
+  // Latest attitude, for the tilt-compensated magnetic heading.
+  int64_t last_attitude_stamp_ns_{std::numeric_limits<int64_t>::min()};
+  double last_roll_{0.0}, last_pitch_{0.0};
 };
 
 /// Seconds from the Unix epoch to the GPS epoch (1980-01-06T00:00:00Z).

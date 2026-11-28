@@ -61,12 +61,15 @@ export MAMBA_ROOT_PREFIX=~/mamba/root
   colcon-common-extensions catkin_pkg pytest python=3.12
 ./micromamba install -y -n ros -c conda-forge -c robostack-jazzy \
   ros-jazzy-diagnostic-updater ros-jazzy-xacro ros-jazzy-robot-state-publisher \
-  ros-jazzy-tf2-ros-py ros-jazzy-ffmpeg-image-transport-msgs eigen numpy
+  ros-jazzy-tf2-ros-py ros-jazzy-ffmpeg-image-transport-msgs eigen numpy py-opencv
 eval "$(./micromamba shell hook -s bash)" && micromamba activate ros
 export CC=/usr/bin/gcc CXX=/usr/bin/g++      # system compiler works with the env
 export LDFLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib -Wl,-rpath-link,$CONDA_PREFIX/lib"  # E-005
 cd /path/to/asv && colcon build && colcon test && colcon test-result --verbose
 ```
+
+In the sandbox `ros2 topic hz/echo` often see nothing (E-011): set
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and check topics with a small rclpy subscriber.
 
 Hardware-only steps (probes, bring-up) cannot run in a sandbox: write them, test them against
 the simulator, and add them to `PROJECT_MEMORY.md` section 13.

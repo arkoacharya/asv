@@ -53,6 +53,8 @@ LEAP_SECONDS = 18
 G = 9.80665
 EARTH_R = 6378137.0
 IMU_RATE = 800
+EARTH_FIELD_NED = (0.4, 0.0, 0.3)     # gauss: 50 uT, 37 deg dip, no declination
+HARD_IRON_FRD = (0.02, -0.01, 0.015)  # gauss, only in the uncompensated field
 
 FACTORY = {
     1: "VN-200T-CR",
@@ -148,7 +150,7 @@ class Motion:
             "accel": f_frd,
             "vel_ned": (v_n, v_e, v_d),
             "lla": (lat, lon, 4.0),
-            "mag": ned_to_frd((0.4, 0.0, 0.3), psi, th, phi),
+            "mag": ned_to_frd(EARTH_FIELD_NED, psi, th, phi),
         }
 
 
@@ -337,7 +339,11 @@ class FakeVn200:
                 9: struct.pack("<B", time_status),
             }
         elif group == 2:  # IMU
+            # Uncompensated field = compensated + a fixed hard-iron offset (body frame), as
+            # a real unit's factory/user calibration would remove.
+            uncomp = tuple(m + h for m, h in zip(st["mag"], HARD_IRON_FRD))
             vals = {
+                1: f3(uncomp),
                 2: f3(st["accel"]), 3: f3(st["rate"]), 4: struct.pack("<f", 31.0),
                 5: struct.pack("<f", 101.2), 8: f3(st["mag"]), 9: f3(st["accel"]),
                 10: f3(st["rate"]),

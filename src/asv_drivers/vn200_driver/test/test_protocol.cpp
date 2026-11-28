@@ -88,15 +88,29 @@ TEST(Layout, StandardOutputSizesAndLinkLoad)
 {
   const auto outputs = makeStandardOutputs(4, 16, 80, 3);
   EXPECT_EQ(outputs[0].packetSize().value(), 66u);
-  EXPECT_EQ(outputs[1].packetSize().value(), 62u);
+  EXPECT_EQ(outputs[1].packetSize().value(), 88u);  // 62 INS + 2 group word + 2 x 12 magnetometer
   EXPECT_EQ(outputs[2].packetSize().value(), 101u);
   EXPECT_DOUBLE_EQ(outputs[0].rateHz(), 200.0);
   EXPECT_DOUBLE_EQ(outputs[1].rateHz(), 50.0);
   EXPECT_DOUBLE_EQ(outputs[2].rateHz(), 10.0);
   const double load = linkLoad(outputs, 921600);
-  EXPECT_NEAR(load, (66 * 200 + 62 * 50 + 101 * 10) / 92160.0, 1e-9);
-  EXPECT_LT(load, 0.2);
+  EXPECT_NEAR(load, (66 * 200 + 88 * 50 + 101 * 10) / 92160.0, 1e-9);
+  EXPECT_LT(load, 0.21);
+  EXPECT_LT(linkLoad(outputs, 460800), 0.5);   // the documented fallback baud still fits
   EXPECT_GT(linkLoad(outputs, 115200), 1.0);  // why 115200 baud cannot carry this
+}
+
+TEST(Layout, MagnetometerOnlyInTheInsOutput)
+{
+  const auto with = makeStandardOutputs(4, 16, 80, 3);
+  const auto without = makeStandardOutputs(4, 16, 80, 3, false);
+  // The 200 Hz control packet is identical either way.
+  EXPECT_EQ(with[0], without[0]);
+  EXPECT_EQ(with[0].fields[kImu], 0u);
+  EXPECT_EQ(with[1].fields[kImu], imu_field::kUncompMag | imu_field::kMag);
+  EXPECT_EQ(without[1].fields[kImu], 0u);
+  EXPECT_EQ(without[1].packetSize().value(), 62u);
+  EXPECT_EQ(with[1].registerArgs(), "3,16,25,1,102,613");
 }
 
 TEST(Layout, RegisterArgsRoundTrip)

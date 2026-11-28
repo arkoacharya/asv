@@ -31,6 +31,7 @@ void Processor::reset()
   last_fix_gps_ns_ = 0;
   gravity_avg_enu_.setZero();
   gravity_init_ = false;
+  last_attitude_stamp_ns_ = std::numeric_limits<int64_t>::min();
 }
 
 std::optional<int64_t> Processor::stampFor(uint64_t device_ns, int64_t rx_adjusted_ns) const
@@ -108,6 +109,10 @@ Processor::Output Processor::process(const Measurement & m, int64_t rx_time_ns, 
     if (m.ypr_deg) {
       s.has_orientation = true;
       s.orientation_enu_flu = frames::enuFluFromYprDeg(*m.ypr_deg);
+      const frames::Rpy rpy = frames::rpyFromRotation(s.orientation_enu_flu.toRotationMatrix());
+      last_roll_ = rpy.roll;
+      last_pitch_ = rpy.pitch;
+      last_attitude_stamp_ns_ = s.stamp_ns;
       const Vec3f sigma = m.ypr_u_deg ? *m.ypr_u_deg : Vec3f{5.0f, 1.0f, 1.0f};
       s.orientation_covariance = frames::orientationCovariance(
         sigma, params_.min_attitude_stddev_rad, params_.yaw_stddev_override_rad);
@@ -189,6 +194,36 @@ Processor::Output Processor::process(const Measurement & m, int64_t rx_time_ns, 
       out.gnss = s;
       ++health_.gnss_samples;
     }
+  }
+
+  // Magnetometer: published for analysis (VN-200 yaw vs UM982 heading, D-004 note).
+  if (m.mag) {
+    MagSample s;
+    s.stamp_ns = *stamp;
+    s.field_flu_gauss = frames::frdToFlu(toEigen(*m.mag));
+    if (m.uncomp_mag) {
+      s.has_uncompensated = true;
+      s.uncompensated_flu_gauss = frames::frdToFlu(toEigen(*m.uncomp_mag));
+    }
+    // Attitude older than 20 ms (or from the future) would tilt-compensate with the wrong
+    // roll/pitch in waves; leave the heading undefined instead.
+    const int64_t age = s.stamp_ns - last_attitude_stamp_ns_;
+    if (last_attitude_stamp_ns_ != std::numeric_limits<int64_t>::min() &&
+      age >= -1'000'000 && age <= 20'000'000)
+    {
+      s.magnetic_heading_rad = frames::magneticHeadingRad(s.field_flu_gauss, last_roll_, last_pitch_);
+    }
+    health_.mag_norm_ut = static_cast<float>(s.field_flu_gauss.norm() * 100.0);  // 1 G = 100 uT
+    out.mag = s;
+    ++health_.mag_samples;
+  }
+
+  if (m.pressure_kpa || m.temperature_c) {
+    EnvSample s;
+    s.stamp_ns = *stamp;
+    s.temperature_c = m.temperature_c ? double(*m.temperature_c) : kNaN;
+    s.pressure_pa = m.pressure_kpa ? double(*m.pressure_kpa) * 1000.0 : kNaN;
+    out.env = s;
   }
 
   // GNSS time of this packet, for checking that the host clock is disciplined.

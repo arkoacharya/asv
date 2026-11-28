@@ -1,6 +1,7 @@
 # vn200_driver
 
-VectorNav VN-200 driver: attitude, rates, acceleration at 200 Hz, INS/GNSS cross-check, health.
+VectorNav VN-200 driver: attitude (incl. its yaw, not trusted), rates, acceleration at 200 Hz;
+magnetometer (compensated + raw) at 50 Hz; INS/GNSS cross-check; pressure, temperature; health.
 
 | Status | Phase | Language |
 | --- | --- | --- |

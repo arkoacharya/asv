@@ -10,6 +10,10 @@
 //   ins/velocity    geometry_msgs/TwistWithCovarianceStamped   ENU velocity (frame "enu")
 //   gnss/fix        sensor_msgs/NavSatFix            5 Hz, the unit's own GNSS receiver, stamped at the fix epoch
 //   gnss/velocity   geometry_msgs/TwistWithCovarianceStamped   ENU velocity from that receiver
+//   mag             sensor_msgs/MagneticField        50 Hz, compensated field, tesla, frame vn200_link
+//   mag_uncompensated sensor_msgs/MagneticField      50 Hz, raw field (for our own hard/soft-iron fit)
+//   pressure        sensor_msgs/FluidPressure        10 Hz, Pa (inside the box; not used by the INS)
+//   temperature     sensor_msgs/Temperature          10 Hz, deg C
 //   time_reference  sensor_msgs/TimeReference        GNSS time of each GNSS packet
 //   status          asv_interfaces/InertialStatus    5 Hz health summary
 //   /diagnostics    diagnostic_msgs/DiagnosticArray  1 Hz
@@ -31,8 +35,11 @@
 #include "geometry_msgs/msg/twist_with_covariance_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
+#include "sensor_msgs/msg/fluid_pressure.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "sensor_msgs/msg/magnetic_field.hpp"
 #include "sensor_msgs/msg/nav_sat_fix.hpp"
+#include "sensor_msgs/msg/temperature.hpp"
 #include "sensor_msgs/msg/time_reference.hpp"
 #include "vn200_driver/decoder.hpp"
 #include "vn200_driver/device.hpp"
@@ -100,6 +107,10 @@ public:
     ins_vel_pub_ = create_publisher<geometry_msgs::msg::TwistWithCovarianceStamped>("ins/velocity", qos);
     gnss_fix_pub_ = create_publisher<sensor_msgs::msg::NavSatFix>("gnss/fix", qos);
     gnss_vel_pub_ = create_publisher<geometry_msgs::msg::TwistWithCovarianceStamped>("gnss/velocity", qos);
+    mag_pub_ = create_publisher<sensor_msgs::msg::MagneticField>("mag", qos);
+    mag_raw_pub_ = create_publisher<sensor_msgs::msg::MagneticField>("mag_uncompensated", qos);
+    pressure_pub_ = create_publisher<sensor_msgs::msg::FluidPressure>("pressure", qos);
+    temperature_pub_ = create_publisher<sensor_msgs::msg::Temperature>("temperature", qos);
     time_pub_ = create_publisher<sensor_msgs::msg::TimeReference>("time_reference", qos);
     status_pub_ = create_publisher<InertialStatus>("status", rclcpp::QoS(5).reliable());
 
@@ -147,6 +158,8 @@ private:
     const int fast_div = param<int>("rate_divisors.fast", 4, "800 Hz / N for attitude+IMU (4 = 200 Hz)");
     const int ins_div = param<int>("rate_divisors.ins", 16, "800 Hz / N for INS solution (16 = 50 Hz), 0 off");
     const int gnss_div = param<int>("rate_divisors.gnss", 80, "800 Hz / N for GNSS+time (80 = 10 Hz), 0 off");
+    const bool with_mag = param<bool>("outputs.magnetometer", true,
+        "Add the magnetometer (compensated + uncompensated) to the INS output (needs rate_divisors.ins > 0)");
     const bool manage_ins = param<bool>("ins.manage", true, "Write INS Basic Configuration (reg 67)");
     const int scenario = param<int>("ins.scenario", 2, "0 AHRS, 1 INS with baro, 2 INS without baro");
     const bool aiding = param<bool>("ins.ahrs_aiding", true, "Magnetometer aids heading at low dynamics");
@@ -194,7 +207,11 @@ private:
       cfg_.probe_bauds.push_back(static_cast<uint32_t>(b));
     }
     cfg_.outputs = vn200::makeStandardOutputs(static_cast<uint16_t>(fast_div),
-        static_cast<uint16_t>(ins_div), static_cast<uint16_t>(gnss_div), static_cast<uint8_t>(async_port));
+        static_cast<uint16_t>(ins_div), static_cast<uint16_t>(gnss_div), static_cast<uint8_t>(async_port),
+        with_mag);
+    if (with_mag && ins_div == 0) {
+      RCLCPP_WARN(get_logger(), "outputs.magnetometer is on but rate_divisors.ins is 0: no magnetometer data");
+    }
     if (manage_ins) {
       cfg_.ins = vn200::InsBasicConfig{static_cast<uint8_t>(scenario), aiding, false};
     }
@@ -412,6 +429,43 @@ private:
         gnss_vel_pub_->publish(std::move(vel));
       }
     }
+    if (out.mag) {
+      const auto & s = *out.mag;
+      constexpr double kTeslaPerGauss = 1e-4;
+      auto fill = [&](const Eigen::Vector3d & b) {
+          auto msg = std::make_unique<sensor_msgs::msg::MagneticField>();
+          msg->header.stamp = toStamp(s.stamp_ns);
+          msg->header.frame_id = frame_id_;
+          msg->magnetic_field.x = b.x() * kTeslaPerGauss;
+          msg->magnetic_field.y = b.y() * kTeslaPerGauss;
+          msg->magnetic_field.z = b.z() * kTeslaPerGauss;
+          // Covariance left at zero = unknown (sensor_msgs/MagneticField convention).
+          return msg;
+        };
+      mag_pub_->publish(fill(s.field_flu_gauss));
+      if (s.has_uncompensated) {
+        mag_raw_pub_->publish(fill(s.uncompensated_flu_gauss));
+      }
+    }
+    if (out.env) {
+      const auto & s = *out.env;
+      if (std::isfinite(s.pressure_pa)) {
+        auto msg = std::make_unique<sensor_msgs::msg::FluidPressure>();
+        msg->header.stamp = toStamp(s.stamp_ns);
+        msg->header.frame_id = frame_id_;
+        msg->fluid_pressure = s.pressure_pa;
+        msg->variance = 0.0;  // unknown
+        pressure_pub_->publish(std::move(msg));
+      }
+      if (std::isfinite(s.temperature_c)) {
+        auto msg = std::make_unique<sensor_msgs::msg::Temperature>();
+        msg->header.stamp = toStamp(s.stamp_ns);
+        msg->header.frame_id = frame_id_;
+        msg->temperature = s.temperature_c;
+        msg->variance = 0.0;  // unknown
+        temperature_pub_->publish(std::move(msg));
+      }
+    }
     if (out.time) {
       auto t = std::make_unique<sensor_msgs::msg::TimeReference>();
       t->header.stamp = toStamp(out.time->stamp_ns);
@@ -555,6 +609,9 @@ private:
     if (health_.temperature_c) {
       stat.add("temperature (C)", fmt("%.1f", *health_.temperature_c));
     }
+    if (health_.mag_norm_ut) {
+      stat.add("|B| (uT)", fmt("%.1f", *health_.mag_norm_ut));
+    }
   }
 
   void diagnoseTiming(diagnostic_updater::DiagnosticStatusWrapper & stat)
@@ -591,6 +648,9 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
   rclcpp::Publisher<sensor_msgs::msg::NavSatFix>::SharedPtr ins_fix_pub_, gnss_fix_pub_;
   rclcpp::Publisher<geometry_msgs::msg::TwistWithCovarianceStamped>::SharedPtr ins_vel_pub_, gnss_vel_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::MagneticField>::SharedPtr mag_pub_, mag_raw_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::FluidPressure>::SharedPtr pressure_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::Temperature>::SharedPtr temperature_pub_;
   rclcpp::Publisher<sensor_msgs::msg::TimeReference>::SharedPtr time_pub_;
   rclcpp::Publisher<InertialStatus>::SharedPtr status_pub_;
   rclcpp::TimerBase::SharedPtr status_timer_;

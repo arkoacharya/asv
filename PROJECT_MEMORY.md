@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-28 (Claude, next: VN-200 bring-up in its own chat)
+Last updated: 2026-11-28 14:10 (Claude, T-101 chat: magnetometer added; Apon running steps 0-2 on the Jetson)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -67,7 +67,7 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | Compute | Jetson Orin Nano 8 GB, Ubuntu 24.04 / JetPack 7.2 | — | Everything autonomous | in hand |
 | Autopilot | CUAV Pixhawk V6X, ArduPilot Rover | Ethernet MAVLink (MAVROS) | Thruster mixing, RC takeover, failsafes | in hand |
 | Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
-| IMU / attitude | VectorNav VN-200 | Serial 921600 | Roll, pitch, rates, acceleration (yaw never used) | code done, sim PASS; not yet run on hardware |
+| IMU / attitude | VectorNav VN-200, own GNSS antenna | USB-serial, 921600 | Roll, pitch, rates, acceleration; yaw + magnetometer logged, not fused (D-004) | code done incl. magnetometer, sim PASS; bring-up on the Jetson in progress (T-101) |
 | GNSS + heading | Unicore UM982, two antennas, PPS | Serial (+ 2nd port to Pixhawk), PPS to GPIO | Position, Doppler velocity, dual-antenna heading, time | next (T-103) |
 | Camera | Luxonis OAK-D LR (USB or PoE: Q-008) | USB 3 | Colour 1920x1200@30 (H.265), stereo 1280x800@15 | code done, sim PASS; not yet run on hardware |
 | LiDAR | Livox Mid-360, mounted upside down | Ethernet | Obstacles, buoy and dock geometry | planned (T-104) |
@@ -117,13 +117,18 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   121 tests, 0 failures, 1 skipped (needs the `depthai` Python module); VN-200
   `sim_integration.py` PASS (clean and corrupted link); OAK `sim_integration.py` PASS
   (rates, depth on water, horizon AE, watchdog restart).
+- **VN-200 (T-101, 2026-11-28):** driver now also publishes the magnetometer
+  (`/vn200/mag`, `/vn200/mag_uncompensated`, 50 Hz), pressure and temperature; yaw stays in
+  `/vn200/imu`; `scripts/record_vn200.sh` logs every VN-200 topic. Sandbox: 136 tests pass,
+  VN-200 `sim_integration.py` PASS (clean, magnetometer, corrupted). On the Jetson: steps 0-2
+  being run by Apon.
 - **Next up, in order (Apon, 2026-11-28):** T-101 VN-200 bring-up on the Jetson, in a
   separate chat, collecting *all* its data (see D-004 note) -> back to T-102 loose ends
   (depth accuracy, unplug test, bench bag, rates table) -> both sensors together -> T-103
   UM982 + PPS/chrony -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
 - **Repo:** <https://github.com/arkoacharya/asv> (public), connected to Claude; CI green on the
   first push. Agents work on it directly: clone, branch per task, push.
-- **Tests by package:** asv_common 32, vn200_driver 39, attitude_tf 4, oak_tools 39 (+1
+- **Tests by package:** asv_common 32, vn200_driver 43, attitude_tf 4, oak_tools 39 (+1
   skipped without `depthai`), skeleton import tests 3, ctest wrappers 4. (Earlier chats quoted
   45 and 84; those counts used different counting; the numbers here are measured.)
 
@@ -157,7 +162,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | next (own chat) | `docs/sensors/vn200.md` steps 1-5; D-004 note |
+| T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: magnetometer + pressure/temperature topics + recorder done (sim PASS) 2026-11-28; Jetson steps 0-4 in progress | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
@@ -166,6 +171,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-107 | Always-on MCAP recorder (zstd) + bag index | `asv_bringup`, `data/bags.md` | todo | |
 | T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
 | T-109 | Every sensor measured into `extrinsics.yaml` (`measured: true`) | `asv_bringup` | todo | needs the boat |
+| T-111 | Heading study: VN-200 yaw and magnetic heading vs UM982 heading, thrusters off and on; analysis script; confirm or revise D-004 | `asv_tools`, water | todo (needs T-103) | `docs/sensors/vn200.md` "Heading study" |
 | T-110 | Live viewer in the browser: colour, depth overlay, depth under cursor, probe box, health | `asv_viewer` | done (sim); Jetson check todo | C-013; grows each phase |
 
 ### Phase 2: move safely
@@ -273,7 +279,9 @@ thruster currents; INS heading unobservable at low speed. Roll and pitch from th
 Note 2026-11-28 (Apon): D-004 is a *fusion* decision, not a data decision. The VN-200's yaw is
 still published (in `/vn200/imu`, variance inflated by `trust_yaw: false`) and logged; the
 magnetometer will be added as a topic. Decide with logged data: VN-200 yaw vs UM982 heading,
-thrusters off and on. If the data contradicts D-004, revise it.
+thrusters off and on. If the data contradicts D-004, revise it. Done in the driver
+2026-11-28: `/vn200/mag` + `/vn200/mag_uncompensated` at 50 Hz (in the INS output, not the
+200 Hz packet; argued in `docs/sensors/vn200.md`); the study itself is T-111.
 
 ### D-005 · REP-105 frames, datum at the first good fix, one local tangent plane
 2026-10-13. Alternatives: UTM; pre-surveyed datum. Why: course assigned late; one projection
@@ -434,6 +442,31 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-28 · T-101: VN-200 magnetometer + full data logging; Jetson bring-up started
+- Apon: VN-200 on USB (USB-serial cable) with its own GNSS antenna (Q-007 resolved); OAK-D LR
+  already running through ROS.
+- Driver: binary output 2 (50 Hz) now carries the magnetometer, compensated and
+  uncompensated (packet 62 -> 88 bytes, link load 18.8 -> 20.2 % at 921600, 40 % at 460800);
+  the 200 Hz packet is unchanged. New topics `/vn200/mag`, `/vn200/mag_uncompensated`
+  (`sensor_msgs/MagneticField`, tesla, FLU), `/vn200/pressure`, `/vn200/temperature` (were
+  decoded but not published). Parameter `outputs.magnetometer` (default true). Core:
+  `frames::magneticHeadingRad` (tilt-compensated, roll/pitch only), `compassFromEnuYaw`,
+  `MagSample`/`EnvSample`, `|B|` in health and diagnostics. Probe prints `hdg`, `mag-hdg`,
+  `|B|`, checks the magnetometer rate and reports mag-vs-VN heading offset; `--mag-csv`,
+  `--no-mag`. Simulator: uncompensated field with a hard-iron offset.
+- `scripts/record_vn200.sh <label> [extra topics]`: every VN-200 topic + `/tf`,
+  `/diagnostics` to `data/bags/` (MCAP, zstd_fast).
+- Verified in the sandbox: vn200_driver 43 tests (new: output layout, magnetic heading at
+  random tilts and declinations, FLU conversion + stale-attitude guard, pressure); full repo
+  136 tests, 0 failures, 1 skipped; `sim_integration.py` PASS: clean link (attitude error
+  4.7e-6 deg), magnetometer (398 samples, heading error < 1e-4 deg, |B| and hard-iron
+  exact), corrupted link. `vn200.launch.py sim:=true`: imu 200.2, mag 50.0,
+  mag_uncompensated 50.0, pressure 10.0, temperature 10.0 Hz; `check_repo` clean.
+- Also: `CLAUDE.md` sandbox install adds `py-opencv` (asv_viewer tests failed to import
+  `cv2` without it) and notes E-011.
+- Left: Jetson steps 0-4 with exit checks (Apon running 0-1 now), then 2-min bench bag;
+  steps 3 and 5 need the boat; heading study T-111 after T-103.
 
 ### 2026-11-28 · Jetson set up; OAK-D LR on the bench
 - Jetson: JetPack 7.2.1 (R39.2.1, noble), `install_ros2_jazzy.sh`, clone, rosdep, build: OK.
@@ -611,6 +644,14 @@ and install `ros-jazzy-diagnostic-updater`, `xacro`, `robot-state-publisher`, `t
 
 ---
 
+### E-011 · `ros2 topic hz/echo` see nothing in the Claude sandbox
+Observed 2026-11-28 (T-101): with `vn200.launch.py sim:=true` running, `ros2 topic hz` and
+`echo --once` reported "not published yet" even with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
+(`ros2 topic list` worked with it). Cause: sandbox networking/DDS discovery, not the driver.
+Fix: check rates with a small rclpy subscriber (got 200/50/10 Hz). Status: workaround, sandbox
+only. Lesson: a missing topic in the sandbox is not evidence of a driver bug; on the Jetson
+the CLI is the exit check.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -643,7 +684,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-004 | Task 5: slip-selection rule ("lowest number" / colour) and what counts as docked | `Dock` skill | Apon / handbook | Phase 6 | open |
 | Q-005 | Is RTK (own base or NTRIP) allowed and practical at the venue? | Absolute error 1.1-1.4 m vs centimetres | Apon | Phase 3 | open |
 | Q-006 | Hull mass, beam, thruster positions | Model, allocation, URDF | Apon (measure) | Phase 1-4 | open |
-| Q-007 | VN-200 over USB or UART; does it have its own GNSS antenna? | Driver config, cross-check | Apon | Phase 1 | open |
+| Q-007 | VN-200 over USB or UART; does it have its own GNSS antenna? | Driver config, cross-check | Apon | Phase 1 | resolved 2026-11-28: USB, own GNSS antenna |
 | Q-008 | OAK-D LR USB or PoE variant | Host setup, power | Apon | Phase 1 | resolved 2026-11-28: used over USB (SUPER_PLUS) |
 | Q-009 | Which upgrades from the Components chat to adopt | Purchases | Apon | before Phase 2 | open |
 | Q-010 | Repository license (package.xml says TBD) | Publishing | Apon | before publishing | open |
@@ -658,9 +699,11 @@ Learned by us or seen in other teams' code. Check new work against this list.
 
 Each item is a step with an exit check in the device's integration doc.
 
-- **VN-200** (`docs/sensors/vn200.md`): host setup; probe PASS with roll/pitch
-  sign checks; mount near CG, extrinsics measured; INS TRACKING outdoors; gravity angle < 2 deg
-  in waves; 10-minute log as first replay fixture.
+- **VN-200** (`docs/sensors/vn200.md`): host setup (USB, latency timer 1); probe PASS with
+  roll/pitch sign checks and `mag-hdg` following `hdg` through a full turn, `|B|` 25-65 uT;
+  ROS topics at rate incl. `/vn200/mag` 50 Hz; 2-min bench bag; mount near CG away from
+  thruster cables, extrinsics measured; INS TRACKING outdoors; gravity angle < 2 deg in waves;
+  10-minute log as first replay fixture; heading study thrusters off/on (T-111).
 - **OAK-D LR** (`docs/sensors/oak_d_lr.md`): USB 3 at 5000 Mbit/s; probe PASS
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
@@ -697,7 +740,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus` |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`) |
 | `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
-| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified | 1 | 39 tests + sim integration PASS |
+| `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 43 tests + sim integration PASS (incl. magnetometer) |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
@@ -718,7 +761,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
 
-Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`,
+Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 

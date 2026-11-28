@@ -110,3 +110,37 @@ TEST(Frames, CovarianceOrderAndFloor)
   const auto u = orientationCovariance({2.0f, 0.1f, 0.1f}, 0.001, M_PI);
   EXPECT_NEAR(u[8], M_PI * M_PI, 1e-9);
 }
+
+TEST(Frames, MagneticHeadingMatchesVectorNavYawAtAnyTilt)
+{
+  // Earth field in NED with declination D (east of true north) and dip I: what the VN-200
+  // magnetometer reads is that field in its FRD axes. Heading must come out as yaw - D for
+  // any attitude a boat can have, using only roll and pitch.
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> yaw_d(-180.0, 180.0), tilt_d(-35.0, 35.0);
+  for (const double decl_deg : {0.0, -0.4, 12.5}) {
+    const double dip = 30.0 * kDegToRad, decl = decl_deg * kDegToRad;
+    const Eigen::Vector3d b_ned(0.43 * std::cos(dip) * std::cos(decl),
+      0.43 * std::cos(dip) * std::sin(decl), 0.43 * std::sin(dip));
+    for (int i = 0; i < 500; ++i) {
+      const double yaw = yaw_d(rng), pitch = tilt_d(rng), roll = tilt_d(rng);
+      const Eigen::Matrix3d r = nedFrdFromYpr(yaw * kDegToRad, pitch * kDegToRad, roll * kDegToRad);
+      const Eigen::Vector3d b_flu = frdToFlu(r.transpose() * b_ned);
+      const Rpy ros = rosRpy(float(yaw), float(pitch), float(roll));
+      const double heading = magneticHeadingRad(b_flu, ros.roll, ros.pitch);
+      EXPECT_NEAR(deg(wrapPi((heading - (yaw - decl_deg) * kDegToRad))), 0.0, 1e-3)
+        << "yaw " << yaw << " pitch " << pitch << " roll " << roll << " decl " << decl_deg;
+      // The VN-200's own yaw, published as ENU, converts back to the same compass heading.
+      EXPECT_NEAR(deg(wrapPi(compassFromEnuYaw(ros.yaw) - yaw * kDegToRad)), 0.0, 1e-3);
+    }
+  }
+}
+
+TEST(Frames, MagneticHeadingCardinalDirections)
+{
+  // Level, field pointing north and down. Facing east, north is on the left (+y in FLU).
+  EXPECT_NEAR(deg(magneticHeadingRad({0.3, 0.0, -0.3}, 0, 0)), 0.0, kTol);
+  EXPECT_NEAR(deg(magneticHeadingRad({0.0, 0.3, -0.3}, 0, 0)), 90.0, kTol);
+  EXPECT_NEAR(deg(magneticHeadingRad({0.0, -0.3, -0.3}, 0, 0)), -90.0, kTol);
+  EXPECT_NEAR(std::abs(deg(magneticHeadingRad({-0.3, 0.0, -0.3}, 0, 0))), 180.0, kTol);
+}

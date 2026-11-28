@@ -80,6 +80,7 @@ void decodeImu(Cursor & c, unsigned bit, Measurement & m)
 {
   using namespace imu_field;
   switch (1u << bit) {
+    case kUncompMag: m.uncomp_mag = c.vec3f(); break;
     case kUncompAccel: m.uncomp_accel = c.vec3f(); break;
     case kUncompGyro: m.uncomp_gyro = c.vec3f(); break;
     case kTemp: m.temperature_c = c.get<float>(); break;

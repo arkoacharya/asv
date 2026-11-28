@@ -50,7 +50,8 @@ std::string fmt(const char * f, double a, double b, double c)
 }  // namespace
 
 std::array<BinaryOutputConfig, 3> makeStandardOutputs(
-  uint16_t fast_divisor, uint16_t ins_divisor, uint16_t gnss_divisor, uint8_t async_mode)
+  uint16_t fast_divisor, uint16_t ins_divisor, uint16_t gnss_divisor, uint8_t async_mode,
+  bool with_magnetometer)
 {
   std::array<BinaryOutputConfig, 3> out{};
 
@@ -67,6 +68,10 @@ std::array<BinaryOutputConfig, 3> makeStandardOutputs(
   ins.fields[kCommon] = common_field::kTimeStartup;
   ins.fields[kIns] = ins_field::kInsStatus | ins_field::kPosLla | ins_field::kVelNed |
     ins_field::kPosU | ins_field::kVelU;
+  if (with_magnetometer) {
+    // Analysis data, not control data: kept out of the 200 Hz packet (docs/sensors/vn200.md).
+    ins.fields[kImu] = imu_field::kUncompMag | imu_field::kMag;
+  }
 
   BinaryOutputConfig & gnss = out[2];
   gnss.async_mode = gnss_divisor ? async_mode : 0;
