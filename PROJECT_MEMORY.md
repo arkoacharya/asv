@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 01:20 (Claude, T-101 chat: step 2 link + static magnetometer PASS on hardware; sign checks + full turn to redo)
+Last updated: 2026-11-29 01:35 (Claude, T-101 chat: timed sign run analysed; pitch PASS, roll sign question to Apon, full turn to redo at a clean spot)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -443,6 +443,21 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: timed sign-check run (90 s, CSVs) analysed
+- Link: 0 CRC errors in 23400 packets, rates 199.9/50/50/5 Hz, clock +4.3 ppm (MEASURED).
+- Pitch: nose up -> pitch -10.1 deg (t 24-27 s). PASS.
+- Roll: the "lower the right (+y) side" segment gave roll -17.5 deg; raw accelerometer agrees
+  (FLU ay -2.97 m/s^2 -> the unit's +y side was up). Attitude/accel consistency 0.05 deg, so
+  not a conversion error: per the VN-200's own axes its -Y side went down. Asked Apon which
+  side he lowered (label check). Open.
+- Full turn: not done (heading moved ~35 deg; unit flipped upside down at t 34-38 s instead).
+- Magnetometer, MEASURED: compensated == uncompensated in all 4499 samples -> this unit applies
+  no hard/soft-iron correction; must be calibrated where it is mounted (HSI, before T-111).
+  |B| 119 uT at the first bench spot, 85 and 75 uT at later spots, 44 uT when lifted (first
+  run's spot: 43 uT): a local source ~2-3x Earth's field. There, magnetic heading was ~10 deg
+  from the VN-200 heading (which held at 335 deg): a bench-scale preview of D-004's concern.
+- Left: Apon's answer on the roll side; redo the turn at a spot that reads 40-46 uT; step 4.
+
 ### 2026-11-29 · T-101: step 2 full output: link and static magnetometer good; sign checks not done
 - udev cleanup done: `/dev/ttyUSB0` `crw-rw---- root dialout`, `/dev/vectornav` gone. PASS.
 - Unit: VN-200T-CR hw rev 3, s/n 0100105908, firmware 2.1.0.0; connected through its serial
@@ -811,6 +826,9 @@ Each item is a step with an exit check in the device's integration doc.
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
+- **VN-200 magnetometer calibration:** unit has no hard/soft-iron correction active
+  (2026-11-29). After mounting: full slow turns on the water (or on the stand), fit HSI from
+  `/vn200/mag_uncompensated`, check |B| constant within ~5 %. Needed before T-111.
 - **Jetson udev leftovers:** moved aside 2026-11-29, `/dev/ttyUSB0` now `crw-rw----` (done);
   recheck before T-103 that no rule claims the UM982's adapter.
 - **UM982:** PPS wired to a Jetson GPIO and selected by chrony; heading at NARROW_INT with the
