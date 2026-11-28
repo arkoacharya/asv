@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-28 14:10 (Claude, T-101 chat: magnetometer added; Apon running steps 0-2 on the Jetson)
+Last updated: 2026-11-29 00:40 (Claude, T-101 chat: E-012 open, VN-200 sim test fails on the Jetson; test now reports the probe's error)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -443,6 +443,20 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: VN-200 sim integration fails on the Jetson (E-012)
+- Apon, Jetson, step 0: `sim_integration.py` crashed with `FileNotFoundError: probe.csv` after
+  the simulator logged the reset, so the probe exited after configuring and before streaming.
+  The script hid the probe's output, so the cause is not known yet.
+- Fixed in the repo: `sim_integration.py` now prints the probe's rc and output, plus a rebuild
+  hint for a stale binary, and fails instead of crashing (checked with the old probe binary:
+  shows `unknown argument --mag-csv`). Also fixed a signed overflow in
+  `Processor` (attitude age computed before checking that an attitude exists; UB, harmless
+  in practice).
+- Not reproduced in the sandbox: PASS with Release build, with ASan + UBSan (no findings),
+  and with the sim and probe on one CPU core next to 3 busy loops.
+- Left: Apon reruns step 0 after pull + rebuild and runs the probe by hand against the sim;
+  then fix E-012.
+
 ### 2026-11-28 · T-101: VN-200 magnetometer + full data logging; Jetson bring-up started
 - Apon: VN-200 on USB (USB-serial cable) with its own GNSS antenna (Q-007 resolved); OAK-D LR
   already running through ROS.
@@ -651,6 +665,13 @@ Observed 2026-11-28 (T-101): with `vn200.launch.py sim:=true` running, `ros2 top
 Fix: check rates with a small rclpy subscriber (got 200/50/10 Hz). Status: workaround, sandbox
 only. Lesson: a missing topic in the sandbox is not evidence of a driver bug; on the Jetson
 the CLI is the exit check.
+
+### E-012 · VN-200 `sim_integration.py` fails on the Jetson after the reset
+Observed 2026-11-29 (T-101, step 0). The simulator logged "reset: rebooting with saved
+settings (921600 baud)", then the probe exited without writing its CSV and the script
+crashed reading it. Cause: unknown (the probe's output was not shown). Not reproducible in the
+sandbox (Release, sanitizers, CPU load). Fix so far: the script reports the probe's output.
+Status: open. Lesson: a test harness must print what its subprocess said when it fails.
 
 ## 11. Known pitfalls
 

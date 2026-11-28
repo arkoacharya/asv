@@ -207,10 +207,9 @@ Processor::Output Processor::process(const Measurement & m, int64_t rx_time_ns, 
     }
     // Attitude older than 20 ms (or from the future) would tilt-compensate with the wrong
     // roll/pitch in waves; leave the heading undefined instead.
-    const int64_t age = s.stamp_ns - last_attitude_stamp_ns_;
-    if (last_attitude_stamp_ns_ != std::numeric_limits<int64_t>::min() &&
-      age >= -1'000'000 && age <= 20'000'000)
-    {
+    const bool have_attitude = last_attitude_stamp_ns_ != std::numeric_limits<int64_t>::min();
+    const int64_t age = have_attitude ? s.stamp_ns - last_attitude_stamp_ns_ : 0;
+    if (have_attitude && age >= -1'000'000 && age <= 20'000'000) {
       s.magnetic_heading_rad = frames::magneticHeadingRad(s.field_flu_gauss, last_roll_, last_pitch_);
     }
     health_.mag_norm_ut = static_cast<float>(s.field_flu_gauss.norm() * 100.0);  // 1 G = 100 uT

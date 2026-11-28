@@ -87,6 +87,25 @@ def compare_mag(truth_path, mag_path):
     return n, worst_hdg, worst_norm, worst_hi
 
 
+def probe_failed(res, *paths):
+    """True (and the probe's own words printed) if it exited before writing its CSV files.
+
+    Usually a stale build: an old vn200_probe rejects options this test now passes.
+    """
+    missing = [x for x in paths if not os.path.exists(x)]
+    if not missing:
+        return False
+    print("FAIL: vn200_probe exited with rc=%d and did not write %s" % (
+        res.returncode, ", ".join(os.path.basename(x) for x in missing)))
+    tail = (res.stdout[-2000:] + res.stderr[-2000:]).strip()
+    if tail:
+        print("---- probe output ----\n" + tail)
+    if "unknown argument" in res.stdout + res.stderr:
+        print("Hint: the probe binary is older than this test. Rebuild it: colcon build "
+              "--packages-select vn200_driver, then source install/setup.bash.")
+    return True
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--probe", required=True)
@@ -95,6 +114,8 @@ def main():
     failures = 0
     with tempfile.TemporaryDirectory() as d:
         res, truth, out, mag = run(args.probe, d, args.seconds, [])
+        if probe_failed(res, out, mag):
+            return 1
         n, worst, mono = compare(truth, out)
         ok = res.returncode == 0 and n > 150 * args.seconds and worst < 1e-3 and mono
         print("clean link:     probe rc=%d, %d samples matched, worst attitude error %.1e deg, "
@@ -113,6 +134,8 @@ def main():
         # Bit errors and dropped packets: the probe's link check fails by design, but every
         # sample that does come out must still be exactly right.
         res, truth, out, _ = run(args.probe, d, args.seconds, ["--corrupt", "5e-5", "--drop", "0.01"])
+        if probe_failed(res, out):
+            return 1
         n, worst, mono = compare(truth, out)
         ok = n > 140 * args.seconds and worst < 1e-3 and mono
         print("corrupted link: %d samples matched, worst attitude error %.1e deg, monotonic %s -> %s"
