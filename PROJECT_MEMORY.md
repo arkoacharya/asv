@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 02:20 (Claude, T-101 chat: step 4 ROS bring-up on the Jetson mostly PASS; 3 fixes; bag to redo)
+Last updated: 2026-11-29 02:25 (Claude, T-101 chat: bench bring-up done; bench bag, roll sign, outdoor INS/GNSS deferred)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,7 +121,8 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   (`/vn200/mag`, `/vn200/mag_uncompensated`, 50 Hz), pressure and temperature; yaw stays in
   `/vn200/imu`; `scripts/record_vn200.sh` logs every VN-200 topic. Sandbox: 136 tests pass,
   VN-200 `sim_integration.py` PASS (clean, magnetometer, corrupted). On the Jetson: steps 0-2
-  step 0 PASS 2026-11-29 (after E-012); steps 1-4 next.
+  bench bring-up done 2026-11-29 (steps 0, 1, 2, 4 on the real unit; see execution log
+  for what is deferred: roll sign, outdoor INS/GNSS, bench bag, magnetometer calibration).
 - **Next up, in order (Apon, 2026-11-28):** T-101 VN-200 bring-up on the Jetson, in a
   separate chat, collecting *all* its data (see D-004 note) -> back to T-102 loose ends
   (depth accuracy, unplug test, bench bag, rates table) -> both sensors together -> T-103
@@ -162,7 +163,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: magnetometer + pressure/temperature topics + recorder done (sim PASS) 2026-11-28; Jetson steps 0-4 in progress | `docs/sensors/vn200.md` steps 0-5; D-004 note |
+| T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | todo | C-005 rules; host scripts |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
@@ -442,6 +443,18 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-101: bench bring-up closed for now (Apon)
+- Apon skips the re-recorded bench bag (indoors). Verified on the real unit over USB on the
+  Jetson: udev/permissions, port detection, 921600 link (0 CRC errors in >33k packets), rates
+  200/50/50/10/5 Hz through ROS, clock sync (jitter 0.5 ms), attitude vs accelerometer
+  0.05-0.13 deg, pitch sign, magnetometer streaming and tilt-compensated heading within
+  ~0.4 deg of the VN-200 heading at a clean spot, TF, diagnostics.
+- Deferred, NOT verified: roll sign (one run opposite: side lowered unclear); INS/GNSS
+  (needs sky view: fix, TRACKING, antenna); magnetometer calibration (unit applies none;
+  bench spot magnetic); full turn; static drift (roll 13.0 -> 11.7 deg in 134 s,
+  unexplained); `/vn200/status` in a bag with the fixed script; flash save on the next power
+  cycle; `.bashrc` (old `~/ros2_ws`, Fast DDS vs Cyclone D-016).
 
 ### 2026-11-29 · T-101: step 4, ROS bring-up on the Jetson
 - Launch clean: port 1 detected, 921600, link load 20 %, attitude_tf mount loaded. No flash
