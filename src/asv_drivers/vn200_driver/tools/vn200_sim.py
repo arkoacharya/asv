@@ -351,7 +351,9 @@ class FakeVn200:
         gps_s = self.gps_at_boot + t_dev
         aligning = t_dev < self.args.fix_after + self.args.align_time
         mode = 0 if not has_fix else (1 if aligning else 2)
-        ins_status = mode | (0x04 if has_fix else 0)
+        # Bit 6 (GNSS error) is set by the real unit whenever its receiver has no fix / PPS
+        # (our VN-200 indoors, 2026-11-29).
+        ins_status = mode | (0x04 if has_fix else 0x40)
         time_status = 0x07 if has_fix else 0x00
         fix_epoch = math.floor(gps_s / 0.2) * 0.2
         size = FIELD_SIZES[group][bit]

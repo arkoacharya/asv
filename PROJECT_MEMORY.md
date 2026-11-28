@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 02:00 (Claude, T-101 chat: Apon skips the roll recheck and full turn; on to step 4)
+Last updated: 2026-11-29 02:20 (Claude, T-101 chat: step 4 ROS bring-up on the Jetson mostly PASS; 3 fixes; bag to redo)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -443,6 +443,33 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 
 Newest first.
 
+### 2026-11-29 · T-101: step 4, ROS bring-up on the Jetson
+- Launch clean: port 1 detected, 921600, link load 20 %, attitude_tf mount loaded. No flash
+  write this start: register 67 already read 2,1,0,0 in RAM (written by the rejected E-013
+  run, never saved). The first start after a power cycle will save it and reset (expected).
+- Measured (MEASURED): `/vn200/imu` 199.99 Hz, period jitter (std) 0.42 ms, 4-7 ms min/max;
+  `/vn200/mag` 49.98 Hz; status link 2, ins_mode 0 (indoors), gravity angle 0.13 deg, clock
+  -9.4 ppm vs NTP host, jitter 0.51 ms, CRC 0, reconnects 0, temperature 36.9 C;
+  `base_footprint -> base_link` published (roll 13.0 -> 11.7 deg, pitch 2.3 -> 2.7 deg over
+  134 s while left alone: settling or filter? -> the new report answers it from a bag).
+- Found and fixed:
+  1. Bag lacked `/vn200/status`: the recording shell had only `/opt/ros/jazzy` and an old
+     `~/ros2_ws` (old `vectornav`, `vectornav_msgs`, `sllidar_ros2`) sourced. `record_vn200.sh`
+     now sources the repo install itself, refuses to start if `asv_interfaces` does not
+     resolve, uses `--topics`, and prints `ros2 bag info` + the report after Ctrl-C.
+  2. Diagnostics said ERROR "unit reports a sensor error" for the GNSS error flag alone,
+     which the unit sets whenever it has no fix/PPS (indoors). Now WARN with a message that
+     says so; IMU and magnetometer/pressure errors stay ERROR; GNSS error flag listed.
+     Simulator now sets the flag without a fix, like the unit; verified through ROS.
+  3. New `vn200_driver/tools/vn200_bag_report.py` (counts/rates, stamp gaps, roll/pitch drift
+     of attitude vs accelerometer tilt, |B|, HSI applied?, INS modes, worst diagnostics).
+     Tested on a simulator bag recorded by the script (15 topics incl. status) and on
+     synthetic attitudes.
+- Also seen: the CLI used Fast DDS (`RTPS_TRANSPORT_SHM` warning), not Cyclone (D-016): to
+  check the Jetson's `.bashrc` (`RMW_IMPLEMENTATION`, the old `~/ros2_ws` line).
+- Verified in the sandbox: 139 tests, 0 failures; sim_integration 5/5 PASS.
+- Left: Apon re-records the bench bag with the fixed script; then T-101 bench part is done.
+
 ### 2026-11-29 · T-101: timed sign-check run (90 s, CSVs) analysed
 - Link: 0 CRC errors in 23400 packets, rates 199.9/50/50/5 Hz, clock +4.3 ppm (MEASURED).
 - Pitch: nose up -> pitch -10.1 deg (t 24-27 s). PASS.
@@ -832,6 +859,10 @@ Each item is a step with an exit check in the device's integration doc.
 - **VN-200 roll sign:** not verified on the bench (Apon skipped the recheck 2026-11-29; one run
   showed roll negative for what was meant to be +Y down). Check when mounted: lower the
   starboard side, `/attitude_tf/roll_pitch` x must go positive.
+- **Note for T-302:** with INS not tracking (mode 0) the unit reports roll/pitch sigma 180/90
+  deg, so `/vn200/imu` roll/pitch covariance is huge although the AHRS roll/pitch are good
+  (gravity check 0.13 deg). Fine for `attitude_tf` (uses orientation only); an EKF fusing
+  roll/pitch would ignore them until the INS tracks. Decide when configuring the EKFs.
 - **VN-200 magnetometer calibration:** unit has no hard/soft-iron correction active
   (2026-11-29). After mounting: full slow turns on the water (or on the stand), fit HSI from
   `/vn200/mag_uncompensated`, check |B| constant within ~5 %. Needed before T-111.

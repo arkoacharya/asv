@@ -590,16 +590,24 @@ private:
     }
     const auto & s = *health_.ins_status;
     const uint8_t mode = static_cast<uint8_t>(s.mode);
-    if (s.imu_error || s.gnss_error || s.mag_pres_error) {
-      stat.summary(DiagnosticStatus::ERROR, "unit reports a sensor error");
+    if (s.imu_error || s.mag_pres_error) {
+      stat.summary(DiagnosticStatus::ERROR, s.imu_error ? "unit reports an IMU error" :
+        "unit reports a magnetometer/pressure error");
     } else if (health_.gravity_angle_deg > 10.0) {
       stat.summary(DiagnosticStatus::ERROR,
         "measured gravity disagrees with attitude: frame conversion or mounting is wrong");
+    } else if (s.gnss_error) {
+      // The VN-200 sets this when its receiver has no fix / no PPS, which is normal without
+      // sky view (first bench run, 2026-11-29). A real receiver fault looks the same, so it is
+      // a warning that says where to look, not an error.
+      stat.summaryf(DiagnosticStatus::WARN, "INS %s, VN-200 GNSS reports an error: no fix or PPS "
+        "(normal indoors; outdoors check its antenna)", insModeName(mode));
     } else if (s.mode == vn200::InsMode::kTracking) {
       stat.summary(DiagnosticStatus::OK, "INS tracking");
     } else {
       stat.summaryf(DiagnosticStatus::WARN, "INS %s (roll/pitch less accurate in waves)", insModeName(mode));
     }
+    stat.add("GNSS error flag", s.gnss_error ? "yes" : "no");
     stat.add("INS mode", insModeName(mode));
     stat.add("INS GNSS fix", s.gnss_fix ? "yes" : "no");
     stat.add("GNSS fix type", int(health_.gnss_fix));
