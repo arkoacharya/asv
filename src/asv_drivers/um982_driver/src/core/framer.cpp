@@ -110,7 +110,26 @@ Framer::Result Framer::tryText(std::size_t pos, std::size_t & length, Frame & fr
         return Result::kInvalid;  // line ended without a checksum
       }
       std::size_t j = i;
-      while (j < avail && (buffer_[pos + j] == '\r' || buffer_[pos + j] == '\n')) {++j;}
+      bool blank_line = false;  // the run of line ends contains an empty line
+      bool seen_lf = false;
+      while (j < avail && (buffer_[pos + j] == '\r' || buffer_[pos + j] == '\n')) {
+        if (seen_lf) {blank_line = true;}
+        seen_lf |= buffer_[pos + j] == '\n';
+        ++j;
+      }
+      // UNILOGLIST on firmware R4.10Build25623 has no checksum at all: header line, '<' lines,
+      // then an empty line. Accepted only for that log, marked unchecked (verification only).
+      const std::string_view so_far(reinterpret_cast<const char *>(&buffer_[pos + 1]), i - 1);
+      const bool loglist = so_far.rfind("UNILOGLIST,", 0) == 0 && so_far.find(';') != std::string_view::npos;
+      if (loglist && (blank_line || (j < avail && buffer_[pos + j] != '<'))) {
+        frame.kind = Frame::Kind::kText;
+        frame.sync = '#';
+        frame.text.text = std::string(so_far);
+        frame.text.kind = TextKind::kUnicoreAscii;
+        frame.text.checked = false;
+        length = j;
+        return Result::kOk;
+      }
       if (j >= avail) {
         return Result::kNeedMore;
       }
@@ -147,9 +166,12 @@ Framer::Result Framer::tryText(std::size_t pos, std::size_t & length, Frame & fr
   const std::size_t body_len = star - 1;
   bool ok = false;
   if (digits == 2) {
+    // NMEA sentences XOR the characters between the sync and '*'. Unicore replies
+    // ($command, $CONFIG, #MODE) on R4.10Build25623 include the sync character too
+    // (measured 2026-11-29). Accept either; the data itself travels in CRC32 binary frames.
     uint8_t x = 0;
     for (std::size_t m = 0; m < body_len; ++m) {x ^= body[m];}
-    ok = x == value;
+    ok = x == value || static_cast<uint8_t>(x ^ sync) == value;
   } else if (digits == 8 && sync == '#') {
     ok = crc32(body, body_len) == value;
   }

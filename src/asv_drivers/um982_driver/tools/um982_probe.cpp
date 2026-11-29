@@ -7,6 +7,7 @@
 //   um982_probe --port P --factory-reset --yes           FRESET (clears everything, 115200 baud)
 //   um982_probe --port P --send "CMD" [--send "CMD2"]    send commands, print every reply (e.g. to set
 //                                                        up the Pixhawk port, docs/sensors/um982.md)
+//   um982_probe --port P --raw --send "CMD"              print the raw bytes that come back, unvalidated
 //
 // Streaming uses exactly the driver's code (Um982Device + Processor), so "the probe passes"
 // means "the ROS driver will work". By default it never writes a setting or saves anything:
@@ -58,6 +59,7 @@ struct Args
   std::string csv;
   bool quiet{false};
   std::vector<std::string> send;
+  bool raw{false};
 };
 
 void usage()
@@ -70,7 +72,7 @@ void usage()
     "       um982_probe --scan\n"
     "       um982_probe --port PATH --query\n"
     "       um982_probe --port PATH --factory-reset --yes\n"
-    "       um982_probe --port PATH --send \"COMMAND\" [--send ...]");
+    "       um982_probe --port PATH [--raw] --send \"COMMAND\" [--send ...]");
 }
 
 Args parse(int argc, char ** argv)
@@ -96,7 +98,7 @@ Args parse(int argc, char ** argv)
       a.yes = true;
     } else if (s == "--require-heading") {a.require_heading = true;} else if (s == "--time-source") {
       a.time_source = next();
-    } else if (s == "--send") {a.send.push_back(next());} else if (s == "--csv") {a.csv = next();} else if (s == "--quiet") {a.quiet = true;} else if (s == "-h" || s == "--help") {
+    } else if (s == "--send") {a.send.push_back(next());} else if (s == "--raw") {a.raw = true;} else if (s == "--csv") {a.csv = next();} else if (s == "--quiet") {a.quiet = true;} else if (s == "-h" || s == "--help") {
       usage();
       std::exit(0);
     } else {
@@ -269,6 +271,21 @@ int main(int argc, char ** argv)
       std::printf("%s firmware %s at %u baud\n", v.model.c_str(), v.firmware.c_str(), dev.port().baud());
       for (const auto & cmd : a.send) {
         std::printf("> %s\n", cmd.c_str());
+        if (a.raw) {
+          // Like 'cat -v': printable as is, CR as ^M, other bytes as <hh>; binary frames shown too.
+          std::string line;
+          for (uint8_t c : dev.rawExchange(cmd, 1000ms)) {
+            if (c == '\n') {std::printf("  %s\n", line.c_str()); line.clear();} else if (c == '\r') {
+              line += "^M";
+            } else if (c >= 0x20 && c < 0x7F) {line += static_cast<char>(c);} else {
+              char hex[8];
+              std::snprintf(hex, sizeof(hex), "<%02x>", c);
+              line += hex;
+            }
+          }
+          if (!line.empty()) {std::printf("  %s\n", line.c_str());}
+          continue;
+        }
         for (const auto & f : dev.query(cmd, 400ms)) {
           std::printf("  %c%s\n", f.sync, f.text.text.c_str());
         }

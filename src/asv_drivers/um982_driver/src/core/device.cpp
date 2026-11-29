@@ -198,6 +198,20 @@ std::vector<Frame> Um982Device::query(const std::string & cmd, std::chrono::mill
   return out;
 }
 
+std::vector<uint8_t> Um982Device::rawExchange(const std::string & cmd, std::chrono::milliseconds duration)
+{
+  std::vector<uint8_t> out;
+  port_.write(cmd + "\r\n");
+  const auto end = Clock::now() + duration;
+  uint8_t buf[4096];
+  while (Clock::now() < end) {
+    const std::size_t n = port_.read(buf, sizeof(buf), 50ms);
+    out.insert(out.end(), buf, buf + n);
+  }
+  framer_.reset();
+  return out;
+}
+
 std::vector<ConfigLine> Um982Device::readConfig()
 {
   std::vector<ConfigLine> out;

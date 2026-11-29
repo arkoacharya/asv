@@ -137,6 +137,7 @@ struct TextFrame
 {
   TextKind kind{TextKind::kNmea};
   std::string text;   ///< from the first character after '$'/'#' up to (excluding) '*'
+  bool checked{true}; ///< false: the receiver sent it without a checksum (UNILOGLIST)
 };
 
 /// Classify a validated line (no CR/LF, checksum already checked and removed).

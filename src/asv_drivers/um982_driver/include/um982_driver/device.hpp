@@ -104,6 +104,9 @@ public:
   CommandReply command(const std::string & cmd);
   /// Send a query and collect every frame until the link has been quiet for `quiet`.
   std::vector<Frame> query(const std::string & cmd, std::chrono::milliseconds quiet = std::chrono::milliseconds(300));
+  /// Send a command and return every byte that arrives for `duration`, unvalidated (bench
+  /// tool: shows exactly what the receiver said when a reply does not parse).
+  std::vector<uint8_t> rawExchange(const std::string & cmd, std::chrono::milliseconds duration);
   std::vector<ConfigLine> readConfig();
   std::optional<std::string> readMode();
   std::optional<std::vector<LogEntry>> readLogList();

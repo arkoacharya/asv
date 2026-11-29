@@ -55,11 +55,25 @@ IDS = {"BESTNAVB": 2118, "UNIHEADINGB": 972, "RECTIMEB": 102}
 NMEA = ("GPGGA", "GPRMC", "GNGGA", "GNRMC")
 ASCII_LOGS = ("AGRICA", "UNIHEADINGA")   # what ArduPilot's Unicore driver reads (Pixhawk port)
 FACTORY_LOGS = [("GPGGA", 1.0), ("GPRMC", 1.0)]   # what a fresh unit streams (assumption)
+# What our unit (ELT0213, firmware R4.10Build25623) printed for CONFIG on 2026-11-29.
 FACTORY_CONFIG = {
-    "PPS": "CONFIG PPS ENABLE GPS POSITIVE 500000 1000 0 0",
+    "ANTENNA": "CONFIG ANTENNA POWERON",
+    "NMEAVERSION": "CONFIG NMEAVERSION V410",
+    "VELSTDTHD": "CONFIG VELSTDTHD DISABLE 0 0",
+    "RTK TIMEOUT": "CONFIG RTK TIMEOUT 600",
+    "RTK RELIABILITY": "CONFIG RTK RELIABILITY 3 1",
+    "PPP": "CONFIG PPP TIMEOUT 120",
+    "HEADING RELIABILITY": "CONFIG HEADING RELIABILITY 3",
     "HEADING": "CONFIG HEADING FIXLENGTH",
+    "DGPS": "CONFIG DGPS TIMEOUT 600",
+    "RTCMB1CB2A": "CONFIG RTCMB1CB2A ENABLE",
+    "ANTENNADELTAHEN": "CONFIG ANTENNADELTAHEN 0.0000 0.0000 0.0000",
+    "PPS": "CONFIG PPS ENABLE GPS POSITIVE 500000 1000 0 0",
     "SIGNALGROUP": "CONFIG SIGNALGROUP 4 5",
-    "UNDULATION": "CONFIG UNDULATION AUTO",
+    "ANTIJAM": "CONFIG ANTIJAM AUTO",
+    "AGNSS": "CONFIG AGNSS DISABLE",
+    "LOGSEQ": "CONFIG LOGSEQ 1",
+    "CMDFORMAT": "CONFIG CMDFORMAT 0",
 }
 
 
@@ -91,7 +105,13 @@ def xor8(text):
 
 
 def dollar(body):
+    """NMEA sentence: XOR of the characters between '$' and '*'."""
     return ("$%s*%02X\r\n" % (body, xor8(body))).encode()
+
+
+def reply_line(sync, body):
+    """Unicore reply ($command, $CONFIG, #MODE): firmware R4.10Build25623 XORs the sync too."""
+    return ("%s%s*%02X\r\n" % (sync, body, xor8(sync + body))).encode()
 
 
 def hashlog(body):
@@ -189,12 +209,12 @@ class FakeUm982:
     def reply(self, echo, response="OK"):
         if response != "OK":
             self.stats["refused"] += 1
-        self.send(dollar("command,%s,response: %s" % (echo, response)))
+        self.send(reply_line("$", "command,%s,response: %s" % (echo, response)))
 
     def ascii_header(self, name, epoch_ms):
         week, ms = divmod(int(epoch_ms) + LEAP * 1000 - GPS_EPOCH_UNIX * 1000, 604800 * 1000)
         status = "FINE" if self.have_fix() else "UNKNOWN"
-        return "%s,80,GPS,%s,%d,%d,0,0,%d,15" % (name, status, week, ms, LEAP)
+        return "%s,80,GPS,%s,%d,%d,25623,0,%d,15" % (name, status, week, ms, LEAP)
 
     def binary(self, msg_id, payload, epoch_ms, delay_ms):
         if self.have_fix():
@@ -226,17 +246,19 @@ class FakeUm982:
                 self.ascii_header("VERSIONA", epoch_ms), FIRMWARE, AUTH, PSN)
             self.to_port(port, hashlog(body))
         elif cmd == "CONFIG" and not args:
-            for p in PORTS:
-                self.send(dollar("CONFIG,%s,CONFIG %s %d" % (p, p, self.bauds[p])))
-            for item, command in sorted(self.config.items()):
+            self.reply(echo)
+            for item, command in self.config.items():
                 key = command.split()[1] if len(command.split()) > 1 else item
                 if any(command.upper().startswith(h.upper()) for h in self.args.hidden_config):
                     continue
-                self.send(dollar("CONFIG,%s,%s" % (key, command)))
+                self.send(reply_line("$", "CONFIG,%s,%s" % (key, command)))
+            for p in PORTS:
+                self.send(reply_line("$", "CONFIG,%s,CONFIG %s %d" % (p, p, self.bauds[p])))
         elif cmd == "CONFIG":
             self.config_command(echo, args)
         elif cmd == "MODE" and not args:
-            self.send(hashlog("%s;%s," % (self.ascii_header("MODE", epoch_ms), self.mode)))
+            self.reply(echo)
+            self.send(reply_line("#", "%s;%s," % (self.ascii_header("MODE", epoch_ms), self.mode)))
         elif cmd == "MODE":
             if args[0] in ("ROVER", "BASE", "HEADING2"):
                 self.mode = "MODE " + " ".join(args)
@@ -244,11 +266,14 @@ class FakeUm982:
             else:
                 self.reply(echo, "PARSING FAILD NO MATCHING FUNC  " + args[0])
         elif cmd == "UNILOGLIST":
+            # Real format (R4.10Build25623): no checksum; '<' lines; an empty line ends it. The
+            # entry layout with logs present is not captured yet (manual's "MESSAGE PORT PERIOD").
+            self.reply(echo)
             entries = [(p, n, per) for p in PORTS for n, per in self.logs[p]]
-            body = self.ascii_header("UNILOGLIST", epoch_ms) + ";\r\n<     %d" % len(entries)
+            body = "#" + self.ascii_header("UNILOGLIST", epoch_ms) + ";\r\n<       %d\r\n" % len(entries)
             for p, n, per in entries:
-                body += "\r\n<     %s %s %g" % (n, p, per)
-            self.send(hashlog(body))
+                body += "<       %s %s %g\r\n" % (n, p, per)
+            self.send((body + "\r\n").encode())
         elif cmd == "UNLOG":
             port = next((a for a in args if a in PORTS), self.me)
             names = [a for a in args if a not in PORTS]

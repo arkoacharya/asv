@@ -203,3 +203,70 @@ TEST(Framer, BinaryBytesInsideATextLineAreRejected)
   ASSERT_EQ(out.size(), 1u);
   EXPECT_EQ(out[0].kind, Frame::Kind::kBinary);
 }
+
+TEST(Framer, RealRepliesFromFirmwareR410Build25623)
+{
+  // Captured from our UM982 (GNSS.STORE ELT0213, firmware R4.10Build25623) on 2026-11-29 after
+  // "UNLOG", "CONFIG", "MODE", "UNILOGLIST". Its 2-digit checksums XOR the sync character
+  // too, and UNILOGLIST has no checksum at all.
+  const std::string capture =
+    "$command,UNLOG,response: OK*01\r\n"
+    "$command,CONFIG,response: OK*54\r\n"
+    "$CONFIG,HEADING,CONFIG HEADING RELIABILITY 3*67\r\n"
+    "$CONFIG,HEADING,CONFIG HEADING FIXLENGTH*6F\r\n"
+    "$CONFIG,PPS,CONFIG PPS ENABLE GPS POSITIVE 500000 1000 0 0*6E\r\n"
+    "$CONFIG,SIGNALGROUP,CONFIG SIGNALGROUP 4 5*05\r\n"
+    "$CONFIG,COM1,CONFIG COM1 115200*23\r\n"
+    "$command,MODE,response: OK*5D\r\n"
+    "#MODE,98,GPS,UNKNOWN,1,462000,25623,0,18,979;MODE ROVER UAV,*04\r\n"
+    "$command,UNILOGLIST,response: OK*4A\r\n"
+    "#UNILOGLIST,98,GPS,UNKNOWN,1,463000,25623,0,18,979;\r\n"
+    "<       0\r\n"
+    "\r\n";
+  Framer f;
+  push(f, bytes(capture));
+  const auto out = drain(f);
+  ASSERT_EQ(out.size(), 11u);
+  EXPECT_EQ(f.stats().text_errors, 0u);
+  EXPECT_EQ(f.stats().discarded_bytes, 0u);
+  auto r = parseCommandReply(out[0].text.text);
+  ASSERT_TRUE(r);
+  EXPECT_EQ(r->echo, "UNLOG");
+  EXPECT_TRUE(r->ok());
+  EXPECT_EQ(out[2].text.kind, TextKind::kConfig);
+  const auto pps = parseConfigLine(out[4].text.text);
+  ASSERT_TRUE(pps);
+  EXPECT_TRUE(sameCommand(pps->command, "CONFIG PPS ENABLE GPS POSITIVE 500000 1000 0 0"));
+  EXPECT_EQ(*parseMode(out[8].text.text), "MODE ROVER UAV");
+  EXPECT_TRUE(out[8].text.checked);
+  EXPECT_EQ(out[10].text.text.rfind("UNILOGLIST,", 0), 0u);
+  EXPECT_FALSE(out[10].text.checked);
+  EXPECT_TRUE(parseLogList(out[10].text.text).empty());   // "0" logs
+}
+
+TEST(Framer, UncheckedLogListWithEntriesThenMoreData)
+{
+  const std::string s =
+    "#UNILOGLIST,98,GPS,FINE,2400,1000,25623,0,18,979;\r\n<       2\r\n"
+    "<       BESTNAVB COM1 0.1\r\n<       UNIHEADINGB COM1 0.1\r\n\r\n";
+  Framer f;
+  auto b = bytes(s);
+  const auto real = headingFrame(sampleHeading());
+  b.insert(b.end(), real.begin(), real.end());
+  push(f, b);
+  const auto out = drain(f);
+  ASSERT_EQ(out.size(), 2u);
+  const auto l = parseLogList(out[0].text.text);
+  ASSERT_EQ(l.size(), 2u);
+  EXPECT_EQ(l[1].message, "UNIHEADINGB");
+  EXPECT_EQ(out[1].bytes, real);
+}
+
+TEST(Framer, OnlyUniloglistMayComeWithoutChecksum)
+{
+  Framer f;
+  push(f, bytes("#MODE,98,GPS,UNKNOWN,1,462000,25623,0,18,979;\r\n<   x\r\n\r\n$command,UNLOG,response: OK*01\r\n"));
+  const auto out = drain(f);
+  ASSERT_EQ(out.size(), 1u);   // only the reply; the unchecked MODE block is rejected
+  EXPECT_EQ(out[0].text.kind, TextKind::kCommandReply);
+}

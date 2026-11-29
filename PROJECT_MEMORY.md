@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 16:40 (Claude, T-103 chat: UM982 driver, probe, simulator, interfaces, URDF frames, host + chrony scripts; sim-verified, bench next)
+Last updated: 2026-11-29 19:10 (Claude, T-103 chat: driver fixed for the real firmware reply format (E-015), probe `--raw`; bench step 2 next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -486,6 +486,19 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 
 Newest first.
 
+### 2026-11-29 · T-103: bench step 1, real firmware reply format fixed (Claude, T-103 chat)
+- Jetson: `--scan` found the UM982 on ttyUSB0 (FTDI FT230X, serial DK0MZ7J0), firmware
+  R4.10Build25623, 115200 baud; `/dev/asv/um982` by serial; latency 1; `--query` read identity
+  and port COM1 but no CONFIG/MODE/UNILOGLIST, and the probe failed "did not answer 'UNLOG'".
+- Cause (E-015, from Apon's raw capture): this firmware's `$command`/`$CONFIG`/`#MODE` checksums
+  include the sync character, and UNILOGLIST has no checksum at all. Fixed in the framer (both
+  XOR variants; unchecked multi-line UNILOGLIST only), 3 tests built from the captured bytes,
+  simulator now answers in that format with the unit's real factory CONFIG list. Probe: `--raw`
+  prints the unvalidated reply. Also earlier: `--scan` no longer opens flight-controller ports.
+- Verified: 45 unit tests PASS (plain CMake), sim integration 9/9 PASS as a non-root user.
+- Left: Apon reruns `--query` and `--seconds 20` (step 2); PPS pin and overlay; steps 3-8 when
+  the antennas arrive; UNILOGLIST entry layout with logs running (check on the bench).
+
 ### 2026-11-29 · T-103: UM982 driver, probe, simulator, interfaces; sim-verified (Claude, T-103 chat)
 - Apon: board GNSS.STORE ELT0213r1 (UM982), USB-C to the Jetson, unused (factory settings),
   antennas being bought, nothing wired. Datasheet (J1): pin 5/6 COM2 RX/TX, 9 PPS, 10 EVENT,
@@ -883,6 +896,17 @@ Observed 2026-11-29 (T-103 sandbox): `oak_tools` failed with `error: option --ed
 recognized` (setuptools in the conda env); `attitude_tf` aborted with it. Fix: build without
 `--symlink-install` in the sandbox (as `CLAUDE.md` section 3 shows). Status: workaround,
 sandbox only; the Jetson uses apt's setuptools. Lesson: follow the sandbox recipe literally.
+
+### E-015 · UM982 R4.10Build25623: reply checksums not as the manual says; UNILOGLIST unchecked
+Observed 2026-11-29 (T-103, Jetson): the receiver answered every command, but the driver
+rejected the replies ("did not answer 'UNLOG'"), so CONFIG/MODE/UNILOGLIST read empty. Raw
+capture: `$command,UNLOG,response: OK*01` and `$CONFIG...*hh` XOR the leading `$` too; `#MODE...*hh`
+is a 2-digit XOR including `#` (not CRC32); `#UNILOGLIST` has no checksum, `<` lines, then an
+empty line. Fix: framer accepts either XOR variant and an unchecked UNILOGLIST only (every other
+frame still checked); tests use the captured bytes; simulator speaks the same way; probe
+`--raw --send CMD` shows the receiver's own bytes. Status: fixed in the repo, recheck on the
+Jetson. Lesson: build the parser's tests from a capture of the real device, not the manual; give
+every bench tool a raw mode from the start.
 
 ## 11. Known pitfalls
 
