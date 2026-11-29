@@ -239,6 +239,9 @@ int query(const Args & a)
 struct Stats
 {
   uint64_t nav{0}, heading{0}, fixes{0}, fine{0}, heading_valid{0};
+  // Epoch continuity from the receiver's own counter (works before a fix too: it counts from boot).
+  int64_t last_nav_ms{-1}, max_nav_gap_ms{0};
+  uint64_t missing_epochs{0};
   std::map<uint32_t, uint64_t> pos_types, heading_types;
   double max_baseline_err{0};
   int64_t first_ns{0}, last_ns{0};
@@ -368,6 +371,14 @@ int main(int argc, char ** argv)
           if (m->header.epochUsable() && !std::holds_alternative<RecTime>(m->payload)) {++st.fine;}
           if (out.fix) {
             ++st.nav;
+            const int64_t ems = static_cast<int64_t>(m->header.week) * 604800000LL + m->header.ms_of_week;
+            const int64_t period = static_cast<int64_t>(std::llround(1000.0 / a.rate_hz));
+            if (st.last_nav_ms >= 0 && ems > st.last_nav_ms) {
+              const int64_t gap = ems - st.last_nav_ms;
+              st.max_nav_gap_ms = std::max(st.max_nav_gap_ms, gap);
+              if (gap > period + period / 2) {st.missing_epochs += static_cast<uint64_t>((gap + period / 2) / period - 1);}
+            }
+            st.last_nav_ms = ems;
             st.pos_types[out.fix->pos_type]++;
             if (out.fix->has_fix) {++st.fixes;}
             last_fix = out.fix;
@@ -439,8 +450,10 @@ int main(int argc, char ** argv)
     std::snprintf(b, sizeof(b), "link: %s at %u baud, %llu CRC errors, %llu bytes discarded", info.receiver_port.c_str(),
       info.baud, static_cast<unsigned long long>(fs.crc_errors), static_cast<unsigned long long>(fs.discarded_bytes));
     line(fs.crc_errors == 0 ? "PASS" : "FAIL", b);
-    std::snprintf(b, sizeof(b), "rates: position %.1f Hz (asked %.0f), heading %.1f Hz (asked %.0f), %llu duplicate epochs",
-      nav_hz, a.rate_hz, hdg_hz, a.heading_rate_hz, static_cast<unsigned long long>(hl.duplicates));
+    std::snprintf(b, sizeof(b), "rates: position %.1f Hz (asked %.0f), heading %.1f Hz (asked %.0f), %llu duplicate "
+      "epochs, %llu missing (largest gap %lld ms)", nav_hz, a.rate_hz, hdg_hz, a.heading_rate_hz,
+      static_cast<unsigned long long>(hl.duplicates), static_cast<unsigned long long>(st.missing_epochs),
+      static_cast<long long>(st.max_nav_gap_ms));
     line(nav_hz >= 0.9 * a.rate_hz && hdg_hz >= 0.9 * a.heading_rate_hz ? "PASS" : "FAIL", b);
     line(info.logs_verified ? "PASS" : "WARN", info.logs_verified ? "log list read back and verified" :
       "log list not verified (UNILOGLIST unreadable or different)");

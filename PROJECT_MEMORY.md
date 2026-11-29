@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 23:05 (Claude, T-103 chat: E-016 real cause found from the raw capture (TAB in UNILOGLIST lines), status 201; rerun next)
+Last updated: 2026-11-29 23:15 (Claude, T-103 chat: bench step 2 PASS on the Jetson; probe counts missing epochs; PPS next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -177,7 +177,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 run on the Jetson 2026-11-29, E-015/E-016 fixed; left: step 2 rerun, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 PASS on the Jetson 2026-11-29 (E-015/E-016 fixed); left: PPS pin + overlay, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
@@ -485,6 +485,19 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: bench step 2 PASS on the Jetson (Apon + Claude, T-103 chat)
+- Apon, 22:43, after `e5ef989`: `--query` reads CONFIG, MODE, port COM1 and the log list
+  (COM1 BESTNAVB 0.1 s, UNIHEADINGB 0.1 s, RECTIMEB 1 s). `--seconds 20`: `RESULT: PASS`;
+  link 0 CRC errors (109 bytes discarded at connect: the previous run's stream cut by UNLOG),
+  log list verified, owned settings already in place, time `UNKNOWN wk1` (status 201) ignored
+  as intended, no fix (no antennas). Exit code not captured (paste cut).
+- Rates read 9.6 Hz (191 epochs) where the previous run read 10.0: the probe divides by the
+  first-to-last span, so it cannot tell dropped epochs from a gap at start. Added a count of
+  missing epochs and the largest gap from the receiver's own epoch counter. Sim integration
+  10/10 PASS.
+- Left: rerun once to read the missing-epoch count; PPS pin + overlay (Jetson GPIO info asked);
+  steps 3-8 when the antennas arrive.
 
 ### 2026-11-29 · T-103: bench step 2 first run; E-016 fixed (Claude, T-103 chat)
 - Apon, Jetson, after E-015: `--query` reads identity, the full factory CONFIG (17 items +
