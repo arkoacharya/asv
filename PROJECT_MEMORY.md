@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 00:05 (Claude, T-103 chat: PPS dry run on the Jetson found a non-super DTB; script now refuses it)
+Last updated: 2026-11-30 00:20 (Claude, T-103 chat: Super DTB found; PPS script adds --verify (live tree diff + power mode); install next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -496,8 +496,14 @@ Newest first.
   differ by the -super compatible).
 - Fixed: the script reads the compatible of every DTB under /boot with `fdtget` and uses only
   one that matches the running board (or `FDT_FILE=`); otherwise it refuses. Tested both ways.
-- Left: find the Super DTB on the Jetson (package file list, nvpmodel mode); or use jetson-io,
-  which builds its own DTB.
+- Apon, 23:16: the Super tree is `/boot/tegra234-p3768-0000+p3767-0005-nv-super.dtb` (package
+  `nvidia-l4t-kernel-dtbs`, next to `-0005.dtb` and `-0005-nv.dtb`); the fixed script picks it.
+  Power mode now `25W` (MEASURED).
+- Added `--verify`: `--install` saves the live tree (`dtc -I fs`, boot-varying values dropped)
+  and `nvpmodel -q` to `/var/backups/um982-pps/`; after the reboot `--verify` prints the PPS
+  devices, PAC.06, the power mode before/after and the live-tree diff (expected: only the
+  `um982-pps` node). Catches anything the UEFI tree had that the packaged file lacks. Tested
+  on a fake tree.
 
 ### 2026-11-29 · T-103: PPS pin and overlay script (Claude, T-103 chat)
 - Apon's `jetson_pps_info2.txt`: `/dev/pps0` is **"ktimer"** (the kernel's PPS test source,

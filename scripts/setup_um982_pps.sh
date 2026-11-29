@@ -5,6 +5,7 @@
 #
 #   ./scripts/setup_um982_pps.sh             # dry run: checks, prints the overlay and the boot entry
 #   sudo ./scripts/setup_um982_pps.sh --install
+#   sudo ./scripts/setup_um982_pps.sh --verify   # after the reboot: what changed in the live tree
 #   sudo ./scripts/setup_um982_pps.sh --remove   # back to the boot entry as it was
 #
 # What --install changes (nothing else):
@@ -28,7 +29,8 @@ case "$MODE" in
   ""|--dry-run) MODE=dry ;;
   --install) MODE=install ;;
   --remove) MODE=remove ;;
-  *) echo "usage: $0 [--dry-run|--install|--remove]" >&2; exit 2 ;;
+  --verify) MODE=verify ;;
+  *) echo "usage: $0 [--dry-run|--install|--verify|--remove]" >&2; exit 2 ;;
 esac
 
 DT_DIR="${DT_DIR:-/proc/device-tree}"
@@ -39,10 +41,29 @@ BACKUP="$EXT.before-um982-pps"
 DTBO="$BOOT_DIR/um982-pps.dtbo"
 LABEL="um982pps"
 GPIO_SPEC=166          # TEGRA234_MAIN_GPIO(AC, 6): header pin 7
+SNAP_DIR="${SNAP_DIR:-/var/backups/um982-pps}"
 fail() { echo "ERROR: $*" >&2; exit 1; }
+# Live device tree as text, without the values that change on every boot.
+dt_text() {
+  dtc -q -I fs -O dts "$DT_DIR" 2>/dev/null |
+    grep -vE '^\s*(phandle|linux,phandle|kaslr-seed|rng-seed|linux,initrd-(start|end)|bootargs|nvidia,boot-.*)\s*=' || true
+}
 
 if [[ "$MODE" != dry && $EUID -ne 0 && -z "${ALLOW_NONROOT:-}" ]]; then
   fail "--install/--remove need sudo"
+fi
+
+if [[ "$MODE" == verify ]]; then
+  [[ -f "$SNAP_DIR/dt-before.dts" ]] || fail "no $SNAP_DIR/dt-before.dts (made by --install)"
+  echo "== PPS devices:"; for d in /sys/class/pps/pps*; do [[ -e "$d/name" ]] && echo "     /dev/$(basename "$d"): $(cat "$d/name")"; done
+  command -v gpioinfo >/dev/null && echo "== PAC.06: $(gpioinfo 2>/dev/null | grep -F '"PAC.06"' | sed 's/^\s*//')"
+  command -v nvpmodel >/dev/null && echo "== power mode now: $(nvpmodel -q 2>/dev/null | head -1)  (before: $(cat "$SNAP_DIR/nvpmodel-before.txt" 2>/dev/null | head -1))"
+  dt_text > "$SNAP_DIR/dt-after.dts"
+  echo "== live device tree, before -> after (expected: only the um982-pps node):"
+  diff -u "$SNAP_DIR/dt-before.dts" "$SNAP_DIR/dt-after.dts" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | head -80 || true
+  n="$(diff "$SNAP_DIR/dt-before.dts" "$SNAP_DIR/dt-after.dts" | grep -cE '^[<>]' || true)"
+  echo "== $n changed lines (full diff: diff $SNAP_DIR/dt-before.dts $SNAP_DIR/dt-after.dts)"
+  exit 0
 fi
 
 if [[ "$MODE" == remove ]]; then
@@ -146,6 +167,12 @@ fi
 
 # ---- install --------------------------------------------------------------------------------
 [[ -f "$BACKUP" ]] || cp "$EXT" "$BACKUP"
+mkdir -p "$SNAP_DIR"
+if [[ ! -f "$SNAP_DIR/dt-before.dts" ]]; then   # the tree as booted without our entry
+  dt_text > "$SNAP_DIR/dt-before.dts"
+  command -v nvpmodel >/dev/null && nvpmodel -q > "$SNAP_DIR/nvpmodel-before.txt" 2>/dev/null || true
+  echo "== saved the live device tree to $SNAP_DIR/dt-before.dts (for --verify)"
+fi
 install -m 0644 "$tmp/um982-pps.dtbo" "$DTBO"
 # Drop an earlier um982pps entry, append the new one, make it the default.
 awk -v L="$LABEL" '/^LABEL /{skip=($2==L)} !skip' "$EXT" > "$tmp/ext"
@@ -156,4 +183,5 @@ echo "== installed $DTBO; $EXT now boots '$LABEL' (backup: $BACKUP)"
 echo "   Reboot, then check:"
 echo "     cat /sys/class/pps/pps*/name        # one of them: um982-pps"
 echo "     gpioinfo | grep PAC.06              # used by um982-pps"
+echo "     sudo $0 --verify                    # live tree diff + power mode vs before"
 echo "   Undo: sudo $0 --remove && sudo reboot"
