@@ -1,0 +1,81 @@
+"""Backend: what the console needs from the boat. Two implementations:
+
+  ros/ros_backend.py   the real boat (ROS 2): subscriptions, parameter services, actions
+  core/sim.py          a simulated boat with no ROS at all, for laptops, demos and tests
+
+The console application (app.py) only ever talks to this interface, so every view, verdict
+and safety rule is exercised identically against both.
+
+Threading: telemetry is pushed by the backend into `app.telemetry` from its own threads;
+the methods below are called from the console's request threads and must not block for more
+than their timeout.
+"""
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from .params import ParamRow
+
+
+class Frame:
+    """One camera image as the backend holds it."""
+    __slots__ = ('seq', 'stamp_ns', 'bgr')
+
+    def __init__(self, seq: int, stamp_ns: int, bgr: np.ndarray):
+        self.seq, self.stamp_ns, self.bgr = seq, stamp_ns, bgr
+
+
+class Backend:
+    name = 'backend'
+    simulated = False
+
+    def start(self, app) -> None:
+        """Begin pushing telemetry into app.telemetry and log lines through app.log()."""
+        raise NotImplementedError
+
+    def stop(self) -> None:
+        pass
+
+    def now_ns(self) -> int:
+        raise NotImplementedError
+
+    # ---------------------------------------------------------------- graph and parameters
+    def graph_nodes(self) -> List[str]:
+        raise NotImplementedError
+
+    def param_list(self, node: str, timeout: float = 3.0) -> Tuple[bool, str, List[ParamRow]]:
+        raise NotImplementedError
+
+    def param_set(self, node: str, values: Dict[str, Any], timeout: float = 3.0) -> List[Dict[str, Any]]:
+        """[{name, ok, reason}] in the order given; the node itself has the last word."""
+        raise NotImplementedError
+
+    # ---------------------------------------------------------------- camera
+    def colour(self) -> Optional[Frame]:
+        raise NotImplementedError
+
+    def depth_mm(self) -> Optional[Frame]:
+        raise NotImplementedError
+
+    def image_lease(self, kind: str) -> None:
+        """A browser is looking at `kind` (colour | depth): keep that subscription alive."""
+
+    def camera_restart(self, node: str, timeout: float = 30.0) -> Tuple[bool, str]:
+        return False, 'not supported by this backend'
+
+    # ---------------------------------------------------------------- mission executive
+    def mission_ready(self) -> bool:
+        return False
+
+    def mission_start(self, goal: Dict[str, Any]) -> Tuple[bool, str]:
+        return False, 'no mission executive'
+
+    def mission_abort(self) -> Tuple[bool, str]:
+        return False, 'no mission executive'
+
+    def mission_release(self) -> Tuple[bool, str]:
+        return False, 'no mission executive'
+
+    # ---------------------------------------------------------------- misc
+    def info(self) -> Dict[str, Any]:
+        return {'name': self.name, 'simulated': self.simulated}

@@ -1,0 +1,20 @@
+# Process registry for the console's own simulator (asv_console_sim, no ROS): same names
+# and groups as processes.yaml, harmless commands, so the System view can be tried anywhere.
+
+groups:
+  - {id: sensors, title: Sensors}
+  - {id: perception, title: Perception and viewing}
+  - {id: safety, title: Safety, note: "Protected: start here, stop only from a terminal on the boat"}
+  - {id: autonomy, title: Autonomy}
+
+processes:
+  - {name: sensors, title: All sensors, group: sensors, exclusive: "vn200,um982,oak",
+     command: "echo '[sim] sensors.launch.py would start here'; sleep 100000"}
+  - {name: oak_decoder, title: H.265 decoder for viewing, group: perception,
+     command: "echo '[sim] decoder'; sleep 100000"}
+  - {name: detector, title: Detector (TensorRT), group: perception, command: "sleep 100000",
+     nodes: [/detector]}
+  - {name: actuator_gate, title: Actuator gate, group: safety, protected: true,
+     command: "echo '[sim] gate up'; sleep 100000", nodes: [/actuator_gate]}
+  - {name: mission, title: Mission executive + skills, group: autonomy, command: "sleep 100000",
+     planned: T-701}

@@ -1,0 +1,26 @@
+mission:
+  id: test_station_keep
+  title: "Test: station keeping in waves"
+  kind: test
+  description: >
+    Phase 4 exit criterion: hold position and heading; wander <= 0.3 m and heading <= 3 deg RMS
+    in the roughest water available, 40 N push recovered. Compare SMOOTH and STIFF wave filter
+    presets on the same day (C-008).
+  tree: station_keep.xml
+  course: sim_lake.yaml
+  budget_s: 400
+  sequence: [Settle, Hold, Push test, Report]
+  tasks:
+    - {id: hold, name: Hold position and heading, tier: none, skill: StationKeep}
+  requires: [estop, gnss, heading, imu]
+  checklist:
+    - Safety pilot holding the RC transmitter
+  params:
+    hold_s: {type: double, default: 60, min: 10, max: 600, step: 10, unit: s, group: Hold, description: How long to hold}
+    heading_mode: {type: choice, choices: [current, into_weather, fixed], default: current, group: Hold,
+                   description: Heading to hold}
+    fixed_heading_deg: {type: double, default: 0, min: 0, max: 359, step: 1, unit: deg, group: Hold,
+                        description: Used when heading_mode is fixed}
+    reference: {type: choice, choices: [gnss_fused, landmark], default: gnss_fused, group: Hold,
+                description: Fused navigation or landmark-relative (C-008 mode 6)}
+  record: {auto: true, preset: navigation}

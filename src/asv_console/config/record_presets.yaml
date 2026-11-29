@@ -1,0 +1,27 @@
+# Recording presets for the console's Record view and for missions (record: {preset: ...}).
+# MCAP with zstd_fast, like scripts/record_vn200.sh. `all: true` records every topic except
+# decoded and raw-depth images (~46 MB/s, C-014): the H.265 colour stream is kept, so the log
+# is what the detector saw.
+
+presets:
+  full:
+    title: Everything (no decoded images)
+    all: true
+    topics: []
+  sensors:
+    title: Sensors + camera (H.265)
+    topics: [/vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/ins/velocity,
+             /vn200/gnss/fix, /vn200/time_reference, /um982/fix, /um982/heading, /um982/velocity, /um982/status,
+             /um982/time_reference, /oak/rgb/image_raw/ffmpeg, /oak/rgb/camera_info, /oak/status,
+             /attitude_tf/roll_pitch, /tf, /tf_static, /diagnostics, /rosout]
+  navigation:
+    title: Navigation only (small)
+    note: Heading study (T-111), GNSS wander, EKF fixtures
+    topics: [/vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/gnss/fix,
+             /um982/fix, /um982/heading, /um982/velocity, /um982/status, /attitude_tf/roll_pitch, /tf, /tf_static,
+             /diagnostics]
+  dataset:
+    title: Camera dataset (colour + depth)
+    note: "Detector training data (T-501). Depth is ~46 MB/s, so keep sessions short."
+    topics: [/oak/rgb/image_raw/ffmpeg, /oak/rgb/camera_info, /oak/stereo/image_raw, /oak/stereo/camera_info,
+             /oak/status, /vn200/imu, /um982/fix, /um982/heading, /tf, /tf_static]

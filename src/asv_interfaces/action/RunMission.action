@@ -1,0 +1,21 @@
+# Run one mission. The operator console (asv_console) resolves everything from the mission
+# file (asv_bringup/config/missions/<id>.yaml) before sending: the executive never reads the
+# manifest, only this goal. Cancel = abort: the executive cancels the run and holds (SafeHold).
+
+string run_id                 # unique per run, also the recording's name
+string mission                # mission file id
+string tree_file              # behaviour tree XML (absolute path, or a name the executive resolves)
+string course_file            # course file (geofence, hints); "" = none
+float32 budget_s
+string[] param_names          # blackboard inputs, checked against the file's types and ranges
+string[] param_values         # as text (BehaviorTree.CPP ports parse them)
+string[] task_ids             # tasks to attempt, in order
+string[] task_tiers           # tier attempted per task
+bool wait_for_run_start       # hold in WAITING_RUN_START until RoboCommand's RunStart (or a bench release)
+---
+bool success
+string outcome                # SUCCEEDED | FAILED | ABORTED | TIMEOUT
+string message
+TaskStatus[] tasks
+---
+MissionStatus status

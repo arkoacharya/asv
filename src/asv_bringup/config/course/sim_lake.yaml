@@ -1,0 +1,124 @@
+# Course file: geofence and task hints for one course (D-005: nothing precise is pre-surveyed;
+# hints only aim searches, +-10 m). marks/sim_paths/sim_start are read only by the console's
+# simulator. Real courses: copy the course: block without the sim_ keys and fill in the day's
+# lat/lon from a walk around the shore with the boat's GNSS.
+course:
+  name: Simulated lake (console simulator)
+  note: Layout after the 2026 handbook drawings; used by asv_console_sim. Not a real course.
+  datum: {lat: 27.3731, lon: -82.4485}
+  geofence:
+  - [27.3729563, -82.4489856]
+  - [27.3729563, -82.4480954]
+  - [27.3736929, -82.4480954]
+  - [27.3736929, -82.4489856]
+  hints:
+    task1: {lat: 27.3731269, lon: -82.4485, heading_deg: 0, note: 'entry/exit gates, 2 pairs'}
+    task2: {lat: 27.3732258, lon: -82.4484848, heading_deg: 5, note: channel mouth}
+    task2_field: {lat: 27.3735671, lon: -82.448409, note: debris field centre}
+    task3: {lat: 27.3731, lon: -82.4482319, heading_deg: 0, note: speed gate}
+    task5: {lat: 27.3733695, lon: -82.4488439, heading_deg: 270, note: marina fairway mouth}
+  marks:
+  - {e: -1.6, n: 0.0, cls: red_surmark, colour: red, kind: surmark, task: T1}
+  - {e: 1.6, n: 0.0, cls: green_surmark, colour: green, kind: surmark, task: T1}
+  - {e: -1.6, n: 6.0, cls: red_surmark, colour: red, kind: surmark, task: T1}
+  - {e: 1.6, n: 6.0, cls: green_surmark, colour: green, kind: surmark, task: T1}
+  - {e: -1.2, n: 14, cls: red_buoy, colour: red, kind: a0, task: T2}
+  - {e: 1.2, n: 14, cls: green_buoy, colour: green, kind: a0, task: T2}
+  - {e: -0.48, n: 20, cls: red_buoy, colour: red, kind: a0, task: T2}
+  - {e: 1.92, n: 20, cls: green_buoy, colour: green, kind: a0, task: T2}
+  - {e: 1.42, n: 20.4, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 0.24, n: 26, cls: red_buoy, colour: red, kind: a0, task: T2}
+  - {e: 2.64, n: 26, cls: green_buoy, colour: green, kind: a0, task: T2}
+  - {e: 0.96, n: 32, cls: red_buoy, colour: red, kind: a0, task: T2}
+  - {e: 3.36, n: 32, cls: green_buoy, colour: green, kind: a0, task: T2}
+  - {e: 1.56, n: 32.4, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 1.68, n: 38, cls: red_buoy, colour: red, kind: a0, task: T2}
+  - {e: 4.08, n: 38, cls: green_buoy, colour: green, kind: a0, task: T2}
+  - {e: 4, n: 49, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 9, n: 51, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 13, n: 48, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 7, n: 56, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 12, n: 57, cls: black_buoy, colour: black, kind: a0, task: T2}
+  - {e: 10, n: 54, cls: indicator, colour: white, kind: indicator, task: T2, top: green}
+  - {e: 5, n: 53, cls: indicator, colour: white, kind: indicator, task: T2, top: red}
+  - {e: 25.3, n: 0, cls: red_buoy, colour: red, kind: a2, task: T3}
+  - {e: 27.7, n: 0, cls: green_buoy, colour: green, kind: a2, task: T3}
+  - {e: 26.5, n: 10, cls: black_buoy, colour: black, kind: a0, task: T3}
+  - {e: 26.5, n: 20, cls: mark_buoy, colour: yellow, kind: mark, task: T3, top: green}
+  - {e: -38.8, n: 36.6, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -37.2, n: 36.6, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -35.6, n: 36.6, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -34.0, n: 36.6, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -32.4, n: 36.6, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -38.4, n: 35.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -38.4, n: 34.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -36.0, n: 35.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -36.0, n: 34.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -33.6, n: 35.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -33.6, n: 34.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -31.2, n: 35.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -31.2, n: 34.0, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -37.2, n: 36.2, cls: slip_indicator, colour: red, kind: indicator, task: T5}
+  - {e: -34.8, n: 36.2, cls: slip_indicator, colour: green, kind: indicator, task: T5}
+  - {e: -32.4, n: 36.2, cls: slip_indicator, colour: red, kind: indicator, task: T5}
+  - {e: -38.8, n: 23.4, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -36.4, n: 23.4, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -34.0, n: 23.4, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -31.6, n: 23.4, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -38.4, n: 24.8, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -36.0, n: 24.8, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -33.6, n: 24.8, cls: dock, colour: beige, kind: dock, task: T5}
+  - {e: -31.2, n: 24.8, cls: dock, colour: beige, kind: dock, task: T5}
+  sim_paths:
+    T1_entry:
+    - [0, -3]
+    - [0, 3]
+    - [0, 9]
+    T2:
+    - [0, 14]
+    - [0.7, 20]
+    - [1.4, 26]
+    - [2.2, 32]
+    - [2.9, 38]
+    - [4, 45]
+    - [2, 50]
+    - [8, 47.5]
+    - [15, 50]
+    - [15, 56]
+    - [12.5, 54]
+    - [10, 56.5]
+    - [7.5, 54]
+    - [10, 51.5]
+    - [12.5, 54]
+    - [8, 47.5]
+    - [4, 45]
+    - [2.9, 38]
+    - [2.2, 32]
+    - [1.4, 26]
+    - [0.7, 20]
+    - [0, 14]
+    T1_exit:
+    - [0, 9]
+    - [0, 3]
+    - [0, -3]
+    - [0, -8]
+    T3:
+    - [26.5, -8]
+    - [26.5, -2]
+    - [25, 8]
+    - [24.2, 18]
+    - [26.5, 22.5]
+    - [28.8, 18]
+    - [28, 8]
+    - [26.5, -2]
+    - [26.5, -8]
+    T5:
+    - [-10, 20]
+    - [-20, 29.5]
+    - [-34.8, 29.5]
+    - [-34.8, 34.6]
+    - [-34.8, 29.5]
+    - [-20, 29.5]
+    NavigateTo:
+    - [0, -8]
+  sim_start: [0, -8, 90]

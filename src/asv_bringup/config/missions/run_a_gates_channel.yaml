@@ -1,0 +1,46 @@
+mission:
+  id: run_a_gates_channel
+  title: "Run A: gates, channel and debris field (Tasks 1 + 2)"
+  kind: competition
+  description: >
+    Entry gates, channel transit on the wall model (red = port wall), debris field surveyed
+    stop-and-stare, green indicators orbited bow-on, field reported, back through the channel,
+    exit gates. Fallbacks (R5): no channel found in 60 s -> exit through the Task 1 gates;
+    uncertain colour -> no orbit, report unknown.
+  tree: run_a.xml
+  course: sim_lake.yaml
+  budget_s: 480
+  sequence: [A0 pre-start hold, A1 entry gates, A2 find channel, A3 channel in, A4 survey field,
+             A5 orbit greens, A6 report, A7 channel out, A8 exit gates]
+  tasks:
+    - {id: T1_entry, name: Evacuation route (entry gates), tier: core, skill: PassGates}
+    - {id: T2, name: Debris clearance, tier: advanced, skill: TransitChannel}
+    - {id: T1_exit, name: Evacuation route (exit gates), tier: core, skill: PassGates}
+  requires: [estop, autopilot, gnss, heading, imu, camera, time, battery, jetson]
+  checklist:
+    - Wireless and on-board e-stops tested on the dock (thrusters cut)
+    - RC transmitter on, override switch (RCx_OPTION=46) at autonomy-disabled until the start signal
+    - Course file matches the course assigned today (geofence, hints)
+    - Boat at least 6 ft behind the first gate, bow toward it
+    - Camera lens clean, nothing on the bow in view
+  params:
+    cruise_speed_mps: {type: double, default: 1.0, min: 0.3, max: 1.8, step: 0.1, unit: m/s, group: Speed,
+                       description: Transit speed between tasks}
+    channel_speed_mps: {type: double, default: 0.8, min: 0.3, max: 1.2, step: 0.05, unit: m/s, group: Speed,
+                        description: "Speed in the channel (R1: stop inside the confirmed stretch)"}
+    channel_search_s: {type: double, default: 60, min: 20, max: 180, step: 5, unit: s, group: Channel,
+                       description: Budget to find the channel mouth before skipping Task 2}
+    survey_budget_s: {type: double, default: 150, min: 30, max: 300, step: 10, unit: s, group: Field,
+                      description: Time for the stop-and-stare survey}
+    stare_s: {type: double, default: 2.5, min: 1, max: 6, step: 0.5, unit: s, group: Field,
+              description: Stare at each viewpoint}
+    orbit_radius_m: {type: double, default: 2.5, min: 1.2, max: 3.0, step: 0.1, unit: m, group: Rescue,
+                     description: "Orbit radius around a green indicator (>= 1.2 m)"}
+    orbit_p_green: {type: double, default: 0.9, min: 0.6, max: 0.99, step: 0.01, group: Rescue,
+                    description: Colour belief needed before orbiting (orbiting a red is a wrong interaction)}
+    orbit_min_votes: {type: integer, default: 15, min: 3, max: 60, group: Rescue,
+                      description: Classifier votes from at least two viewpoints}
+    report_unknown: {type: bool, default: true, group: Report, description: Report indicators of unknown colour as unknown}
+    exit_gates: {type: choice, choices: [reacquire, stored], default: reacquire, group: Exit,
+                 description: "Re-detect the Sur-Marks before the exit gates, or trust the stored tracks"}
+  record: {auto: true, preset: full}

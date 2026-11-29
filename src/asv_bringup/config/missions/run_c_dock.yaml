@@ -1,0 +1,33 @@
+mission:
+  id: run_c_dock
+  title: "Run C: navigate the marina (Task 5)"
+  kind: competition
+  description: >
+    Marina modelled from stereo, each pier scanned square-on from the fairway, the slip chosen
+    by colour, occupancy and number (green + free + lowest), entered bow-in on the slip-relative
+    estimator (stereo + waterline), held, reported, reversed out along the same centreline.
+  tree: run_c.xml
+  course: sim_lake.yaml
+  budget_s: 300
+  sequence: [C0 find marina, C1 model, C2 scan piers, C3 choose slip, C4 pre-dock, C5 enter, C6 hold + report, C7 leave]
+  tasks:
+    - {id: T5, name: Navigate the marina, tier: advanced, skill: Dock}
+  requires: [estop, autopilot, gnss, heading, imu, camera, time, battery]
+  checklist:
+    - Wireless and on-board e-stops tested
+    - RC override switch at autonomy-disabled until the start signal
+    - Stereo checked on the dock today (depth under the cursor on a pier at 2-4 m)
+  params:
+    cruise_speed_mps: {type: double, default: 0.8, min: 0.3, max: 1.5, step: 0.1, unit: m/s, group: Speed,
+                       description: Transit and scan speed}
+    entry_speed_mps: {type: double, default: 0.18, min: 0.08, max: 0.4, step: 0.01, unit: m/s, group: Entry,
+                      description: Speed into the slip}
+    slip_rule: {type: choice, choices: [lowest_overall, lowest_per_pier], default: lowest_overall, group: Choice,
+                description: "How 'lowest number' is read (Q-004)"}
+    abort_lateral_frac: {type: double, default: 0.7, min: 0.3, max: 0.9, step: 0.05, group: Entry,
+                         description: Back out when lateral error exceeds this share of the clearance}
+    retries: {type: integer, default: 2, min: 0, max: 4, group: Entry, description: Entries per slip before the next slip}
+    hold_s: {type: double, default: 5, min: 2, max: 20, step: 1, unit: s, group: Entry, description: Hold when docked}
+    near_range_stereo: {type: bool, default: true, group: Entry,
+                        description: Switch to extended disparity for the last metre (E3)}
+  record: {auto: true, preset: full}

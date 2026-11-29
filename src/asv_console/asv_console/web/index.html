@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASV console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 20h24l-4 6H8z' fill='%230e5a8a'/%3E%3Cpath d='M16 4v14M16 6l8 10h-8' stroke='%230e5a8a' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<script>
+  (function () {
+    var m = null;
+    try { m = localStorage.getItem('asv-mode'); } catch (e) {}
+    if (['day', 'dusk', 'night'].indexOf(m) < 0) m = matchMedia('(prefers-color-scheme: dark)').matches ? 'dusk' : 'day';
+    document.documentElement.setAttribute('data-mode', m);
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="top">
+  <div id="brand" title="ASV operator console">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20h26l-4.5 6.5h-17z" fill="var(--accent)"/>
+      <path d="M16 3.5v15M16 5.5l8.5 11H16" stroke="var(--accent)" stroke-width="1.8" fill="none"/></svg>
+  </div>
+  <div id="runstate">
+    <div id="boatname">ASV<small id="backend">connecting</small></div>
+    <span id="modechip" class="mode-chip">practice</span>
+    <div id="clock" class="num">--:--<small id="clocksub"></small></div>
+  </div>
+  <div id="topright">
+    <span id="link" class="bad">no link</span>
+    <span id="control"></span>
+    <div class="seg" id="modes" role="group" aria-label="Display mode">
+      <button data-mode="day" title="Day: sunlight">Day</button>
+      <button data-mode="dusk" title="Dusk: bench, indoors">Dusk</button>
+      <button data-mode="night" title="Night: keeps your eyes dark-adapted">Night</button>
+    </div>
+  </div>
+</header>
+<nav id="rail" aria-label="Views"></nav>
+<main id="main">
+  <div id="banners"></div>
+  <div id="tiles" aria-label="System status"></div>
+  <div id="view"></div>
+</main>
+<div id="toasts" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

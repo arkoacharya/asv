@@ -36,10 +36,22 @@ Publishes:
 
 | Topic | Type | Notes |
 | --- | --- | --- |
-| `/mission/state` | asv_interfaces (TBD) | Current task, attempt, time left |
+| `/mission/status` | asv_interfaces/MissionStatus | 2 Hz: state, task, BT node, elapsed vs budget, task states (was `/mission/state`, C-017) |
+
+Serves (the contract with the operator console, C-017; the console resolves the mission file):
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `/mission/run` | action asv_interfaces/RunMission | One run; feedback = MissionStatus; cancel = abort -> SafeHold |
+| `/mission/abort` | std_srvs/Trigger | Abort a run started by someone else (no goal handle) |
+| `/mission/release_run_start` | std_srvs/Trigger | Bench release of a goal held in WAITING_RUN_START |
 
 ## Parameters and config
 - Task queue and run length from `asv_bringup/config/day/`.
+- Mission files (`asv_bringup/config/missions/*.yaml`) name a tree in `trees/` and typed
+  blackboard parameters; the console sends their values as `param_names` / `param_values`.
+  Trees named there so far: `run_a.xml`, `run_b.xml`, `run_c.xml`, `semis.xml`,
+  `station_keep.xml`, `square_path.xml`.
 
 ## Exit criteria
 

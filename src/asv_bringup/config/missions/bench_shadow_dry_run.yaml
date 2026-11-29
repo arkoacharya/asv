@@ -1,0 +1,22 @@
+mission:
+  id: bench_shadow_dry_run
+  title: "Bench: Run A in shadow mode"
+  kind: bench
+  description: >
+    The Run A tree with the actuator gate in shadow mode: every skill runs and logs what it
+    would command, nothing reaches the thrusters. For checking the tree, the skills' feedback
+    and the console on the bench or with the boat on a stand.
+  tree: run_a.xml
+  course: sim_lake.yaml
+  budget_s: 480
+  tasks:
+    - {id: T1_entry, name: Entry gates, tier: none, skill: PassGates}
+    - {id: T2, name: Channel and field, tier: none, skill: TransitChannel}
+    - {id: T1_exit, name: Exit gates, tier: none, skill: PassGates}
+  requires: [imu, jetson]
+  checklist:
+    - Thruster power off (e-stop engaged)
+  params:
+    shadow: {type: bool, default: true, description: Gate in shadow mode (outputs logged, not sent)}
+    cruise_speed_mps: {type: double, default: 1.0, min: 0.3, max: 1.8, step: 0.1, unit: m/s}
+  record: {auto: false}

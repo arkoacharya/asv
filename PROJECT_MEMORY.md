@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 01:25 (Claude, T-103 chat: PPS overlay verified clean on the Jetson; wire + fix next)
+Last updated: 2026-11-30 02:00 (Claude, T-112 console chat: operator console built, sim-verified, ROS node checked against the sensor simulators)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -135,6 +135,16 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   leads T-103); the T-101 chat resumes later with the VN-200 outdoor checks (fix, INS
   TRACKING, bench bag, roll sign, magnetometer calibration once mounted). Then T-102 loose
   ends -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
+- **Operator console (T-112, 2026-11-30, own chat):** new package `asv_console` (C-017): one
+  page in any browser on the boat's network (port 8090) with camera + detections + heading
+  tape, chart, navigation plots (incl. the T-111 heading comparison), missions with preflight,
+  every parameter of every node plus curated panels and profiles, processes, recording, logs;
+  control lease, competition-mode run lock (handbook 5.3), audit log. Mission files in
+  `asv_bringup/config/missions/` (Runs A/B/C, semis, tests), simulated course
+  `config/course/sim_lake.yaml`, `RunMission` + `MissionStatus` in `asv_interfaces` (the
+  contract T-701 implements). Sandbox: 40 tests (colcon, 0 failures); ROS node against
+  `sensors.launch.py sim:=true`: GNSS/heading/IMU/camera tiles live, parameters, images,
+  depth, MCAP recording. Jetson bring-up: README steps 2-7 (section 13).
 - **Two chats share this repo and this file:** `git pull --rebase` before editing and again
   before pushing; edit only your task's rows and your own log entries; never undo another
   chat's entries; say in the execution log when you touch a shared file (`asv_interfaces`,
@@ -186,6 +196,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-109 | Every sensor measured into `extrinsics.yaml` (`measured: true`) | `asv_bringup` | todo | needs the boat |
 | T-111 | Heading study: VN-200 yaw and magnetic heading vs UM982 heading, thrusters off and on; analysis script; confirm or revise D-004 | `asv_tools`, water | todo (needs T-103) | `docs/sensors/vn200.md` "Heading study" |
 | T-110 | Live viewer in the browser: colour, depth overlay, depth under cursor, probe box, health | `asv_viewer` | done (sim); Jetson check todo | C-013; grows each phase |
+| T-112 | Operator console: camera + detections, chart, navigation, missions + preflight, all parameters + panels + profiles, processes, recording, logs; lease, run lock, audit | `asv_console`, `asv_bringup/config/{missions,course}`, `console.launch.py` | done (sim, ROS node vs sensor sims); Jetson bring-up todo | C-017; README bring-up steps 2-7 |
 
 ### Phase 2: move safely
 
@@ -480,11 +491,67 @@ fore-aft baseline) with their own `measured: false`, which overrides the file-le
 URDF adds the frames when present; `um982.launch.py` passes the baseline length only when both
 are measured. The VN-200 launch still uses the file-level flag (unchanged).
 
+### C-017 · Operator console (`asv_console`) and the console-executive contract
+2026-11-30 (T-112, asked by Apon: "a super console to control and set parameters, see the feed
+and detections, GNSS and IMU, run missions from their files"). Extends C-013: the bench viewer
+(`asv_viewer`, port 8080) stays a read-only depth tool; the console is a separate package
+(port 8090) because it has a command surface, and a viewer without one is worth keeping.
+Alternatives: rosbridge + roslibjs (exposes every topic to the Wi-Fi, publishing included:
+`/mavros/rc/override` one typo away; no lease or run lock), Foxglove (app + H.265 converter,
+generic panels, no rules), Team Inspiration's two-half design (rx26 `crusader_groundstation`:
+boat TCP bridge + Python app on the laptop; strong rules, but a laptop install). Chosen: our own
+standard-library HTTP server on the Jetson, Server-Sent Events down (latest-wins state frames,
+in-order logs with replay, 1 s ping) and allowlisted POST operations up, MJPEG images rendered
+on the boat with detections drawn on their own frame. Rules enforced on the boat: one operator
+holds a 10 s control lease; **competition mode run lock**: while a mission runs or the gate is
+active, every operation is refused, abort included (handbook 5.3: no control information in
+autonomous mode; stopping = RC takeover switch / wireless e-stop); no thruster or setpoint
+operation exists at all; protected processes start but never stop from the console; safety
+nodes' parameters are read-only; every operation goes to `audit.jsonl`, every recording gets a
+`console.json`, every run a `runs/<run_id>.json`. Parameters come from each node's own
+descriptors (new parameters appear by themselves); curated panels (`config/panels.yaml`) name
+candidate parameter names. Missions are YAML manifests with typed parameters, requirements
+(status tiles) and a manual checklist; the console resolves them into one
+`asv_interfaces/RunMission` goal on `/mission/run` (+ `/mission/status`, `/mission/abort`,
+`/mission/release_run_start`), so the executive (T-701) never parses YAML. A ROS-free
+simulator inside the package runs the same page and rules on any laptop. Affects T-701 (must
+serve that action), T-107 (always-on recorder is separate), every future node (declare
+parameters with ranges; publish status the console can read, or JSON on `/console/telemetry`).
+
 ---
 
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-30 · T-112: operator console (Claude, console chat)
+- Research: whole project (memory, mission plan, sensor docs, architecture, handbook 5.3), Team
+  Inspiration's `rx26_asv` ground station (adopted: parameters from node descriptors, protected
+  nodes, pictures subscribed only while a page asks, camera profiles, auto-record, stale shown as stale;
+  not adopted: laptop-side app), depthai-ros v3 runtime parameters (exposure, ISO, WB,
+  sharpness, denoise, AE limit/region; no runtime brightness; fps/resolution need a restart).
+- New `src/asv_console` (C-017): ROS-free core (telemetry, verdicts, params/panels/profiles,
+  missions/preflight, authority, SSE hub, HTTP server, recorder, processes, system info,
+  render, simulator), ROS node (`ros/ros_backend.py`, `convert.py`, `console_node.py`), page
+  (vanilla ES modules, Day/Dusk/Night palettes after ship chart displays, 9 views), config
+  (`console.yaml`, `panels.yaml`, `profiles.yaml`, `processes.yaml`, `record_presets.yaml`).
+- Shared files touched (said here as section 5 asks): `asv_interfaces` (new `TaskStatus.msg`,
+  `MissionStatus.msg`, `action/RunMission.action`, CMake list, `action_msgs` depend, README),
+  `asv_bringup` (new `launch/console.launch.py`, `config/missions/` with 7 missions + README,
+  `config/course/sim_lake.yaml`), `asv_mission/README.md` (served interfaces),
+  `docs/conventions.md` (layer list).
+- Verified (sandbox, RoboStack Jazzy): `colcon build` + `colcon test --packages-select
+  asv_console asv_interfaces`: 40 tests, 0 failures (core rules, the HTTP API against the
+  simulator incl. the full mission flow with the competition run lock, converters). ROS node
+  with `sensors.launch.py sim:=true`: GNSS, heading, IMU, camera tiles from the real driver
+  messages; clock tile WARN at -7.9 ms (no PPS in the sandbox, as expected); VN-200 parameters
+  listed read-only and a write refused by the node; `/oak_horizon_ae` parameter set; colour and
+  blend frames, depth 1.52 m below the bow; mission start refused "no RunMission action server
+  (T-701)"; `ros2 bag record` MCAP written and closed on SIGTERM (E-017). Screenshots of every
+  view checked in Day, Dusk, Night and at phone width; no console errors.
+- Left: Jetson bring-up (section 13); real camera panels against depthai's installed parameter
+  names (Q-019); T-701 serves `RunMission`; tracker/gate/e-stop/localization publish their
+  console keys (README "Telemetry keys").
 
 ### 2026-11-29 · T-103: PPS overlay verified clean on the Jetson (Apon + Claude)
 - Apon, 23:40, after `d478f99` (remove, reboot, install, reboot): `--verify`: `/dev/pps1`
@@ -1049,6 +1116,14 @@ every field against what is physically possible; match a status enum by its list
 never by a range; build tests from a hex/raw capture, never from text a terminal or a paste
 may have reformatted.
 
+### E-017 · Console's recording orphaned when the console was stopped with SIGTERM
+Observed 2026-11-30 (T-112, sandbox): `timeout` (SIGTERM) ended the console node; its `ros2 bag
+record` child (own session) kept running and the bag had no `metadata.yaml`. Cause: rclpy
+handles SIGINT only, so SIGTERM skipped `App.stop()`. Fix: SIGTERM raises KeyboardInterrupt in
+`console_node.main`, the same cleanup as Ctrl-C; verified: `metadata.yaml` + `console.json`
+written, no leftover recorder. Status: fixed. Lesson: anything that owns child processes
+handles SIGTERM (systemd and `ros2 launch` stop with it).
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1075,6 +1150,10 @@ Learned by us or seen in other teams' code. Check new work against this list.
     mode and saves its config every 15 s (C-015). One owner per setting.
 18. USB-serial bridges without a serial number (CH340): a vendor:product udev rule claims every
     such adapter; name them by USB port path (`setup_um982_host.sh`).
+19. A control path from shore during an autonomous run (handbook 5.3), including a software
+    abort over Wi-Fi: competition mode refuses every console operation while autonomous (C-017).
+20. Exposing the ROS graph to the Wi-Fi (rosbridge, DDS): anything on the network can publish
+    to an actuator topic. The console offers an allowlist of operations, checked on the boat.
 
 ---
 
@@ -1100,6 +1179,8 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | resolved 2026-11-29: header pin 7 (PAC.06) via `setup_um982_pps.sh` (extlinux entry + overlay); hardware check pending |
 | Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
+| Q-019 | depthai-ros v3 on the Jetson: exact runtime names (`r_set_auto_exposure_limit` vs `r_set_autoexposure_limit`), stop/start service names | console camera panels and restart | Apon (Jetson: `ros2 param list /oak`, `ros2 service list`) | T-112 bring-up | open |
+| Q-020 | Does handbook 5.3 allow a watch-only telemetry link (boat to shore) during runs? | Whether the console may stay connected in competition (it already sends nothing to the boat while autonomous) | Apon / organisers (Discord) | Phase 7 | open |
 
 ---
 
@@ -1141,6 +1222,12 @@ Each item is a step with an exit check in the device's integration doc.
 - **Pixhawk / RC:** OmniX motor order and directions (Motor Test, T-208); override switch
   (RCx_OPTION=46); override timeout stops the boat; ELRS failsafe detected (T-207).
 - **Hull:** mass, beam, thruster positions (Q-006).
+- **Operator console** (`src/asv_console/README.md`, bring-up steps 2-7): page from the laptop
+  and a phone; tiles live with the real sensors (imu ~200 Hz, gnss.fix 10 Hz in System -> inputs);
+  camera view with `decoder:=true`, hover depth vs a tape-measured distance; camera profiles
+  `bright_noon` -> `as_shipped` change the picture; Q-019 names; two browsers, lease freed 10 s
+  after the controlling laptop closes; competition mode refuses a mission start without the
+  executive (full run-lock check once T-701 exists).
 
 ---
 
@@ -1164,9 +1251,9 @@ Checked against the repo on 2026-11-27.
 
 | Path | Package | Status | Phase | Notes |
 | --- | --- | --- | --- | --- |
-| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus` |
+| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `TaskStatus`, `MissionStatus`, action `RunMission` (C-017) |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `sensors.launch.py`, `console.launch.py`, `config/boat/extrinsics.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
@@ -1187,6 +1274,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 40 tests; own simulator `console_sim` |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
@@ -1202,6 +1290,7 @@ Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `reco
 - Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md`, `docs/sensors/um982.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`, `claude/um982-integration.md`).
 - Getting started (zero to first water run): `docs/GETTING_STARTED.md`.
 - Repository: <https://github.com/arkoacharya/asv>.
+- Operator console: `src/asv_console/README.md` (same text as the Project doc `claude/operator-console.md`); mission files `src/asv_bringup/config/missions/README.md`.
 - This file's mirror (claude.ai Project doc): `claude/project-memory.md`.
 - Rules: `docs/conventions.md`; package README template: `docs/templates/package_README.md`.
 - Study: `tools/studies/dp_station_keeping/README.md`.

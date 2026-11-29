@@ -1,0 +1,24 @@
+# Operator console on the boat (asv_console, T-112). Every parameter is declared read-only by
+# the node (they are read at start). Topic names: topics.<key>. Paths left out default to the
+# installed share directories (asv_console/config, asv_bringup/config/{missions,course},
+# asv_mission/trees).
+
+/**/console:
+  ros__parameters:
+    title: ASV console
+    boat_name: ASV
+    port: 8090                 # the bench depth viewer (asv_viewer) keeps 8080
+    max_fps: 10.0              # per browser view; 960 px JPEG ~70 kB -> ~0.7 MB/s per view
+    jpeg_quality: 72
+    lease_s: 10.0              # control lost 10 s after the operator's page stops renewing
+    competition_mode: false    # switch on in the console before the competition runs
+    data_dir: ~/asv_data/console
+    bag_dir: ~/asv_data/bags
+    record_min_free_gb: 5.0
+    camera_node: /oak
+    protected_param_nodes: [/actuator_gate, /supervisor, /collision_guard, /geofence]
+    topics:
+      colour: /oak/rgb/image_decoded      # H.265 decoded by image_transport republish (one core);
+                                          # /perception/annotated once the detector publishes it (C-013)
+      depth: /oak/stereo/image_raw
+      detections: /perception/detections  # vision_msgs/Detection2DArray (T-502)

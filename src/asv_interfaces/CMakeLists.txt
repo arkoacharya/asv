@@ -12,6 +12,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/CameraStatus.msg"
   "msg/GnssHeading.msg"
   "msg/GnssStatus.msg"
+  "msg/TaskStatus.msg"
+  "msg/MissionStatus.msg"
+  "action/RunMission.action"
   DEPENDENCIES std_msgs
 )
 

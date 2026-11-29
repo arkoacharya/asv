@@ -1,0 +1,209 @@
+# asv_console
+
+The operator console: one page in any browser on the boat's network to watch, tune and run
+the boat. Camera with detections and the heading tape, chart, navigation, missions with a
+preflight, every parameter of every node, processes, recordings and logs.
+
+| Status | Phase | Tasks | Language | Process |
+| --- | --- | --- | --- | --- |
+| sim-verified (tests; ROS node against the sensor simulators) | 1+ (grows every phase) | T-112 | Python + HTML/JS | its own process on the Jetson |
+
+## Use
+
+```bash
+# On the boat (with or without the rest of the stack running):
+ros2 launch asv_bringup console.launch.py                  # http://<jetson-ip>:8090
+ros2 launch asv_bringup console.launch.py decoder:=true    # + H.265 decoder for the camera view
+ros2 launch asv_bringup console.launch.py competition:=true
+
+# Anywhere, no ROS and no hardware (a simulated boat, same page, same rules):
+ros2 run asv_console console_sim                           # or: cd src/asv_console && python3 -m asv_console.sim_main
+python3 -m asv_console.sim_main --fault gnss_heading       # practise with a fault
+```
+
+Open the page, enter your name once, press **Take control** to change anything. Watching is
+free for any number of browsers (laptop, phone, a judge's tablet). Keys 1-9 switch views.
+**Day / Dusk / Night** (top right) follow a ship's chart display: Day for a sunlit tent, Night
+keeps your eyes dark-adapted.
+
+| View | What it is for |
+| --- | --- |
+| 1 Conn | The run screen: camera with detections drawn on their own frame, heading tape spanning the camera's 80 deg field of view (a buoy's tick sits above the buoy), chart, compass / attitude / speed / position, mission timeline with time budget, what is seen now |
+| 2 Camera | Annotated / colour / colour + depth / depth; depth under the cursor (click pins); snapshot for the dataset; display brightness for glare; every camera control the driver exposes, with named profiles per light; camera restart for `i_` parameters |
+| 3 Chart | Course in metres from the datum: geofence, task hints, planned path, tracks with sigma, trail, detections as bearing rays; measure (shift-drag) |
+| 4 Nav | UM982 position and heading (C-005 validity and why not), VN-200 attitude; plots: heading UM982 vs VN-200 vs magnetic and their differences (T-111, D-004), roll/pitch, speed, yaw rate, satellites, sigma, clock offset (D-019) |
+| 5 Missions | Mission files, their tasks and tiers, parameters for this run, preflight (status tiles + manual checklist), arm / start / release / abort, the current run |
+| 6 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
+| 7 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
+| 8 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
+| 9 Record | rosbag2 sessions with presets; missions record themselves while RUNNING |
+
+The status rail across the top has one tile per subsystem: e-stop, autopilot, thrusters,
+GNSS, heading, IMU, camera, clock, localization, mission, recording, battery, Jetson. The
+colour bar and the value carry the verdict, the tooltip says why. A subsystem that has never
+spoken shows *not running* with the task that builds it; one that went silent shows *stale*
+with its age. A missing input is never green.
+
+## Safety rules (enforced on the boat, `core/authority.py`)
+
+1. **One operator.** Changing anything needs the control lease: one browser holds it, renews it
+   every 3 s, loses it 10 s after the page closes. Taking over is deliberate and logged.
+2. **Run lock** (handbook 5.3: no control information to or from the boat in autonomous mode).
+   In *competition mode*, while a mission runs or the actuator gate is active, the boat refuses
+   every operation from the console, the abort included: stopping the boat is the RC takeover
+   switch and the wireless e-stop, which never depend on Wi-Fi. Competition mode cannot be
+   switched off during a run, and a failed preflight cannot be overridden in it. In *practice
+   mode* abort and live tuning stay available, all logged.
+3. **The console never drives.** It has no thruster or setpoint operation at all; only the
+   actuator gate writes `/mavros/rc/override` (conventions section 8). Manual driving is the RC
+   transmitter (handbook: driving through a laptop is strongly discouraged).
+4. **Safety layers are protected.** Processes marked `protected` (gate, supervisor) start from
+   here but never stop from here; parameters of nodes in `protected_param_nodes` are read-only.
+5. **Everything is written down.** `audit.jsonl` holds every operation and its outcome; each
+   recording gets a `console.json` with who started it, the mission, every parameter change
+   and note during it; each run gets `runs/<run_id>.json` with the goal and the preflight.
+
+## Extending it (no code changes)
+
+| To add | Edit |
+| --- | --- |
+| A parameter to a panel, or a new panel | `config/panels.yaml` (candidate names, label, unit, range, enable switch, warning) |
+| A named camera profile or gain set | Save it from the page, or `config/profiles.yaml` (stock, in git) |
+| A mission, or a parameter of a mission | `asv_bringup/config/missions/<id>.yaml` (README there) |
+| A course (geofence, task hints) | `asv_bringup/config/course/<name>.yaml` |
+| Something the System view can start | `config/processes.yaml` |
+| A recording preset | `config/record_presets.yaml` |
+| Telemetry from a new node before its message exists | publish `std_msgs/String` `{"key": "...", "value": {...}}` on `/console/telemetry` (keys below) |
+
+Every node parameter appears in the Tune view by itself: the console reads names, types,
+ranges and descriptions from the node (conventions section 6: every parameter is declared).
+
+## Telemetry keys
+
+Converters (`ros/convert.py`) and the simulator (`core/sim.py`) produce these dicts; verdicts
+and views read them. Angles in degrees, compass headings clockwise from north.
+
+| Key | Source | Fields |
+| --- | --- | --- |
+| `imu` | `/vn200/imu` | roll_deg, pitch_deg, yaw_deg (compass, display only), gx gy gz (deg/s), ax ay az |
+| `imu.status` | `/vn200/status` | link, ins_mode, imu_hz, gravity_deg, temp_c, errors, clock_ppm, host_minus_gnss_ms, ... |
+| `imu.mag` | `/vn200/mag` | bx by bz, b_ut, heading_deg (tilt-compensated with the newest roll/pitch) |
+| `gnss.fix` | `/um982/fix` | lat, lon, alt, status, sig_e, sig_n, sig_u |
+| `gnss.heading` | `/um982/heading` | heading_deg, sd_deg, baseline_m, valid, reason, sol_type |
+| `gnss.vel` | `/um982/velocity` | ve, vn, vu, speed, course_deg |
+| `gnss.status` | `/um982/status` | link, position_type, sats_used/tracked, lat/lon/hgt_sd, heading_valid, heading_invalid_reason, host_minus_gnss_ms, time_fine, rates |
+| `cam.status` | `/oak/status` | level, message, link, restarts, outages, chip_c, streams[] |
+| `detections` | `/perception/detections` (vision_msgs/Detection2DArray) | items[]: cls, conf, x y w h (normalized), bearing_deg (from camera_info), range_m |
+| `mission` | `/mission/status`, RunMission feedback | state, mission, run_id, task, node, elapsed_s, budget_s, message, tasks[] |
+| `mav.state`, `mav.battery` | MAVROS | connected, armed, mode; voltage, current, percent |
+| `diag` | `/diagnostics` | newest status per name |
+| `tracks` | planned tracker (T-506) via `/console/telemetry` | items[]: id, cls, e, n (or lat, lon), sd, conf, confirmed, colour |
+| `plan.path` | planner (T-601) | points: [[e, n], ...] |
+| `control.gate` | actuator gate (T-203) | active, latched, reason, source |
+| `safety.estop` | safety MCU bridge (T-106) | engaged, source |
+| `loc.health` | localization monitor (T-303) | state (OK / DEGRADED / LOST), detail |
+| `sys`, `rec` | the console itself | Jetson load, heat, memory, disk; recorder state |
+
+## Interfaces
+
+Subscribes (topic names are parameters `topics.<key>`): the table above, `/rosout`, and the
+colour (`/oak/rgb/image_decoded`) and depth (`/oak/stereo/image_raw`) images **only while a
+browser shows them**. Publishes nothing. Calls: `<node>/{list,describe,get,set}_parameters`,
+`/oak/stop_camera` + `/oak/start_camera` (std_srvs/Trigger), action `/mission/run`
+(`asv_interfaces/RunMission`), `/mission/abort` and `/mission/release_run_start` (Trigger).
+
+HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, map
+1 Hz, series, nodes, diag, missions, course, log, audit, ping 1 Hz); `POST /api/op`
+(`{op, client, ...}` -> `{ok, msg, data}`); `/api/stream.mjpg?view=&w=&fps=`;
+`/api/frame.jpg`; `/api/depth?u=&v=`; `/api/download?what=params|audit`.
+
+## Bring-up on the Jetson (each step with its exit check)
+
+1. **Build**: `colcon build --symlink-install --packages-up-to asv_console`; `colcon test
+   --packages-select asv_console` -> 0 failures.
+2. **Console alone**: `ros2 launch asv_bringup console.launch.py`; open
+   `http://<jetson-ip>:8090` from the laptop -> page loads, link shows `link 0.x s`, tiles
+   mostly *not running*, Jetson tile shows CPU and temperature.
+3. **Sensors**: System view -> Start *All sensors* (or start them as usual) -> GNSS, IMU,
+   camera and clock tiles leave *not running*; Nav view numbers move; the rates in System ->
+   Console inputs: imu ~200 Hz, gnss.fix 10 Hz, cam.status 1 Hz.
+4. **Camera**: `console.launch.py decoder:=true` -> Camera view shows the picture; hover a
+   textured surface at a tape-measured distance -> depth within the C-009 table.
+5. **Parameters**: Take control; Camera view -> apply `bright_noon`, then `as_shipped` -> the
+   picture darkens and returns; Tune -> `/oak` -> *changed* rows; Export changed downloads YAML.
+6. **Run lock**: System -> competition mode on; Missions -> any mission; with the executive
+   not built yet the start is refused with "no mission executive (T-701)". (Full check with T-701.)
+7. **Two browsers**: phone and laptop both open; only the one with control can change things;
+   closing the controlling laptop frees control within 10 s.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Page loads, *link lost* | The console stopped, or the laptop left the boat's network. The boat keeps running. |
+| Camera view says NO CAMERA | No decoded colour: start with `decoder:=true` (or the System view's decoder), or set `topics.colour` to an image topic that exists. |
+| Tile *not running* although the driver runs | Topic name differs: set `topics.<key>`; check System -> Console inputs. |
+| Mission start refused: no mission executive | T-701 not built yet; the console only checks and prepares until then. |
+| Parameter refused | The node's own answer is shown: range, read-only (driver parameters are read at start), or type. |
+| Camera restart fails | Service names differ in this depthai version: set `camera_stop_service` / `camera_start_service`. |
+| Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
+
+## Design decisions
+
+**Transport: our own HTTP server with Server-Sent Events and MJPEG** (C-017).
+
+| | rosbridge + roslibjs | Foxglove Studio | Two halves (rx26: boat bridge + laptop app) | **This console** |
+| --- | --- | --- | --- | --- |
+| Laptop needs | a browser | app + converter for H.265 | Python on the laptop | **a browser (or phone)** |
+| What the Wi-Fi can reach | every topic, publish included (`/mavros/rc/override`!) | every topic | an allowlist of operations | **an allowlist of operations, each checked on the boat** |
+| Run lock, lease, audit | none | none | partly | **yes, server-side** |
+| DDS over Wi-Fi (D-016) | no (websocket) | no | no | **no** |
+| Dependencies | rosbridge suite | external app | none | **standard library** (as asv_viewer, C-013) |
+
+SSE over WebSocket: one-way updates are all the page needs (commands are ordinary POSTs),
+SSE reconnects by itself, and it needs no library on either side. Slow links get
+latest-wins frames (state is never queued stale), logs come in order with a replay on
+reconnect, and a client that falls too far behind is cut and reconnects. A 1 s ping lets the
+page tell a dead link from a quiet boat.
+
+**Detections drawn on the boat**, on the frame they came from; the browser draws only what does
+not depend on one frame (heading tape, list). A browser overlay on an MJPEG stream would drift
+by the stream's delay, exactly when a buoy is close.
+
+**Parameters from the nodes themselves**, curated panels on top. A second table of ranges in
+the console would go stale; panels name candidates so a driver renaming a parameter shows as
+"not on this node" instead of a dead slider (depthai spells the AE limit two ways across
+versions; it has no runtime brightness, which the panel says). The console never rewrites a
+commented config file: it exports YAML to merge by hand, and saves profiles to its own file.
+
+**Missions are files.** The console reads the manifest, renders its typed parameters, runs the
+preflight, and sends one fully resolved `RunMission` goal; the executive (T-701) never parses
+YAML. A new mission or parameter is a YAML edit.
+
+**A simulator inside the package** (`core/sim.py`): the same Backend interface as the boat, so
+every view and rule is tested without ROS (`test_app_sim.py`), the page can be learned and
+rehearsed on any laptop, and faults can be practised. It is a console fixture, not a vehicle
+simulator: the stack's own simulators (`vn200_sim.py`, `um982_sim.py`, `fake_oak`) stay the
+reference for the drivers, and the ROS node is checked against them.
+
+**Vanilla ES modules, no build step**: the page loads from the boat with no internet at the
+lake, nothing to compile on the Jetson, readable in five years. Local fonts only (DIN-family
+stack with tabular figures).
+
+## Tests
+
+```bash
+colcon test --packages-select asv_console && colcon test-result --verbose
+# or without ROS:
+cd src/asv_console && python3 -m pytest test -q
+```
+
+`test_core.py`: telemetry freshness and rates, every verdict level, strict parameter types,
+ranges, read-only, export, panels with candidates, profile layering, mission validation and
+overrides, preflight, lease expiry and takeover, run lock in both modes, audit file, event
+hub (latest-wins, replay, cut-off), process protection and device conflicts, recorder
+metadata. `test_app_sim.py`: the HTTP API against the simulator (page, path traversal,
+event stream, camera views, depth, lease, parameter refusals, profiles, export, the whole
+mission flow with preflight, competition-mode run lock and audit). `test_convert.py`: the ROS
+converters with plain objects (quaternions, tilt-compensated magnetic heading, sigmas, NaN,
+detection bearings, diagnostics).

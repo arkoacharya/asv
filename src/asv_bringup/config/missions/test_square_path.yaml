@@ -1,0 +1,21 @@
+mission:
+  id: test_square_path
+  title: "Test: square path"
+  kind: test
+  description: Phase 4 exit criterion - a square tracked within 0.3 m (path guidance of C-008).
+  tree: square_path.xml
+  course: sim_lake.yaml
+  budget_s: 300
+  sequence: [Leg 1, Leg 2, Leg 3, Leg 4]
+  tasks:
+    - {id: square, name: Square path, tier: none, skill: SquarePath}
+  requires: [estop, gnss, heading, imu]
+  checklist:
+    - Safety pilot holding the RC transmitter
+    - 15 m of clear water around the boat
+  params:
+    side_m: {type: double, default: 10, min: 4, max: 30, step: 1, unit: m, group: Path, description: Side length}
+    cruise_speed_mps: {type: double, default: 0.8, min: 0.2, max: 2.0, step: 0.1, unit: m/s, group: Path,
+                       description: Speed along the legs}
+    turn: {type: choice, choices: [ccw, cw], default: ccw, group: Path, description: Turn direction}
+  record: {auto: true, preset: navigation}

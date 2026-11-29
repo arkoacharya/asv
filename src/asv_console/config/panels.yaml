@@ -1,0 +1,131 @@
+# Curated parameter panels for the operator console.
+#
+# A panel is a group of a node's parameters with labels, units and ranges, drawn as controls.
+# Everything else about a parameter (type, range, read-only, description) comes from the node
+# itself, so the Parameters view lists every parameter of every node anyway; this file only
+# picks the ones worth a slider. To add one: add an item here, reload the page. No code.
+#
+# item keys:
+#   param    the parameter name, or a list of candidate names (first one the node has wins;
+#            covers driver versions that spell a name differently)
+#   label    what the operator sees;  unit: shown after the value
+#   kind     auto | slider | toggle | choice | number   (auto: from the type)
+#   min/max/step   display range when the node declares none
+#   enable   a bool parameter that must be true for this one to act (greys it out otherwise)
+#   choices  for a string parameter with a fixed set of values
+#   warn     asked before a change is sent (e.g. "the detector was trained at ...")
+#   note     one line under the control
+# panel keys: id, title, node, note, profiles (a profile group: named value sets, profiles.yaml)
+
+panels:
+  - id: cam_exposure
+    title: Exposure
+    node: /oak
+    profiles: oak_rgb
+    note: >
+      Auto-exposure meters the water band (horizon_ae). On a moving boat cap the shutter: 3 ms
+      keeps motion blur under ~1.5 px at 25 deg/s of roll.
+    items:
+      - {param: rgb.r_set_man_exposure, label: Manual exposure, kind: toggle,
+         note: "Off: the camera meters itself (AE region kept on the water by horizon_ae)"}
+      - {param: rgb.r_exposure, label: Shutter, unit: us, kind: slider, min: 100, max: 20000, step: 100,
+         enable: rgb.r_set_man_exposure}
+      - {param: rgb.r_iso, label: ISO, kind: slider, min: 100, max: 1600, step: 50, enable: rgb.r_set_man_exposure}
+      - {param: [rgb.r_set_auto_exposure_limit, rgb.r_set_autoexposure_limit], label: Cap auto shutter, kind: toggle}
+      - {param: rgb.r_auto_exposure_limit, label: Auto shutter cap, unit: us, kind: slider, min: 500, max: 20000,
+         step: 100, enable: [rgb.r_set_auto_exposure_limit, rgb.r_set_autoexposure_limit]}
+
+  - id: cam_colour
+    title: Colour and image
+    node: /oak
+    profiles: oak_rgb
+    note: >
+      Colour settings change what the detector and the indicator classifier see (training
+      contract): record which profile a dataset was shot with.
+    items:
+      - {param: rgb.r_set_man_whitebalance, label: Manual white balance, kind: toggle,
+         note: "Auto white balance corrects the blue of sky and water away, and the buoy colours with it"}
+      - {param: rgb.r_whitebalance, label: White balance, unit: K, kind: slider, min: 2500, max: 9000, step: 100,
+         enable: rgb.r_set_man_whitebalance, warn: "Changes the colours the classifier reads."}
+      - {param: [rgb.r_brightness, rgb.r_set_brightness], label: Brightness, kind: slider, min: -10, max: 10, step: 1,
+         note: "depthai_ros_driver_v3 has no runtime brightness: use exposure, or the display brightness for viewing"}
+      - {param: [rgb.r_contrast], label: Contrast, kind: slider, min: -10, max: 10, step: 1}
+      - {param: [rgb.r_saturation], label: Saturation, kind: slider, min: -10, max: 10, step: 1,
+         warn: "Saturation is the quantity the colour classifier separates red from green on."}
+      - {param: rgb.r_set_sharpness, label: Sharpness on, kind: toggle}
+      - {param: rgb.r_sharpness, label: Sharpness, kind: slider, min: 0, max: 4, step: 1, enable: rgb.r_set_sharpness}
+      - {param: rgb.r_set_luma_denoise, label: Luma denoise on, kind: toggle}
+      - {param: rgb.r_luma_denoise, label: Luma denoise, kind: slider, min: 0, max: 4, step: 1, enable: rgb.r_set_luma_denoise}
+      - {param: rgb.r_set_chroma_denoise, label: Chroma denoise on, kind: toggle}
+      - {param: rgb.r_chroma_denoise, label: Chroma denoise, kind: slider, min: 0, max: 4, step: 1, enable: rgb.r_set_chroma_denoise}
+
+  - id: cam_stream
+    title: Stream (needs a camera restart)
+    node: /oak
+    note: >
+      i_ parameters are read when the camera starts. Set them, then Restart camera
+      (10-20 s without frames). Changing the resolution changes fx: ranging and the horizon
+      band follow camera_info, but re-check the detector's tiling.
+    items:
+      - {param: rgb.i_fps, label: Colour frame rate, unit: fps, kind: slider, min: 5, max: 30, step: 1}
+      - {param: rgb.i_low_bandwidth_bitrate, label: H.265 bitrate, unit: kbit/s, kind: slider, min: 4000, max: 40000, step: 1000,
+         note: "20000 keeps 10-px buoys intact (oak.yaml)"}
+      - {param: stereo.i_fps, label: Depth frame rate, unit: fps, kind: slider, min: 2, max: 15, step: 1,
+         note: "10: the stereo engine saturates between 12 and 15 at 1280x800 (C-012)"}
+      - {param: stereo.i_extended_disp, label: Extended disparity (near range), kind: toggle,
+         note: "min depth ~0.6 m instead of 1.2 m: the docking experiment E3"}
+      - {param: stereo.i_threshold_filter_max_range, label: Depth cut-off, unit: mm, kind: slider, min: 5000, max: 40000, step: 1000}
+
+  - id: cam_stereo
+    title: Stereo
+    node: /oak
+    items:
+      - {param: stereo.r_confidence_threshold, label: Confidence threshold, kind: slider, min: 0, max: 255, step: 1}
+      - {param: stereo.r_edge_threshold, label: Edge threshold, kind: slider, min: 0, max: 255, step: 1}
+
+  - id: horizon_ae
+    title: Horizon exposure band
+    node: /oak_horizon_ae
+    items:
+      - {param: enabled, label: Keep AE on the water, kind: toggle}
+      - {param: elev_top_deg, label: Band top, unit: deg, kind: slider, min: -5, max: 15, step: 0.5}
+      - {param: elev_bottom_deg, label: Band bottom, unit: deg, kind: slider, min: -40, max: 0, step: 0.5}
+      - {param: window_s, label: Smoothing window, unit: s, kind: slider, min: 0.5, max: 10, step: 0.5}
+
+  - id: detector
+    title: Detector
+    node: /detector
+    note: Planned node (T-502). Low threshold on purpose; the tracker confirms (R4).
+    items:
+      - {param: conf_threshold, label: Confidence threshold, kind: slider, min: 0.05, max: 0.9, step: 0.01}
+      - {param: nms_iou, label: NMS IoU, kind: slider, min: 0.1, max: 0.9, step: 0.05}
+      - {param: horizon_tiles, label: Horizon tiles, kind: slider, min: 1, max: 6, step: 1}
+      - {param: band_top_deg, label: Band top, unit: deg, kind: slider, min: 0, max: 15, step: 0.5}
+      - {param: band_bottom_deg, label: Band bottom, unit: deg, kind: slider, min: -30, max: 0, step: 0.5}
+
+  - id: tracker
+    title: Tracker
+    node: /tracker
+    note: Planned node (T-506).
+    items:
+      - {param: confirm_hits, label: Hits to confirm, kind: slider, min: 1, max: 20, step: 1}
+      - {param: gate_sigma, label: Association gate, unit: sigma, kind: slider, min: 1, max: 6, step: 0.1}
+      - {param: drop_misses_in_view, label: Misses in view before drop, kind: slider, min: 1, max: 100, step: 1}
+
+  - id: dp
+    title: Station keeping and path following
+    node: /dp_controller
+    profiles: dp_gains
+    note: >
+      C-008 controller (T-404). Starting gains are from a GUESS model: tune on the water in
+      shadow mode first, then live. Tune one gain at a time and note it.
+    items:
+      - {param: kp_pos, label: Position gain, unit: 1/s, kind: slider, min: 0, max: 3, step: 0.05}
+      - {param: kv, label: Velocity gain, kind: slider, min: 0, max: 6, step: 0.05}
+      - {param: kpsi, label: Heading gain, kind: slider, min: 0, max: 6, step: 0.05}
+      - {param: kr, label: Yaw-rate gain, kind: slider, min: 0, max: 10, step: 0.1}
+      - {param: dob_wc, label: Disturbance observer bandwidth, unit: rad/s, kind: slider, min: 0, max: 5, step: 0.05}
+      - {param: wf_sig_lf, label: Wave filter LF sigma, kind: slider, min: 0.05, max: 2, step: 0.05}
+      - {param: wave_filter, label: Wave filter preset, kind: choice, choices: [SMOOTH, STIFF]}
+      - {param: max_speed_mps, label: Speed cap, unit: m/s, kind: slider, min: 0.1, max: 3, step: 0.1}
+      - {param: weathervane, label: Weathervane when holding, kind: toggle}

@@ -1,0 +1,107 @@
+# What the console may start on the boat (System view). Each entry is one command run with
+# `bash -c` with the console's own environment (the sourced workspace it was started from).
+#
+#   protected  startable here, never stoppable here (safety layers: Wi-Fi is never a safety path)
+#   exclusive  comma-separated device tags; entries sharing a tag cannot run together
+#   nodes      ROS nodes the command brings up: how the console sees it is up when someone
+#              else started it (systemd, a terminal)
+#   planned    not built yet: listed for the picture, refused with the task ID
+
+groups:
+  - {id: sensors, title: Sensors, note: Drivers and their health monitors}
+  - {id: perception, title: Perception and viewing}
+  - {id: safety, title: Safety, note: "Protected: start here, stop only from a terminal on the boat"}
+  - {id: autonomy, title: Autonomy}
+  - {id: tools, title: Tools}
+
+processes:
+  - name: sensors
+    title: All sensors
+    group: sensors
+    command: ros2 launch asv_bringup sensors.launch.py
+    exclusive: vn200,um982,oak
+    nodes: [/vn200, /um982, /oak, /oak_monitor, /oak_horizon_ae, /attitude_tf, /robot_state_publisher]
+  - name: sensors_sim
+    title: All sensors (simulated)
+    group: sensors
+    command: ros2 launch asv_bringup sensors.launch.py sim:=true
+    exclusive: vn200,um982,oak
+    note: VN-200 and UM982 simulators speaking the real protocols, fake OAK
+  - name: vn200
+    title: VN-200 + attitude TF
+    group: sensors
+    command: ros2 launch asv_bringup vn200.launch.py
+    exclusive: vn200
+    nodes: [/vn200, /attitude_tf]
+  - name: um982
+    title: UM982 GNSS
+    group: sensors
+    command: ros2 launch asv_bringup um982.launch.py
+    exclusive: um982
+    nodes: [/um982]
+  - name: oak
+    title: OAK-D LR camera
+    group: sensors
+    command: ros2 launch asv_bringup oak.launch.py
+    exclusive: oak
+    nodes: [/oak, /oak_monitor, /oak_horizon_ae]
+  - name: mavros
+    title: MAVROS (Pixhawk link)
+    group: sensors
+    command: ros2 launch asv_bringup mavros.launch.py
+    planned: T-105
+    nodes: [/mavros]
+
+  - name: oak_decoder
+    title: H.265 decoder for viewing
+    group: perception
+    command: >-
+      ros2 run image_transport republish --ros-args -r __node:=oak_rgb_decoder
+      -p in_transport:=ffmpeg -p out_transport:=raw
+      -r in:=/oak/rgb/image_raw -r out:=/oak/rgb/image_decoded
+    note: About one CPU core. Not needed once the detector publishes its annotated image.
+    nodes: [/oak_rgb_decoder]
+  - name: detector
+    title: Detector (TensorRT)
+    group: perception
+    command: ros2 launch asv_bringup perception.launch.py
+    planned: T-502
+    nodes: [/detector]
+  - name: viewer
+    title: Bench depth viewer (port 8080)
+    group: perception
+    command: ros2 run asv_viewer web_viewer
+    nodes: [/web_viewer]
+
+  - name: actuator_gate
+    title: Actuator gate
+    group: safety
+    command: ros2 launch asv_bringup control.launch.py
+    protected: true
+    planned: T-203
+    nodes: [/actuator_gate]
+  - name: safety
+    title: Supervisor, collision guard, geofence
+    group: safety
+    command: ros2 launch asv_bringup safety.launch.py
+    protected: true
+    planned: T-204
+    nodes: [/supervisor, /collision_guard, /geofence]
+
+  - name: localization
+    title: Localization (gnss_frontend, 2 EKFs, monitor)
+    group: autonomy
+    command: ros2 launch asv_bringup localization.launch.py
+    planned: T-301
+  - name: mission
+    title: Mission executive + skills
+    group: autonomy
+    command: ros2 launch asv_bringup mission.launch.py
+    planned: T-701
+    nodes: [/mission_executive]
+
+  - name: recorder
+    title: Always-on recorder (MCAP)
+    group: tools
+    command: ros2 launch asv_bringup recorder.launch.py
+    planned: T-107

@@ -1,0 +1,32 @@
+mission:
+  id: semis_full_run
+  title: "Semi-final: Task 1 in, Tasks 2, 3, 5 by budget, Task 1 out"
+  kind: competition
+  description: >
+    The three runs' skills in one tree: entry gates first, then the middle tasks in the order the
+    time-budget manager picks (expected points per second, including transit), exit gates last.
+    Skips a task that no longer fits rather than risking the exit gates.
+  tree: semis.xml
+  course: sim_lake.yaml
+  budget_s: 900
+  sequence: [Entry gates, Task 2, Task 3, Task 5, Exit gates]
+  tasks:
+    - {id: T1_entry, name: Evacuation route (entry), tier: core, skill: PassGates}
+    - {id: T2, name: Debris clearance, tier: advanced, skill: TransitChannel}
+    - {id: T3, name: Emergency response sprint, tier: disruptive, skill: SpeedLoop}
+    - {id: T5, name: Navigate the marina, tier: advanced, skill: Dock}
+    - {id: T1_exit, name: Evacuation route (exit), tier: core, skill: PassGates}
+  requires: [estop, autopilot, gnss, heading, imu, camera, time, battery, jetson]
+  checklist:
+    - Wireless and on-board e-stops tested
+    - RC override switch at autonomy-disabled until the start signal
+    - Course file matches the course assigned today
+    - Battery fresh (full run is ~15 min)
+  params:
+    cruise_speed_mps: {type: double, default: 1.2, min: 0.3, max: 2.0, step: 0.1, unit: m/s, group: Speed,
+                       description: Transit speed between tasks}
+    exit_reserve_s: {type: double, default: 90, min: 30, max: 240, step: 10, unit: s, group: Budget,
+                     description: Time kept for reaching and passing the exit gates}
+    task_order: {type: choice, choices: [budget, fixed_2_3_5, fixed_3_5_2], default: budget, group: Budget,
+                 description: Let the budget manager order the middle tasks, or fix the order}
+  record: {auto: true, preset: full}

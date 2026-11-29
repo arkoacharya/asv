@@ -1,0 +1,71 @@
+# Stock parameter profiles (in git, read-only in the console). The console saves the
+# operator's own profiles to <data_dir>/profiles.local.yaml; a saved profile with a stock name
+# overrides it, and deleting the saved one reverts to stock.
+#
+# A camera profile is a complete set of the exposure and colour panels' values, so a profile
+# means the same thing whatever was loaded before it. The AE region is never in a profile:
+# horizon_ae owns it.
+#
+# THESE NUMBERS ARE STARTING POINTS (GUESS), except as_shipped (oak.yaml, what the boat runs).
+# Shoot them on the water, then save over them from the Camera view.
+
+groups:
+  oak_rgb:
+    as_shipped:
+      about: "oak.yaml at boot (auto-exposure metering the water, shutter capped at 3 ms)"
+      values:
+        rgb.r_set_man_exposure: false
+        rgb.r_set_auto_exposure_limit: true
+        rgb.r_auto_exposure_limit: 3000
+        rgb.r_set_man_whitebalance: false
+        rgb.r_whitebalance: 5500
+        rgb.r_set_sharpness: false
+        rgb.r_set_luma_denoise: false
+        rgb.r_set_chroma_denoise: false
+    bright_noon:
+      about: "GUESS: glare, high sun. Shutter 1 ms freezes the roll, ISO at the floor, WB pinned"
+      values:
+        rgb.r_set_man_exposure: true
+        rgb.r_exposure: 1000
+        rgb.r_iso: 100
+        rgb.r_set_man_whitebalance: true
+        rgb.r_whitebalance: 5500
+        rgb.r_set_sharpness: false
+        rgb.r_set_luma_denoise: false
+        rgb.r_set_chroma_denoise: false
+    overcast:
+      about: "GUESS: flat grey light. Longer shutter first, then gain; bluer sky, so 6500 K"
+      values:
+        rgb.r_set_man_exposure: true
+        rgb.r_exposure: 3000
+        rgb.r_iso: 300
+        rgb.r_set_man_whitebalance: true
+        rgb.r_whitebalance: 6500
+        rgb.r_set_sharpness: false
+        rgb.r_set_luma_denoise: true
+        rgb.r_luma_denoise: 2
+        rgb.r_set_chroma_denoise: false
+    low_sun:
+      about: "GUESS: morning/evening, sun near the horizon. Auto-exposure capped at 5 ms, warm WB pinned"
+      values:
+        rgb.r_set_man_exposure: false
+        rgb.r_set_auto_exposure_limit: true
+        rgb.r_auto_exposure_limit: 5000
+        rgb.r_set_man_whitebalance: true
+        rgb.r_whitebalance: 4500
+        rgb.r_set_sharpness: false
+        rgb.r_set_luma_denoise: true
+        rgb.r_luma_denoise: 2
+        rgb.r_set_chroma_denoise: true
+        rgb.r_chroma_denoise: 2
+
+  dp_gains:
+    c008_start:
+      about: C-008 starting gains from the DP study (GUESS model, median of 3 seeds)
+      values: {kp_pos: 0.7, kv: 1.8, kpsi: 1.5, kr: 4.0, dob_wc: 0.8, wf_sig_lf: 0.4, wave_filter: SMOOTH}
+    stiff_calm:
+      about: "GUESS: calm water, tighter hold; wave filter bypassed"
+      values: {kp_pos: 1.0, kv: 2.4, kpsi: 2.0, kr: 5.0, dob_wc: 1.0, wf_sig_lf: 0.4, wave_filter: STIFF}
+    soft_heavy_waves:
+      about: "GUESS: heavy chop, less thrust chasing waves (C-008 trade-off)"
+      values: {kp_pos: 0.5, kv: 1.4, kpsi: 1.2, kr: 3.5, dob_wc: 0.6, wf_sig_lf: 0.3, wave_filter: SMOOTH}

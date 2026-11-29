@@ -25,7 +25,7 @@ asv/
     │   └── um982_driver/  safety_mcu_bridge/
     └── asv_<layer>/         # ONE package per layer; one subfolder per node inside it
         localization, perception, world_model, control, guidance, planning,
-        safety, skills, mission, comms, viewer, sim, tools
+        safety, skills, mission, comms, viewer, console, sim, tools
 ```
 
 Why the two shapes: drivers have unrelated dependencies (serial, DepthAI, Livox SDK) and their
