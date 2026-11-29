@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 23:15 (Claude, T-103 chat: bench step 2 PASS on the Jetson; probe counts missing epochs; PPS next)
+Last updated: 2026-11-29 23:25 (Claude, T-103 chat: Jetson PPS facts; time script finds the UM982 PPS by name; pin pending checks)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -363,8 +363,8 @@ the heading length, written only on change and saved only when verified. Doc: `d
 2026-11-29 (T-103). Alternatives: systemd-timesyncd (no refclocks), gpsd (needs our serial
 port), PPS numbered by network NTP (no internet on the water). Why: no extra daemon and no
 network; without PPS the SHM source alone keeps the clock within a few ms. `refclock SHM
-0:perm=0666 refid GNSS` + `refclock PPS /dev/pps0 lock GNSS prefer` (PPS line only once
-`/dev/pps0` exists); `scripts/setup_um982_time.sh`. PPS input: header GPIO via pps-gpio (pin
+0:perm=0666 refid GNSS` + `refclock PPS /dev/ppsN lock GNSS prefer` (PPS line only once
+the UM982's pps-gpio device exists, found by name); `scripts/setup_um982_time.sh`. PPS input: header GPIO via pps-gpio (pin
 pending, Q-016).
 
 ---
@@ -485,6 +485,19 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: Jetson facts for PPS (Apon + Claude, T-103 chat)
+- Apon's `jetson_pps_info.txt`: "Jetson Orin Nano Engineering Reference Developer Kit Super",
+  L4T R39.2.2; extlinux has no OVERLAYS line; jetson-io installed; `pps_gpio` built into the
+  kernel (no module to load); header-candidate lines (PAC.06, PN.01, PQ.05, PQ.06, PH.00, PG.06)
+  all unused inputs. **A `/dev/pps0` already exists** (root-only, no wire attached; `nvpps`
+  loaded, used by mttcan): not ours.
+- Fixed: `setup_um982_time.sh` would have pointed chrony at that `/dev/pps0` as soon as it
+  existed. It now finds the UM982 device by its pps-gpio name `um982-pps` (or `PPS_DEV=`), lists
+  every PPS device, and writes no PPS line otherwise. Docs and D-019 updated (`/dev/ppsN`).
+- Left: Apon runs the read-only checks (what `/dev/pps0` is, header pin table from jetson-io,
+  `__symbols__` in the live device tree, dtc); then `setup_um982_pps.sh` (overlay) is written.
+  Connector: J1 is JST SH (1.0 mm) per the ELT0213 datasheet; Apon wrote GH: to check.
 
 ### 2026-11-29 · T-103: bench step 2 PASS on the Jetson (Apon + Claude, T-103 chat)
 - Apon, 22:43, after `e5ef989`: `--query` reads CONFIG, MODE, port COM1 and the log list
