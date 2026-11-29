@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 02:00 (Claude, T-112 console chat: operator console built, sim-verified, ROS node checked against the sensor simulators)
+Last updated: 2026-11-30 03:30 (Claude, E-018 OAK-D LR firmware crash logged)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -1123,6 +1123,19 @@ handles SIGINT only, so SIGTERM skipped `App.stop()`. Fix: SIGTERM raises Keyboa
 `console_node.main`, the same cleanup as Ctrl-C; verified: `metadata.yaml` + `console.json`
 written, no leftover recorder. Status: fixed. Lesson: anything that owns child processes
 handles SIGTERM (systemd and `ros2 launch` stop with it).
+
+### E-018 · OAK-D LR firmware crash after ~100 s of streaming (raw colour mode)
+Observed 2026-11-30 03:23 on the Jetson (`oak.launch.py rgb:=raw viewer:=true`): normal start,
+then after ~100 s `X_LINK_ERROR` on all streams at once, watchdog closes the link, on reconnect
+"Device ... has crashed", crash dump in `~/.cache/depthai/crashdumps/.../crash_dump_2026-11-30_03_23_40.tar.gz`.
+Recovery then looped (`Couldn't open stream`, `MessageQueue was closed`); stopped by the user
+after ~10 s (Ctrl+Z: the launch stayed suspended, holding the camera), so whether it recovers
+alone is unknown. Device name 1.2.3 -> 1.2.2 (another USB port than 2026-11-28). Candidates:
+USB power brown-out (LR up to 4.5 W, the port's limit; raw mode is the heaviest load) or a
+firmware fault with raw colour + 1920x1200 aligned depth. Needed: the crash dump, `dmesg`
+around 03:23, how the camera is powered; then a fix and a 30-min soak in H.265 mode counting
+`/oak/status` outages/restarts, plus a forced unplug. Status: open. Raw mode was only a
+workaround; H.265 is the boat mode.
 
 ## 11. Known pitfalls
 
