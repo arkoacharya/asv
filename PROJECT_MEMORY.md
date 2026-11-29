@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 00:45 (Claude, T-103 chat: PPS overlay works on the Jetson (/dev/pps1 um982-pps); odm-data lost with FDT -> now copied into the overlay; reinstall next)
+Last updated: 2026-11-30 01:00 (Claude, T-103 chat: PPS reinstall verify: odm-data still absent; --verify fixed (same filter both sides, sorted links, shows if overlay carries odm-data))
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -498,8 +498,13 @@ Newest first.
   (fdtoverlay-tested both); refuses to install from a boot that already has um982-pps
   (`--remove`, reboot first); snapshots `lspci`, `lsusb -t`, `ip -br link`; `--verify` diffs
   them too and ignores uefi-mmap.
-- Left: Apon: `--remove`, reboot, `--install`, reboot, `--verify` (expect only um982-pps in the
-  tree diff, devices same). Pulses: wire + fix.
+- Apon's next `--verify` (23:23): um982-pps OK, 25W, but odm-data still absent; uefi-mmap and
+  wlP1p1s0 shown as differences. Those two were `--verify` artifacts (the old snapshot kept the
+  uefi-mmap lines; interface order changed between boots): fixed (filter applied to both,
+  interfaces sorted) and `--verify` now says whether the installed overlay carries odm-data.
+  Open: whether the reinstall ran with the new script, or the boot loader rebuilds /chosen.
+  Background: ODMDATA selects the UPHY lanes at boot, before Linux (MB1/BCT), so the node
+  in the kernel's tree may only be informational; PCIe list identical supports that.
 
 ### 2026-11-29 · T-103: PPS dry run on the Jetson: wrong DTB caught before install (Apon + Claude)
 - Apon's dry run (23:13): board compatible `nvidia,p3768-0000+p3767-0005-super`; the only

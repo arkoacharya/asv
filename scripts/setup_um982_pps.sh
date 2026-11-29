@@ -46,13 +46,13 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 # PCIe, USB (with link speeds) and network devices: what a UPHY/lane difference would change.
 hw_text() {
   { echo "# lspci"; lspci 2>/dev/null; echo "# lsusb -t"; lsusb -t 2>/dev/null | sed 's/, *Dev [0-9]*//;s/Port [0-9]*: *//'
-    echo "# ip -br link"; ip -br link 2>/dev/null | awk '{print $1, $3}'; } || true
+    echo "# ip -br link"; ip -br link 2>/dev/null | awk '{print $1, $3}' | sort; } || true
 }
 # Live device tree as text, without the values that change on every boot.
-dt_text() {
-  dtc -q -I fs -O dts "$DT_DIR" 2>/dev/null |
-    grep -vE '^\s*(phandle|linux,phandle|kaslr-seed|rng-seed|linux,initrd-(start|end)|linux,uefi-mmap-[a-z-]+|bootargs|nvidia,boot-.*)\s*=' || true
+dt_filter() {
+  grep -vE '^\s*(phandle|linux,phandle|kaslr-seed|rng-seed|linux,initrd-(start|end)|linux,uefi-mmap-[a-z-]+|bootargs|nvidia,boot-.*)\s*=' || true
 }
+dt_text() { dtc -q -I fs -O dts "$DT_DIR" 2>/dev/null | dt_filter; }
 
 if [[ "$MODE" != dry && $EUID -ne 0 && -z "${ALLOW_NONROOT:-}" ]]; then
   fail "--install/--remove need sudo"
@@ -64,10 +64,20 @@ if [[ "$MODE" == verify ]]; then
   command -v gpioinfo >/dev/null && echo "== PAC.06: $(gpioinfo 2>/dev/null | grep -F '"PAC.06"' | sed 's/^\s*//')"
   command -v nvpmodel >/dev/null && echo "== power mode now: $(nvpmodel -q 2>/dev/null | head -1)  (before: $(cat "$SNAP_DIR/nvpmodel-before.txt" 2>/dev/null | head -1))"
   dt_text > "$SNAP_DIR/dt-after.dts"
+  dt_filter < "$SNAP_DIR/dt-before.dts" > "$SNAP_DIR/dt-before.f" && mv "$SNAP_DIR/dt-before.f" "$SNAP_DIR/dt-before.dts"
+  sort_ip() { awk '/^# ip -br link/{f=1; print; next} /^# /{f=0} !f' "$1"; awk '/^# ip -br link/{f=1; next} /^# /{f=0} f' "$1" | sort; }
+  if [[ -f "$SNAP_DIR/hw-before.txt" ]]; then sort_ip "$SNAP_DIR/hw-before.txt" > "$SNAP_DIR/hw-before.s" && mv "$SNAP_DIR/hw-before.s" "$SNAP_DIR/hw-before.txt"; fi
+  if command -v fdtget >/dev/null && [[ -f "$DTBO" ]]; then
+    if fdtget -l "$DTBO" /fragment@1/__overlay__/chosen 2>/dev/null | grep -q odm-data; then
+      echo "== installed overlay carries odm-data: yes"
+    else
+      echo "== installed overlay carries odm-data: no (installed by an older script, or none at install)"
+    fi
+  fi
   echo "== live device tree, before -> after (expected: only the um982-pps node):"
   diff -u "$SNAP_DIR/dt-before.dts" "$SNAP_DIR/dt-after.dts" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | head -80 || true
   if [[ -f "$SNAP_DIR/hw-before.txt" ]]; then
-    hw_text > "$SNAP_DIR/hw-after.txt"
+    hw_text > "$SNAP_DIR/hw-after.txt"; sort_ip "$SNAP_DIR/hw-after.txt" > "$SNAP_DIR/hw-after.s" && mv "$SNAP_DIR/hw-after.s" "$SNAP_DIR/hw-after.txt"
     if diff -q "$SNAP_DIR/hw-before.txt" "$SNAP_DIR/hw-after.txt" >/dev/null; then
       echo "== PCIe / USB / network devices: same as before"
     else
