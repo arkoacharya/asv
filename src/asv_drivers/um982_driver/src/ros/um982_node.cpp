@@ -505,7 +505,7 @@ private:
     msg.baseline_expected_m = static_cast<float>(proc_params_.baseline_m);
     msg.heading_valid = health_.heading_valid;
     msg.heading_invalid_reason = health_.heading_reason;
-    msg.time_fine = um982::timeIsFine(health_.time_status);
+    msg.time_fine = health_.time_usable;
     msg.leap_seconds_valid = health_.leap_valid;
     msg.leap_seconds = static_cast<int16_t>(health_.leap_seconds);
     msg.host_minus_gnss_ms = health_.host_minus_gnss_ms;
@@ -601,9 +601,9 @@ private:
   {
     std::lock_guard<std::mutex> lock(mutex_);
     const double off = health_.host_minus_gnss_ms;
-    if (!um982::timeIsFine(health_.time_status)) {
-      stat.summaryf(DiagnosticStatus::WARN, "receiver time %s: stamping with arrival time",
-        um982::timeStatusName(health_.time_status));
+    if (!health_.time_usable) {
+      stat.summaryf(DiagnosticStatus::WARN, "receiver time %s week %u (not GNSS time yet): "
+        "stamping with arrival time", um982::timeStatusText(health_.time_status).c_str(), health_.week);
     } else if (std::isnan(off)) {
       stat.summary(DiagnosticStatus::WARN, "measuring host clock vs GNSS");
     } else if (!health_.stamps_at_gnss_epoch) {
@@ -614,7 +614,7 @@ private:
     } else {
       stat.summary(DiagnosticStatus::OK, "stamped at the GNSS epoch, host clock disciplined");
     }
-    stat.add("time status", um982::timeStatusName(health_.time_status));
+    stat.add("time status", um982::timeStatusText(health_.time_status) + ", week " + std::to_string(health_.week));
     stat.add("leap seconds", std::to_string(health_.leap_seconds) + (health_.leap_valid ? " (almanac)" : " (default)"));
     stat.add("host minus GNSS (ms)", std::isnan(off) ? std::string("unknown") : fmt("%+.2f", off));
     stat.add("arrival after epoch (ms)", fmt("%.1f", health_.latency_ms));

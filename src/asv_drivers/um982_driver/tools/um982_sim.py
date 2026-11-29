@@ -212,8 +212,11 @@ class FakeUm982:
         self.send(reply_line("$", "command,%s,response: %s" % (echo, response)))
 
     def ascii_header(self, name, epoch_ms):
-        week, ms = divmod(int(epoch_ms) + LEAP * 1000 - GPS_EPOCH_UNIX * 1000, 604800 * 1000)
-        status = "FINE" if self.have_fix() else "UNKNOWN"
+        if self.have_fix():
+            week, ms = divmod(int(epoch_ms) + LEAP * 1000 - GPS_EPOCH_UNIX * 1000, 604800 * 1000)
+            status = "FINE"
+        else:   # our unit before its first fix: "UNKNOWN,1,462000" (week 1, counting from boot)
+            week, ms, status = 1, int(self.since_boot() * 1000), "UNKNOWN"
         return "%s,80,GPS,%s,%d,%d,25623,0,%d,15" % (name, status, week, ms, LEAP)
 
     def binary(self, msg_id, payload, epoch_ms, delay_ms):
@@ -221,7 +224,7 @@ class FakeUm982:
             week, ms = divmod(int(epoch_ms) + LEAP * 1000 - GPS_EPOCH_UNIX * 1000, 604800 * 1000)
             tstat = 160
         else:
-            week, ms, tstat = 0, int(self.since_boot() * 1000), 20
+            week, ms, tstat = 1, int(self.since_boot() * 1000), self.args.nofix_time_status
         hdr = struct.pack("<3BBHHBBHIIBBH", 0xAA, 0x44, 0xB5, 80, msg_id, len(payload), 0, tstat,
                           week, ms, 0, 0, LEAP, delay_ms)
         frame = hdr + payload
@@ -269,6 +272,8 @@ class FakeUm982:
             # Real format (R4.10Build25623): no checksum; '<' lines; an empty line ends it. The
             # entry layout with logs present is not captured yet (manual's "MESSAGE PORT PERIOD").
             self.reply(echo)
+            if self.args.loglist_delay_ms:
+                time.sleep(self.args.loglist_delay_ms * 1e-3)
             entries = [(p, n, per) for p in PORTS for n, per in self.logs[p]]
             body = "#" + self.ascii_header("UNILOGLIST", epoch_ms) + ";\r\n<       %d\r\n" % len(entries)
             for p, n, per in entries:
@@ -524,6 +529,10 @@ def main():
     p.add_argument("--heading-type", type=int, default=None, help="force a heading type (e.g. 34 NARROW_FLOAT)")
     p.add_argument("--no-heading", action="store_true")
     p.add_argument("--no-fix", action="store_true", help="indoors: no fix, time UNKNOWN")
+    p.add_argument("--nofix-time-status", type=int, default=20,
+                   help="binary header time status before the fix (our unit: an unlisted value, E-016)")
+    p.add_argument("--loglist-delay-ms", type=int, default=0,
+                   help="delay between the UNILOGLIST OK and the list itself")
     p.add_argument("--max-rate", type=float, default=20.0, help="highest output rate the authorization allows")
     p.add_argument("--hidden-config", nargs="*", default=[], help="CONFIG commands accepted but not printed")
     p.add_argument("--host-offset-ms", type=float, default=0.0, help="host clock minus GNSS (undisciplined host)")

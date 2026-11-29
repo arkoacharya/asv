@@ -147,6 +147,32 @@ TEST(Processor, NoFixWhileTimeIsNotFine)
   EXPECT_FALSE(proc.health().stamps_at_gnss_epoch);
 }
 
+TEST(Processor, WeekOneOrAnUnlistedStatusIsNotGnssTime)
+{
+  // E-016: before its first fix our unit sent week 1 with a time status outside the table.
+  EXPECT_FALSE(timeIsFine(255));
+  EXPECT_FALSE(timeIsFine(165));
+  EXPECT_TRUE(timeIsFine(160));
+  EXPECT_EQ(timeStatusText(255), "?255");
+  EXPECT_EQ(timeStatusText(160), "FINE");
+  for (uint8_t status : {uint8_t{160}, uint8_t{255}}) {
+    Processor proc(withBaseline());
+    HeaderSpec h;
+    h.time_status = status;
+    h.week = 1;
+    h.ms = 462000;
+    for (int i = 0; i < 50; ++i) {
+      h.ms += 100;
+      const auto out = proc.process(msg(sampleNav(), h), (5 + i * 100) * kMs, kMs);
+      ASSERT_TRUE(out.fix);
+      EXPECT_FALSE(out.fix->has_fix);
+      EXPECT_FALSE(out.time);
+    }
+    EXPECT_FALSE(proc.health().time_usable);
+    EXPECT_TRUE(std::isnan(proc.health().host_minus_gnss_ms));  // the clock never saw it
+  }
+}
+
 TEST(Processor, AutoStampingFollowsTheHostClock)
 {
   Processor proc(withBaseline());

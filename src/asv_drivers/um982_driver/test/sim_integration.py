@@ -170,6 +170,14 @@ def main():
         r = run(args.probe, d, 3, ["--no-fix"], [], "indoors")
         ok = r.rc == 0 and "no fix" in r.out
         fails += check("indoors (no fix)", ok, "rc %d" % r.rc, r)
+
+        # 10. Like our unit (E-016): before the fix the header says week 1 with a time status
+        # outside the table, and the log list comes a while after its OK.
+        r = run(args.probe, d, 3, ["--no-fix", "--nofix-time-status", "255", "--loglist-delay-ms", "700"],
+                [], "unit before fix")
+        ok = (r.rc == 0 and "0 of " in r.out and "not verified" not in r.out
+              and "host clock minus GNSS" not in r.out)
+        fails += check("week 1, odd status", ok, "time not trusted, log list read %s" % ok, r)
     print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
     return 1 if fails else 0
 

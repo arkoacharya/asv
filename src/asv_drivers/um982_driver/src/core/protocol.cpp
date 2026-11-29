@@ -116,6 +116,12 @@ uint32_t crc32(const uint8_t * data, std::size_t length, uint32_t crc)
   return crc;
 }
 
+std::string timeStatusText(uint8_t status)
+{
+  const char * n = timeStatusName(status);
+  return n[0] == '?' ? "?" + std::to_string(status) : std::string(n);
+}
+
 const char * timeStatusName(uint8_t status)
 {
   switch (static_cast<TimeStatus>(status)) {

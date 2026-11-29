@@ -129,8 +129,10 @@ Processor::Output Processor::process(const Message & m, int64_t rx_time_ns, int6
 {
   Output out;
   const Header & h = m.header;
-  const bool time_fine = timeIsFine(h.time_status) && h.week > 0;
+  const bool time_fine = h.epochUsable();
   health_.time_status = h.time_status;
+  health_.week = h.week;
+  health_.time_usable = time_fine;
 
   if (const auto * rt = std::get_if<RecTime>(&m.payload)) {
     health_.rectime = *rt;

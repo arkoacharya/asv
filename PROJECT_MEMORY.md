@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 19:10 (Claude, T-103 chat: driver fixed for the real firmware reply format (E-015), probe `--raw`; bench step 2 next)
+Last updated: 2026-11-29 22:50 (Claude, T-103 chat: bench step 2 on the Jetson; E-016 fixed (week-1 time, late log list); rerun next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -177,7 +177,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; step 1 PASS on the Jetson 2026-11-29, E-015 fixed; left: step 2 rerun, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 run on the Jetson 2026-11-29, E-015/E-016 fixed; left: step 2 rerun, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
@@ -485,6 +485,22 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: bench step 2 first run; E-016 fixed (Claude, T-103 chat)
+- Apon, Jetson, after E-015: `--query` reads identity, the full factory CONFIG (17 items +
+  COM1-3 at 115200), MODE ROVER UAV, port COM1; only UNILOGLIST unreadable. `--seconds 20`:
+  link PASS (0 CRC errors), rates 10.0/10.0 Hz, owned settings already in place (factory
+  values match), heading NONE (no antennas, expected). Two bugs (E-016): "400 of 400 at FINE
+  time" with `time ?` and host minus GNSS +1.479e12 ms (week 1 before the first fix), and the
+  log list not read in either run.
+- Fixed: time trusted only for listed FINE values and week >= 2300 (driver, node, probe);
+  probe shows the unlisted value (`?255 wk1`); `readLogList` waits up to 2 s for the list
+  itself; `--raw` lines carry their arrival time. Simulator: week 1 before the fix,
+  `--nofix-time-status`, `--loglist-delay-ms`; new integration scenario 10.
+- Verified: 46 unit tests (plain CMake), colcon um982_driver build + tests 0 failures,
+  sim integration 10/10 PASS as a non-root user.
+- Left: Apon reruns `--query`, `--seconds 20` and `--raw --send UNILOGLIST`; the late-list
+  cause is a hypothesis until the raw timing confirms it.
 
 ### 2026-11-29 · T-103: bench step 1, real firmware reply format fixed (Claude, T-103 chat)
 - Jetson: `--scan` found the UM982 on ttyUSB0 (FTDI FT230X, serial DK0MZ7J0), firmware
@@ -908,6 +924,21 @@ frame still checked); tests use the captured bytes; simulator speaks the same wa
 Jetson. Lesson: build the parser's tests from a capture of the real device, not the manual; give
 every bench tool a raw mode from the start.
 
+### E-016 · UM982 before its first fix: week 1 with an unlisted time status; log list not read
+Observed 2026-11-29 (T-103, step 2, Jetson, no antennas). The probe counted 400 of 400
+solutions at FINE time while printing `time ?`, and host minus GNSS +1479399133085 ms (46.9
+years: epochs at GPS week 1, as the ASCII headers `UNKNOWN,1,462000` also show). Cause:
+`timeIsFine` was `status >= 160`, so an unlisted value passed, and only `week > 0` guarded the
+week. Effect on the boat would have been: fixes and the chrony feed accepted with 1980 epochs
+once a solution existed. Fix: an explicit list of FINE values and `week >= 2300`
+(`Header::epochUsable`), used by the processor, node and probe; test with week 1 at statuses
+160 and 255. Second symptom, same run: `UNILOGLIST gave no readable answer` although the
+framer accepts the captured bytes. Likely cause (hypothesis): the list comes more than the
+300 ms quiet gap after its `$command` OK. Fix: wait up to 2 s for the list itself; simulator
+`--loglist-delay-ms`; scenario 10. Status: fixed in the repo, recheck on the Jetson with
+`--raw` timing. Lesson: validate every field against what is physically possible, not only
+its flag; a status enum must be matched by its listed values, never by a range.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1028,7 +1059,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
 | `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
-| `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 42 tests + sim integration 9/9 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
+| `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 46 tests + sim integration 10/10 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |

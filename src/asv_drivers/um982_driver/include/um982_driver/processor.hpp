@@ -92,6 +92,8 @@ struct Health
   bool heading_valid{false};
   std::string heading_reason{"no heading yet"};
   uint8_t time_status{0};
+  uint16_t week{0};
+  bool time_usable{false};      ///< FINE (listed value) and a plausible week
   int leap_seconds{0};
   bool leap_valid{false};
   bool stamps_at_gnss_epoch{false};

@@ -62,9 +62,22 @@ enum class TimeStatus : uint8_t
   kFineSteering = 180,
   kSatTime = 200,
 };
+/// Name of a known status, or "?<value>" (e.g. "?255") for one outside the table.
+std::string timeStatusText(uint8_t status);
 const char * timeStatusName(uint8_t status);
-/// Epochs are GNSS time we can stamp with.
-inline bool timeIsFine(uint8_t status) {return status >= static_cast<uint8_t>(TimeStatus::kFine);}
+/// FINE or better, by an explicit list: a value outside the table is never trusted (E-016: our
+/// unit reported an unlisted status >= 160 at GPS week 1 before its first fix).
+inline bool timeIsFine(uint8_t status)
+{
+  switch (static_cast<TimeStatus>(status)) {
+    case TimeStatus::kFine: case TimeStatus::kFineBackupSteering:
+    case TimeStatus::kFineSteering: case TimeStatus::kSatTime: return true;
+    default: return false;
+  }
+}
+/// No real epoch is older than this (2024-02-04); before its first fix a receiver counts from
+/// GPS week 1 (seen on our unit), which would otherwise look like a valid epoch in 1980.
+constexpr uint16_t kMinPlausibleWeek = 2300;
 
 struct Header
 {
@@ -78,6 +91,8 @@ struct Header
   uint8_t version{0};
   uint8_t leap_seconds{0};
   uint16_t output_delay_ms{0};  ///< receiver's own delay between signal reception and output
+  /// The epoch is real GNSS time: FINE status and a plausible week.
+  bool epochUsable() const {return timeIsFine(time_status) && week >= kMinPlausibleWeek;}
 };
 
 /// Parse the 24-byte binary header (sync bytes included). No CRC check.

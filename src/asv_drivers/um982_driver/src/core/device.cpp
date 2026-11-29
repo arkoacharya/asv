@@ -198,15 +198,21 @@ std::vector<Frame> Um982Device::query(const std::string & cmd, std::chrono::mill
   return out;
 }
 
-std::vector<uint8_t> Um982Device::rawExchange(const std::string & cmd, std::chrono::milliseconds duration)
+std::vector<std::pair<int, std::vector<uint8_t>>> Um982Device::rawExchange(const std::string & cmd,
+  std::chrono::milliseconds duration)
 {
-  std::vector<uint8_t> out;
+  std::vector<std::pair<int, std::vector<uint8_t>>> out;
   port_.write(cmd + "\r\n");
-  const auto end = Clock::now() + duration;
+  const auto start = Clock::now();
+  const auto end = start + duration;
   uint8_t buf[4096];
   while (Clock::now() < end) {
-    const std::size_t n = port_.read(buf, sizeof(buf), 50ms);
-    out.insert(out.end(), buf, buf + n);
+    const std::size_t n = port_.read(buf, sizeof(buf), 20ms);
+    if (n > 0) {
+      const int ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+          Clock::now() - start).count());
+      out.emplace_back(ms, std::vector<uint8_t>(buf, buf + n));
+    }
   }
   framer_.reset();
   return out;
@@ -239,12 +245,20 @@ std::optional<std::string> Um982Device::readMode()
 
 std::optional<std::vector<LogEntry>> Um982Device::readLogList()
 {
+  auto isList = [](const Frame & f) {
+      return f.kind == Frame::Kind::kText && f.text.kind == TextKind::kUnicoreAscii &&
+             f.text.text.rfind("UNILOGLIST", 0) == 0;
+    };
   for (const auto & f : query("UNILOGLIST")) {
-    if (f.text.kind == TextKind::kUnicoreAscii && f.text.text.rfind("UNILOGLIST", 0) == 0) {
-      return parseLogList(f.text.text);
-    }
+    if (isList(f)) {return parseLogList(f.text.text);}
   }
-  return std::nullopt;
+  // The "$command ... OK" can come well before the list itself (E-016): keep waiting for it.
+  std::optional<std::vector<LogEntry>> found;
+  const auto end = Clock::now() + 2000ms;
+  while (!found && Clock::now() < end) {
+    poll(50ms, [&](Frame & f) {if (!found && isList(f)) {found = parseLogList(f.text.text);}});
+  }
+  return found;
 }
 
 std::string Um982Device::detectPort()

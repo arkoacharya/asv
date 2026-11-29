@@ -16,6 +16,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "um982_driver/framer.hpp"
@@ -106,7 +107,9 @@ public:
   std::vector<Frame> query(const std::string & cmd, std::chrono::milliseconds quiet = std::chrono::milliseconds(300));
   /// Send a command and return every byte that arrives for `duration`, unvalidated (bench
   /// tool: shows exactly what the receiver said when a reply does not parse).
-  std::vector<uint8_t> rawExchange(const std::string & cmd, std::chrono::milliseconds duration);
+  /// Each chunk comes with the milliseconds since the command was written.
+  std::vector<std::pair<int, std::vector<uint8_t>>> rawExchange(const std::string & cmd,
+    std::chrono::milliseconds duration);
   std::vector<ConfigLine> readConfig();
   std::optional<std::string> readMode();
   std::optional<std::vector<LogEntry>> readLogList();

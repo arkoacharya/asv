@@ -273,17 +273,28 @@ int main(int argc, char ** argv)
         std::printf("> %s\n", cmd.c_str());
         if (a.raw) {
           // Like 'cat -v': printable as is, CR as ^M, other bytes as <hh>; binary frames shown too.
+          // Each line starts with the ms (after the command) at which its first byte arrived.
           std::string line;
-          for (uint8_t c : dev.rawExchange(cmd, 1000ms)) {
-            if (c == '\n') {std::printf("  %s\n", line.c_str()); line.clear();} else if (c == '\r') {
-              line += "^M";
-            } else if (c >= 0x20 && c < 0x7F) {line += static_cast<char>(c);} else {
-              char hex[8];
-              std::snprintf(hex, sizeof(hex), "<%02x>", c);
-              line += hex;
+          int line_ms = -1;
+          for (const auto & [ms, chunk] : dev.rawExchange(cmd, 2000ms)) {
+            for (uint8_t c : chunk) {
+              if (line_ms < 0) {line_ms = ms;}
+              if (c == '\n') {
+                std::printf("  %5d ms  %s\n", line_ms, line.c_str());
+                line.clear();
+                line_ms = -1;
+              } else if (c == '\r') {
+                line += "^M";
+              } else if (c >= 0x20 && c < 0x7F) {
+                line += static_cast<char>(c);
+              } else {
+                char hex[8];
+                std::snprintf(hex, sizeof(hex), "<%02x>", c);
+                line += hex;
+              }
             }
           }
-          if (!line.empty()) {std::printf("  %s\n", line.c_str());}
+          if (!line.empty()) {std::printf("  %5d ms  %s\n", line_ms, line.c_str());}
           continue;
         }
         for (const auto & f : dev.query(cmd, 400ms)) {
@@ -354,7 +365,7 @@ int main(int argc, char ** argv)
           const auto out = proc.process(*m, f.rx_time_ns, transfer);
           if (st.first_ns == 0) {st.first_ns = f.rx_time_ns;}
           st.last_ns = f.rx_time_ns;
-          if (timeIsFine(m->header.time_status) && !std::holds_alternative<RecTime>(m->payload)) {++st.fine;}
+          if (m->header.epochUsable() && !std::holds_alternative<RecTime>(m->payload)) {++st.fine;}
           if (out.fix) {
             ++st.nav;
             st.pos_types[out.fix->pos_type]++;
@@ -390,7 +401,8 @@ int main(int argc, char ** argv)
       if (!a.quiet && std::chrono::steady_clock::now() >= next_print) {
         next_print += 1s;
         const auto & hl = proc.health();
-        std::printf("  time %-8s", timeStatusName(hl.time_status));
+        std::printf("  time %-8s", hl.time_usable ? timeStatusName(hl.time_status) :
+          (timeStatusText(hl.time_status) + " wk" + std::to_string(hl.week)).c_str());
         if (last_fix) {
           std::printf(" | pos %-12s sats %2u/%2u sig e/n/u %.2f/%.2f/%.2f m",
             posTypeName(last_fix->pos_type), last_fix->num_sats_used, last_fix->num_sats_tracked,
