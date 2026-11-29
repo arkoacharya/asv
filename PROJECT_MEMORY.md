@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 23:25 (Claude, T-103 chat: Jetson PPS facts; time script finds the UM982 PPS by name; pin pending checks)
+Last updated: 2026-11-29 23:50 (Claude, T-103 chat: PPS pin 7 (PAC.06) chosen, setup_um982_pps.sh written and tested on a copy; Jetson install next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -365,7 +365,7 @@ port), PPS numbered by network NTP (no internet on the water). Why: no extra dae
 network; without PPS the SHM source alone keeps the clock within a few ms. `refclock SHM
 0:perm=0666 refid GNSS` + `refclock PPS /dev/ppsN lock GNSS prefer` (PPS line only once
 the UM982's pps-gpio device exists, found by name); `scripts/setup_um982_time.sh`. PPS input: header GPIO via pps-gpio (pin
-pending, Q-016).
+pin 7 = PAC.06, `scripts/setup_um982_pps.sh`, Q-016).
 
 ---
 
@@ -485,6 +485,24 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: PPS pin and overlay script (Claude, T-103 chat)
+- Apon's `jetson_pps_info2.txt`: `/dev/pps0` is **"ktimer"** (the kernel's PPS test source,
+  pulses with no wire: chrony would have locked to it; the name lookup fixed earlier prevents
+  it); `__symbols__/gpio` = `/bus@0/gpio@2200000`; dtc present; jetson-io has no pin text to
+  grep (its table is in the device tree).
+- Pin: header pin 7 = PAC.06 (NVIDIA Jetson.GPIO table for Orin NX/Nano, line 144 = this
+  Jetson's gpioinfo line 144); DT spec `TEGRA234_MAIN_GPIO(AC, 6)` = 166 (kernel header).
+  Alternatives argued in `docs/sensors/um982.md` (Time: PPS and chrony).
+- New `scripts/setup_um982_pps.sh`: dry run by default; `--install` adds a boot entry
+  `um982pps` (primary + FDT + OVERLAYS) as DEFAULT, primary untouched, backup kept; `--remove`.
+  Tested in the sandbox on a copy of Apon's `extlinux.conf` with a fake device tree: dry run
+  as non-root, install, reinstall (one entry), remove (byte-identical), refusals (other board,
+  other carrier, no `__symbols__`, non-root install); the overlay applied with `fdtoverlay`
+  to a base tree gives `um982-pps { compatible = "pps-gpio"; gpios = <&gpio 166 0>; }`.
+- Not verified: that L4T R39.2.2's boot loader applies it (Jetson run), the FDT file name on
+  the Jetson (`/boot/dtb/kernel_*.dtb`; the script refuses if not exactly one), pulses (needs
+  the wire, the JST cable and a fix).
 
 ### 2026-11-29 · T-103: Jetson facts for PPS (Apon + Claude, T-103 chat)
 - Apon's `jetson_pps_info.txt`: "Jetson Orin Nano Engineering Reference Developer Kit Super",
@@ -1024,7 +1042,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
 | Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
 | Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 |resolved 2026-11-29: R4.10Build25623, HRPT00-S10C-P, FTDI FT230X with serial, USB-C = COM1, factory CONFIG in `docs/sensors/um982.md` |
-| Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | open |
+| Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | resolved 2026-11-29: header pin 7 (PAC.06) via `setup_um982_pps.sh` (extlinux entry + overlay); hardware check pending |
 | Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
 
@@ -1058,7 +1076,8 @@ Each item is a step with an exit check in the device's integration doc.
 - **UM982** (`docs/sensors/um982.md` steps 1-8): host setup (`/dev/asv/um982`, no conflicting
   udev rule); probe `--query` (firmware, port) and indoor PASS; outdoors on a stand: NARROW_INT,
   baseline within 5 cm, heading direction/turn/pitch-sign/cover checks; extrinsics measured,
-  ROS topics at rate, heading valid; chrony GNSS (SHM) then PPS `*` (pin + overlay pending);
+  ROS topics at rate, heading valid; chrony GNSS (SHM) then PPS `*` (pin 7 overlay: install and
+  check `um982-pps` exists; pulses need the wire + a fix);
   static 30-minute log (GNSS wander for the study); probe rate 10.0 Hz with a fix (indoors
   without satellites it read 9.6 Hz with 0 missing epochs: receiver pacing, 2026-11-29); heading study recordings (T-111); second
   port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
@@ -1114,7 +1133,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---

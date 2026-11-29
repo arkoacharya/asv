@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# UM982 PPS -> Jetson Orin Nano/NX dev kit header pin 7 (GPIO09, PAC.06) through the kernel's
+# pps-gpio driver (T-103, D-019). Creates /dev/ppsN named "um982-pps"; setup_um982_time.sh then
+# finds it by that name.
+#
+#   ./scripts/setup_um982_pps.sh             # dry run: checks, prints the overlay and the boot entry
+#   sudo ./scripts/setup_um982_pps.sh --install
+#   sudo ./scripts/setup_um982_pps.sh --remove   # back to the boot entry as it was
+#
+# What --install changes (nothing else):
+#   * /boot/um982-pps.dtbo                   the overlay (compiled here with dtc)
+#   * /boot/extlinux/extlinux.conf           a new entry "um982pps" = primary + FDT + OVERLAYS,
+#                                            made the default; "primary" is left untouched as the
+#                                            fallback (choose it on the serial console boot menu);
+#                                            the original is copied to extlinux.conf.before-um982-pps
+#
+# Wiring (only with both boards unpowered): ELT0213 J1 pin 9 (PPS, 3.3 V) -> header pin 7;
+# J1 pin 11 (GND) -> header pin 6 or 9. Nothing else. Never a 5 V signal on a header pin.
+#
+# Pin: from NVIDIA's Jetson.GPIO table for Orin NX/Nano (pin 7 = PAC.06, gpiochip0 line 144,
+# matches this Jetson's gpioinfo) and the kernel binding TEGRA234_MAIN_GPIO(AC, 6) = 20*8+6 = 166.
+#
+# Test hooks (CI/sandbox): DT_DIR (default /proc/device-tree), BOOT_DIR (default /boot), DTC.
+set -euo pipefail
+
+MODE="${1:-}"
+case "$MODE" in
+  ""|--dry-run) MODE=dry ;;
+  --install) MODE=install ;;
+  --remove) MODE=remove ;;
+  *) echo "usage: $0 [--dry-run|--install|--remove]" >&2; exit 2 ;;
+esac
+
+DT_DIR="${DT_DIR:-/proc/device-tree}"
+BOOT_DIR="${BOOT_DIR:-/boot}"
+DTC="${DTC:-dtc}"
+EXT="$BOOT_DIR/extlinux/extlinux.conf"
+BACKUP="$EXT.before-um982-pps"
+DTBO="$BOOT_DIR/um982-pps.dtbo"
+LABEL="um982pps"
+GPIO_SPEC=166          # TEGRA234_MAIN_GPIO(AC, 6): header pin 7
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+if [[ "$MODE" != dry && $EUID -ne 0 && -z "${ALLOW_NONROOT:-}" ]]; then
+  fail "--install/--remove need sudo"
+fi
+
+if [[ "$MODE" == remove ]]; then
+  [[ -f "$BACKUP" ]] || fail "no $BACKUP: nothing to restore"
+  cp "$BACKUP" "$EXT"
+  rm -f "$DTBO"
+  echo "== restored $EXT from $BACKUP and removed $DTBO; reboot to take effect"
+  exit 0
+fi
+
+# ---- checks: every one must pass before anything is written --------------------------------
+model="$(tr -d '\0' < "$DT_DIR/model" 2>/dev/null || true)"
+compat="$(tr '\0' '\n' < "$DT_DIR/compatible" 2>/dev/null | head -1 || true)"
+echo "== board: ${model:-?}  (compatible: ${compat:-?})"
+[[ "$model" == *"Orin Nano"* || "$model" == *"Orin NX"* ]] ||
+  fail "this overlay is for the Orin Nano/NX dev kit header; this board is '$model'"
+[[ "$compat" == nvidia,p3768-0000+p3767-* || "$compat" == nvidia,p3509-0000+p3767-* ]] ||
+  fail "unexpected compatible '$compat' (pin 7 = PAC.06 is only checked for p3768/p3509 carriers)"
+gsym="$(tr -d '\0' < "$DT_DIR/__symbols__/gpio" 2>/dev/null || true)"
+[[ "$gsym" == "/bus@0/gpio@2200000" ]] ||
+  fail "device tree has no __symbols__/gpio at /bus@0/gpio@2200000 (got '${gsym:-none}'): overlays cannot reference it"
+command -v "$DTC" >/dev/null || fail "dtc missing: sudo apt install device-tree-compiler"
+[[ -f "$EXT" ]] || fail "$EXT not found"
+mapfile -t dtbs < <(ls "$BOOT_DIR"/dtb/kernel_*.dtb 2>/dev/null || true)
+[[ ${#dtbs[@]} -eq 1 ]] ||
+  fail "expected exactly one $BOOT_DIR/dtb/kernel_*.dtb for the FDT line, found ${#dtbs[@]}: ${dtbs[*]:-none}"
+FDT="${dtbs[0]#"$BOOT_DIR"}"; FDT="/boot$FDT"
+grep -q "^LABEL $LABEL\$" "$EXT" && echo "   note: entry '$LABEL' already exists; it will be rewritten"
+if [[ -e /sys/class/gpio ]] && command -v gpioinfo >/dev/null 2>&1; then
+  pin_state="$(gpioinfo 2>/dev/null | grep -F '"PAC.06"' || true)"
+  echo "== PAC.06 now: ${pin_state:-not listed}"
+  if [[ "$pin_state" == *"[used]"* && "$pin_state" != *"um982-pps"* ]]; then
+    fail "PAC.06 (header pin 7) is already used by something else"
+  fi
+fi
+
+# ---- the overlay ---------------------------------------------------------------------------
+read -r -d '' DTS <<EOF || true
+/dts-v1/;
+/plugin/;
+
+/ {
+	overlay-name = "UM982 PPS on header pin 7";
+	compatible = "$compat";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			um982-pps {
+				compatible = "pps-gpio";
+				gpios = <&gpio $GPIO_SPEC 0>;	/* PAC.06, active high: UM982 PPS rising edge */
+				status = "okay";
+			};
+		};
+	};
+};
+EOF
+
+# ---- the boot entry: a copy of "primary" plus FDT + OVERLAYS -------------------------------
+primary="$(awk '/^LABEL /{p=($2=="primary")} p' "$EXT")"
+[[ -n "$primary" ]] || fail "no 'LABEL primary' entry in $EXT"
+grep -qE '^\s*(FDT|OVERLAYS)\s' <<<"$primary" &&
+  fail "'primary' already has FDT/OVERLAYS (another overlay set up?): merge by hand"
+entry="$(sed -e "s/^LABEL primary\$/LABEL $LABEL/" \
+             -e 's/^\(\s*MENU LABEL\).*/\1 primary kernel + UM982 PPS (header pin 7)/' <<<"$primary" |
+         sed -e '/^\s*$/d' -e '/^\s*#/d')"   # keys only: comments after the entry are not part of it
+entry="$entry"$'\n'"      FDT $FDT"$'\n'"      OVERLAYS /boot/um982-pps.dtbo"
+
+echo "== overlay source:"; sed 's/^/     /' <<<"$DTS"
+echo "== new boot entry (made DEFAULT; 'primary' stays as the fallback):"; sed 's/^/     /' <<<"$entry"
+
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+printf '%s\n' "$DTS" > "$tmp/um982-pps.dts"
+"$DTC" -@ -q -I dts -O dtb -o "$tmp/um982-pps.dtbo" "$tmp/um982-pps.dts" || fail "dtc could not compile the overlay"
+echo "== overlay compiles ($(stat -c %s "$tmp/um982-pps.dtbo") bytes)"
+
+if [[ "$MODE" == dry ]]; then
+  echo "== dry run: nothing written. Install with: sudo $0 --install"
+  exit 0
+fi
+
+# ---- install --------------------------------------------------------------------------------
+[[ -f "$BACKUP" ]] || cp "$EXT" "$BACKUP"
+install -m 0644 "$tmp/um982-pps.dtbo" "$DTBO"
+# Drop an earlier um982pps entry, append the new one, make it the default.
+awk -v L="$LABEL" '/^LABEL /{skip=($2==L)} !skip' "$EXT" > "$tmp/ext"
+printf '\n%s\n' "$entry" >> "$tmp/ext"
+sed -i "s/^DEFAULT .*/DEFAULT $LABEL/" "$tmp/ext"
+install -m 0644 "$tmp/ext" "$EXT"
+echo "== installed $DTBO; $EXT now boots '$LABEL' (backup: $BACKUP)"
+echo "   Reboot, then check:"
+echo "     cat /sys/class/pps/pps*/name        # one of them: um982-pps"
+echo "     gpioinfo | grep PAC.06              # used by um982-pps"
+echo "   Undo: sudo $0 --remove && sudo reboot"
