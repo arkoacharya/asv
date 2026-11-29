@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 01:15 (Claude, T-103 chat: odm-data copy failed on the Jetson: find did not follow the /proc/device-tree symlink; fixed)
+Last updated: 2026-11-30 01:25 (Claude, T-103 chat: PPS overlay verified clean on the Jetson; wire + fix next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -485,6 +485,16 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: PPS overlay verified clean on the Jetson (Apon + Claude)
+- Apon, 23:40, after `d478f99` (remove, reboot, install, reboot): `--verify`: `/dev/pps1`
+  `um982-pps.-1` (pps0 ktimer), PAC.06 used by um982-pps, 25W before and after, overlay
+  carries odm-data, **live device tree differs from the boot loader's own only by the
+  um982-pps node**, PCIe/USB/network devices same. Step 5 overlay part: PASS (MEASURED).
+- Left (needs the JST SH cable, antennas, a fix): wire J1 pin 9 -> header pin 7, pin 11 ->
+  pin 6; `sudo ppstest /dev/pps1`; `sudo ./scripts/setup_um982_time.sh` (finds um982-pps by
+  name); `chronyc sources` PPS `*`. After any L4T update: rerun `--verify` (the FDT file is
+  the packaged one; an update replaces it and the overlay must still apply).
 
 ### 2026-11-29 · T-103: PPS overlay on the Jetson; odm-data lost with FDT, fixed (Apon + Claude)
 - Apon installed and rebooted (23:19). `--verify`: `/dev/pps1` named `um982-pps.-1` (pps0 =
@@ -1122,7 +1132,8 @@ Each item is a step with an exit check in the device's integration doc.
   udev rule); probe `--query` (firmware, port) and indoor PASS; outdoors on a stand: NARROW_INT,
   baseline within 5 cm, heading direction/turn/pitch-sign/cover checks; extrinsics measured,
   ROS topics at rate, heading valid; chrony GNSS (SHM) then PPS `*` (pin 7 overlay: install and
-  check `um982-pps` exists; pulses need the wire + a fix);
+  overlay verified 2026-11-29 (/dev/pps1); pulses need the wire + a fix; rerun `--verify` after
+  every L4T update);
   static 30-minute log (GNSS wander for the study); probe rate 10.0 Hz with a fix (indoors
   without satellites it read 9.6 Hz with 0 missing epochs: receiver pacing, 2026-11-29); heading study recordings (T-111); second
   port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
