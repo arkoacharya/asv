@@ -11,6 +11,7 @@
 
   <exec_depend>asv_description</exec_depend>
   <exec_depend>vn200_driver</exec_depend>
+  <exec_depend>um982_driver</exec_depend>
   <exec_depend>attitude_tf</exec_depend>
   <exec_depend>oak_tools</exec_depend>  <!-- pulls in depthai_ros_driver_v3 -->
   <exec_depend>component_runner</exec_depend>

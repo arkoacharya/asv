@@ -1,0 +1,40 @@
+# UM982 driver parameters for this hull (docs/sensors/um982.md).
+# The baseline length is NOT set here: the launch file computes it from the gnss_main and
+# gnss_aux positions in extrinsics.yaml, so the URDF and the heading check can never disagree.
+
+/**/um982:
+  ros__parameters:
+    port: /dev/asv/um982            # udev symlink (scripts/setup_um982_host.sh)
+    baud: 115200                    # 10 Hz position + heading use ~20% of it; 20 Hz ~39%
+    receiver_port: ""               # "" = detect which receiver port (COM1/2/3) the USB-C is on
+
+    rates:
+      position_hz: 10.0             # BESTNAVB: position + Doppler velocity (receiver max 20)
+      heading_hz: 10.0              # UNIHEADINGB
+      time_hz: 1.0                  # RECTIMEB: leap seconds, clock status
+
+    # Settings the driver owns. Each is written only if the receiver does not already have it,
+    # then saved once (SAVECONFIG). Logs on our own port are never saved on their own account.
+    settings:
+      apply: true
+      persist_if_changed: true
+      rover_mode: "MODE ROVER UAV"  # factory default; argued in the doc ("Dynamics model")
+      pps: "CONFIG PPS ENABLE GPS POSITIVE 500000 1000 0 0"   # rising edge on the second, 500 ms wide
+      heading_length: true          # tell the heading engine the measured baseline length
+
+    # C-005: heading is valid only at NARROW_INT and with the receiver's own baseline length
+    # within this of the tape-measured one.
+    baseline_tolerance_m: 0.05      # tape (+/-1 cm) + phase centres (+/-1-2 cm) + margin
+    require_baseline: true
+    max_heading_stddev_deg: 1.0
+
+    time_source: auto               # GNSS epoch while the host clock agrees with GNSS (chrony + PPS);
+                                    # otherwise the epoch mapped into host time (never seconds off)
+    disciplined_threshold_ms: 20.0
+    chrony_shm_unit: 0              # coarse GNSS time to chrony's 'refclock SHM 0'; -1 = off
+
+    frame_id: gnss_main
+    velocity_frame_id: enu
+    stale_timeout_s: 0.5
+    reconnect_timeout_s: 3.0
+    realtime_priority: 0

@@ -50,6 +50,15 @@ jobs:
           chmod -R a+rX /tmp/vn200_it
           su ci -c "cd /tmp && python3 /tmp/vn200_it/test/sim_integration.py --probe /tmp/vn200_it/vn200_probe"
 
+      - name: UM982 simulator integration (non-root, like the Jetson)
+        run: |
+          id ci >/dev/null 2>&1 || useradd -m ci
+          mkdir -p /tmp/um982_it
+          cp build/um982_driver/um982_probe /tmp/um982_it/
+          cp -r src/asv_drivers/um982_driver/test src/asv_drivers/um982_driver/tools /tmp/um982_it/
+          chmod -R a+rX /tmp/um982_it
+          su ci -c "cd /tmp && python3 /tmp/um982_it/test/sim_integration.py --probe /tmp/um982_it/um982_probe"
+
       - name: Upload test logs
         if: failure()
         uses: actions/upload-artifact@v4

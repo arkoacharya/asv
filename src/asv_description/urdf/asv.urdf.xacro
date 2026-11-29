@@ -41,6 +41,14 @@
   <xacro:fixed_frame name="vn200_link"/>
   <xacro:fixed_frame name="vn200_gnss"/>
 
+  <!-- UM982 antenna phase centres (T-103): heading is the direction gnss_main -> gnss_aux. -->
+  <xacro:if value="${'gnss_main' in ext}">
+    <xacro:fixed_frame name="gnss_main"/>
+  </xacro:if>
+  <xacro:if value="${'gnss_aux' in ext}">
+    <xacro:fixed_frame name="gnss_aux"/>
+  </xacro:if>
+
   <!-- OAK-D LR, if this hull's extrinsics list it (frames: oak_link, oak_*_camera_optical_frame). -->
   <xacro:include filename="$(find asv_description)/urdf/oak_d_lr.urdf.xacro"/>
   <xacro:if value="${'oak_link' in ext}">

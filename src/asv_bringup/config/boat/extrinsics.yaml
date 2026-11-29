@@ -9,9 +9,14 @@
 #               printed x-axis forward; if its label faces up and x points to the bow, rpy = 0.
 #   vn200_gnss  phase centre of the antenna feeding the VN-200 (centre of the antenna top).
 #   oak_link    front of the OAK-D LR's centre lens; see the block at the end.
+#   gnss_main   phase centre of the UM982's MASTER antenna (the one on its ANT1 connector).
+#   gnss_aux    phase centre of the UM982's SLAVE antenna (ANT2). The UM982 heading is the
+#               direction gnss_main -> gnss_aux; their distance is the baseline the driver
+#               checks the receiver against (C-005). Measure centre to centre with a tape.
 #
 # Set measured: true after measuring. Until then the launch file will not program the
 # antenna offset into the VN-200 (a wrong lever arm is worse than none).
+# An entry may carry its own 'measured:' (gnss_main, gnss_aux do), which overrides this one.
 measured: false
 
 hull:
@@ -36,3 +41,16 @@ vn200_gnss:
 oak_link:
   xyz: [0.45, 0.00, 0.60]
   rpy: [0.0, 0.14, 0.0]      # 8 deg down
+
+# UM982 antennas (T-103). PLACEHOLDERS (GUESS): a 1.0 m fore-aft baseline on the centreline,
+# ANT1 aft, ANT2 forward, so the heading points to the bow. Replace with tape measurements and
+# set measured: true on both; until then the driver never marks heading valid.
+gnss_main:
+  xyz: [-0.50, 0.00, 0.70]
+  rpy: [0.0, 0.0, 0.0]
+  measured: false
+
+gnss_aux:
+  xyz: [0.50, 0.00, 0.70]
+  rpy: [0.0, 0.0, 0.0]
+  measured: false

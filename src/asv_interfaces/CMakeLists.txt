@@ -10,6 +10,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/InertialStatus.msg"
   "msg/StreamStatus.msg"
   "msg/CameraStatus.msg"
+  "msg/GnssHeading.msg"
+  "msg/GnssStatus.msg"
   DEPENDENCIES std_msgs
 )
 

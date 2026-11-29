@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 02:30 (Claude, T-101 chat: T-103 handed to its own chat; VN-200 outdoor checks later)
+Last updated: 2026-11-29 16:40 (Claude, T-103 chat: UM982 driver, probe, simulator, interfaces, URDF frames, host + chrony scripts; sim-verified, bench next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -68,7 +68,7 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | Autopilot | CUAV Pixhawk V6X, ArduPilot Rover | Ethernet MAVLink (MAVROS) | Thruster mixing, RC takeover, failsafes | in hand |
 | Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
 | IMU / attitude | VectorNav VN-200, own GNSS antenna | USB-serial, 921600 | Roll, pitch, rates, acceleration; yaw + magnetometer logged, not fused (D-004) | code done incl. magnetometer, sim PASS; bring-up on the Jetson in progress (T-101) |
-| GNSS + heading | Unicore UM982, two antennas, PPS | Serial (+ 2nd port to Pixhawk), PPS to GPIO | Position, Doppler velocity, dual-antenna heading, time | next (T-103) |
+| GNSS + heading | Unicore UM982 on a GNSS.STORE ELT0213r1 board, two antennas (being bought), PPS | USB-C (bridge to COM1, to confirm); J1 JST: COM2 to Pixhawk, PPS to a Jetson GPIO | Position, Doppler velocity, dual-antenna heading, time | code done, sim PASS; bench next (T-103) |
 | Camera | Luxonis OAK-D LR (USB or PoE: Q-008) | USB 3 | Colour 1920x1200@30 (H.265), stereo 1280x800@15 | code done, sim PASS; not yet run on hardware |
 | LiDAR | Livox Mid-360, mounted upside down | Ethernet | Obstacles, buoy and dock geometry | planned (T-104) |
 | RC | Transmitter + ExpressLRS receiver (confirm: Q-014) | to Pixhawk | Manual control, takeover switch | to verify |
@@ -123,6 +123,14 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   VN-200 `sim_integration.py` PASS (clean, magnetometer, corrupted). On the Jetson: steps 0-2
   bench bring-up done 2026-11-29 (steps 0, 1, 2, 4 on the real unit; see execution log
   for what is deferred: roll sign, outdoor INS/GNSS, bench bag, magnetometer calibration).
+- **UM982 (T-103, 2026-11-29, own chat):** `um982_driver` written to the driver pattern
+  (binary BESTNAV/UNIHEADING/RECTIME, CRC32 framer, epoch stamps with host-clock fallback,
+  C-005 heading rules, owned settings written only on change, chrony SHM time feed), probe,
+  simulator (models refusals), bag report; `GnssHeading`/`GnssStatus`; `gnss_main`/`gnss_aux`
+  in URDF and extrinsics (placeholders); `um982.launch.py`; host + chrony scripts. Sandbox:
+  um982_driver 42 tests, repo 182 tests 0 failures; `sim_integration.py` 9/9 PASS as non-root;
+  `record_vn200.sh` records `/um982/*` with the VN-200 topics. Waiting on the Jetson: command
+  output (firmware, USB bridge, COM port, GPIO table), antennas (being bought), PPS wiring.
 - **Next up (Apon, 2026-11-29):** T-103 UM982 driver + PPS/chrony in its **own chat** (it
   leads T-103); the T-101 chat resumes later with the VN-200 outdoor checks (fix, INS
   TRACKING, bench bag, roll sign, magnetometer calibration once mounted). Then T-102 loose
@@ -169,7 +177,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | next: own chat (2026-11-29) | C-005 rules; host scripts |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS 2026-11-29; left: Jetson steps 1-3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
@@ -342,6 +350,23 @@ issues/projects (not readable by chats without GitHub). Why: one read gives any 
 state; git history shows every change; `tools/check_repo.py` keeps IDs consistent; the archive
 keeps it short.
 
+### D-018 · Our own UM982 driver: binary logs, GNSS-epoch stamps, C-005 heading rules
+2026-11-29 (T-103). Alternatives: `nmea_navsat_driver` (no sigmas, no heading quality,
+arrival stamps), community UM982 drivers (NMEA/ASCII, arrival stamps, no baseline check).
+Why: the heading rules (NARROW_INT + baseline length) and epoch timestamps are what make the
+sensor safe to fuse. Binary BESTNAV + UNIHEADING + RECTIME (CRC32, fixed layouts checked
+against real captures); stamps at the GNSS epoch, mapped into host time only while the host is
+not disciplined (|offset| > 20 ms); the driver owns its port's logs, `MODE ROVER UAV`, PPS and
+the heading length, written only on change and saved only when verified. Doc: `docs/sensors/um982.md`.
+
+### D-019 · GNSS time through chrony: SHM from our driver + PPS locked to it
+2026-11-29 (T-103). Alternatives: systemd-timesyncd (no refclocks), gpsd (needs our serial
+port), PPS numbered by network NTP (no internet on the water). Why: no extra daemon and no
+network; without PPS the SHM source alone keeps the clock within a few ms. `refclock SHM
+0:perm=0666 refid GNSS` + `refclock PPS /dev/pps0 lock GNSS prefer` (PPS line only once
+`/dev/pps0` exists); `scripts/setup_um982_time.sh`. PPS input: header GPIO via pps-gpio (pin
+pending, Q-016).
+
 ---
 
 ## 8. Plan changes
@@ -442,11 +467,50 @@ matched by timestamp, so fewer depth frames cost little. Changed: `config/boat/o
 (`stereo.i_fps 10`, monitor `expected_hz [30, 10]`, `age_error_ms 400`), probe defaults
 (`--depth-fps 10`, depth latency warn 220 / fail 300 ms), `docs/sensors/oak_d_lr.md`.
 
+### C-015 · Pixhawk UM982 port: `GPS_AUTO_CONFIG 0`, COM2 set up once from the Jetson
+2026-11-29 (T-103, plan; checked in Phase 2). ArduPilot's Unicore driver (master 2026-11) with
+auto-config on sends every 15 s `MODE MOVINGBASE`, `CONFIG HEADING FIXLENGTH`, `CONFIG
+UNDULATION AUTO`, log requests, and `SAVECONFIG` once: receiver-wide settings that would fight
+our driver's. Plan: `GPS1_TYPE 25`, `GPS_AUTO_CONFIG 0`, COM2 at 230400 with `AGRICA` +
+`UNIHEADINGA` at 5 Hz written once with `um982_probe --send`. Affects T-201, T-103 step 8.
+
+### C-016 · Per-entry `measured:` in extrinsics.yaml; UM982 antenna frames
+2026-11-29 (T-103). `gnss_main` (ANT1) and `gnss_aux` (ANT2) added (GUESS placeholders, 1.0 m
+fore-aft baseline) with their own `measured: false`, which overrides the file-level flag; the
+URDF adds the frames when present; `um982.launch.py` passes the baseline length only when both
+are measured. The VN-200 launch still uses the file-level flag (unchanged).
+
 ---
 
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: UM982 driver, probe, simulator, interfaces; sim-verified (Claude, T-103 chat)
+- Apon: board GNSS.STORE ELT0213r1 (UM982), USB-C to the Jetson, unused (factory settings),
+  antennas being bought, nothing wired. Datasheet (J1): pin 5/6 COM2 RX/TX, 9 PPS, 10 EVENT,
+  11 GND, 12 +5 V -> COM2 to the Pixhawk; USB-C = COM1 expected (driver detects it).
+- Written: `um982_driver` (core, node, probe with `--scan/--query/--send/--apply-settings`,
+  simulator, bag report, 42 unit tests incl. two real UM98x frames from pyunigps test data and
+  the manual's CRC example), `GnssHeading` + `GnssStatus` (`asv_interfaces`, shared: new files
+  only), `gnss_main`/`gnss_aux` (shared: `extrinsics.yaml`, `extrinsics_example.yaml`,
+  `asv.urdf.xacro`, C-016), `um982.launch.py` + `config/boat/um982.yaml`, `sensors.launch.py`
+  includes it (shared), `asv_bringup` exec_depend, udev template, `scripts/setup_um982_host.sh`,
+  `scripts/setup_um982_time.sh`, CI step running the UM982 sim integration as non-root (shared:
+  `.github/workflows/ci.yaml`), `docs/sensors/um982.md` (bring-up 0-8, troubleshooting, design
+  decisions). vn200_driver untouched (its serial port class was copied, not shared).
+- Verified in the sandbox: repo 182 tests, 0 failures; `sim_integration.py` 9/9 PASS as root
+  and as a non-root user (clean link exact to float precision with stamps = epochs, flash
+  written once then never, corrupted link, COM2 at 460800 detected and switched, 20 Hz refused
+  in the receiver's words, wrong baseline -> never valid with the reason, host clock 1.5 s off
+  -> stamps follow host, hidden CONFIG item not saved, indoors PASS); `um982.launch.py
+  sim:=true` and `sensors.launch.py sim:=true`: fix/heading/velocity 10 Hz, status 5, time 1,
+  heading valid, diagnostics OK; `record_vn200.sh t103_sim /um982/...` recorded 20 topics incl.
+  `/um982/heading` (GnssHeading decoded); bag report runs on it. Setup script tested with
+  stubbed udevadm (CH340 without serial -> USB-path rule; flags a CH340 rule left over).
+- Found while reading ArduPilot: auto-config rewrites receiver-wide settings every 15 s -> C-015.
+- Left: Apon runs the identification commands on the Jetson (firmware, USB bridge, COM port,
+  udev leftovers, GPIO table); then steps 1-3; PPS pin + pps-gpio overlay; steps 4-7.
 
 ### 2026-11-29 · T-101: bench bring-up closed for now (Apon)
 - Apon skips the re-recorded bench bag (indoors). Verified on the real unit over USB on the
@@ -814,6 +878,12 @@ cannot carry; `sim_integration.py` checks port 2 and the refusal. Status: fixed 
 recheck on the Jetson. Lesson: a simulator that is more permissive than the device hides
 configuration bugs; model the device's refusals, not only its happy path.
 
+### E-014 · Sandbox: `colcon build --symlink-install` fails for Python packages in RoboStack
+Observed 2026-11-29 (T-103 sandbox): `oak_tools` failed with `error: option --editable not
+recognized` (setuptools in the conda env); `attitude_tf` aborted with it. Fix: build without
+`--symlink-install` in the sandbox (as `CLAUDE.md` section 3 shows). Status: workaround,
+sandbox only; the Jetson uses apt's setuptools. Lesson: follow the sandbox recipe literally.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -836,6 +906,10 @@ Learned by us or seen in other teams' code. Check new work against this list.
 15. Testing device code as root: root bypasses tty exclusive mode and file permissions, so
     permission bugs only show on the boat (E-012). Run hardware-facing tests as a normal user.
 16. A simulator more permissive than the device (E-013): model what the device refuses.
+17. A second master of receiver-wide settings: ArduPilot's GPS auto-config rewrites the UM982's
+    mode and saves its config every 15 s (C-015). One owner per setting.
+18. USB-serial bridges without a serial number (CH340): a vendor:product udev rule claims every
+    such adapter; name them by USB port path (`setup_um982_host.sh`).
 
 ---
 
@@ -857,6 +931,10 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
 | Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
+| Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 | open |
+| Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | open |
+| Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
+| Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
 
 ---
 
@@ -885,8 +963,12 @@ Each item is a step with an exit check in the device's integration doc.
   `/vn200/mag_uncompensated`, check |B| constant within ~5 %. Needed before T-111.
 - **Jetson udev leftovers:** moved aside 2026-11-29, `/dev/ttyUSB0` now `crw-rw----` (done);
   recheck before T-103 that no rule claims the UM982's adapter.
-- **UM982:** PPS wired to a Jetson GPIO and selected by chrony; heading at NARROW_INT with the
-  measured baseline; static 30-minute log (GNSS wander for the study); second port feeding the Pixhawk.
+- **UM982** (`docs/sensors/um982.md` steps 1-8): host setup (`/dev/asv/um982`, no conflicting
+  udev rule); probe `--query` (firmware, port) and indoor PASS; outdoors on a stand: NARROW_INT,
+  baseline within 5 cm, heading direction/turn/pitch-sign/cover checks; extrinsics measured,
+  ROS topics at rate, heading valid; chrony GNSS (SHM) then PPS `*` (pin + overlay pending);
+  static 30-minute log (GNSS wander for the study); heading study recordings (T-111); second
+  port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
 - **Pixhawk / RC:** OmniX motor order and directions (Motor Test, T-208); override switch
   (RCx_OPTION=46); override timeout stops the boat; ELRS failsafe detected (T-207).
@@ -914,15 +996,15 @@ Checked against the repo on 2026-11-27.
 
 | Path | Package | Status | Phase | Notes |
 | --- | --- | --- | --- | --- |
-| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus` |
-| `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`) |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
+| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus` |
+| `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `sensors.launch.py`, `config/boat/extrinsics.yaml`, udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
 | `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
-| `src/asv_drivers/um982_driver` | `um982_driver` | skeleton | 1 | next: T-103 |
+| `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 42 tests + sim integration 9/9 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
@@ -939,7 +1021,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---
@@ -949,7 +1031,7 @@ Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `reco
 - Architecture (live, claude.ai): <https://claude.ai/code/artifact/c3e9cd4c-beee-4148-a70a-d5ccae41f9ed>;
   snapshot in `docs/architecture/ARCHITECTURE.md`; PDF in the Project files
   (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
-- Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`).
+- Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md`, `docs/sensors/um982.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`, `claude/um982-integration.md`).
 - Getting started (zero to first water run): `docs/GETTING_STARTED.md`.
 - Repository: <https://github.com/arkoacharya/asv>.
 - This file's mirror (claude.ai Project doc): `claude/project-memory.md`.

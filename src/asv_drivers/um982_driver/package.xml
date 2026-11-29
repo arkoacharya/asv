@@ -2,12 +2,29 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>um982_driver</name>
-  <version>0.0.1</version>
-  <description>Unicore UM982 dual-antenna GNSS driver: position, Doppler velocity, dual-antenna heading, receiver health. Skeleton: see README.md.</description>
+  <version>0.1.0</version>
+  <description>
+    Unicore UM982 dual-antenna GNSS driver: Unicore binary logs with CRC resync, every solution
+    stamped at its GNSS epoch, dual-antenna heading valid only at NARROW_INT with the baseline
+    length checked, receiver sigmas, verified configuration, coarse GNSS time to chrony for PPS.
+    Includes um982_probe (no-ROS bench tool) and um982_sim.py (fake UM982 on a pty).
+  </description>
   <maintainer email="arkoach01@gmail.com">Apon</maintainer>
-  <license>TBD</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>diagnostic_updater</depend>
+  <depend>asv_interfaces</depend>
+
+  <exec_depend>python3</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

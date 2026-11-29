@@ -5,7 +5,7 @@
 
 In simulation the VN-200 simulator's wave motion drives attitude_tf, so the fake camera's
 horizon (and horizon_ae's exposure band) rock with the same waves the IMU reports.
-Sensors are added here as they are integrated (UM982, Mid-360, MAVROS next).
+Sensors are added here as they are integrated (Mid-360, MAVROS next).
 """
 
 import os
@@ -40,5 +40,6 @@ def generate_launch_description():
                  Command(["xacro ", xacro_file, " extrinsics:=", extrinsics]), value_type=str)}],
              output="screen"),
         include("vn200.launch.py"),
+        include("um982.launch.py"),
         include("oak.launch.py", sim_attitude="external", rviz=LaunchConfiguration("rviz")),
     ])

@@ -21,3 +21,11 @@ vn200_gnss:
 oak_link:
   xyz: [0.45, 0.00, 0.60]
   rpy: [0.0, 0.14, 0.0]      # 8 deg down
+
+# UM982 antennas: gnss_main = ANT1 (master), gnss_aux = ANT2 (slave); heading is main -> aux.
+gnss_main:
+  xyz: [-0.50, 0.00, 0.70]
+  rpy: [0.0, 0.0, 0.0]
+gnss_aux:
+  xyz: [0.50, 0.00, 0.70]
+  rpy: [0.0, 0.0, 0.0]

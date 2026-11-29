@@ -1,0 +1,5 @@
+# Unicore UM982 board (GNSS.STORE ELT0213) on its USB-C cable -> /dev/asv/um982
+# Installed by scripts/setup_um982_host.sh, which fills in the USB-serial bridge's IDs and either
+# its serial number or, for bridges without one (CH340 and friends), the physical USB port path.
+# The match is never "every adapter of this chip type" (lesson from the leftover rules, T-101).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="@VENDOR@", ATTRS{idProduct}=="@PRODUCT@", @MATCH@, SYMLINK+="asv/um982", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
