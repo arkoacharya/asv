@@ -154,9 +154,11 @@ fi
 # config) to its own tree but not to an FDT from /boot (seen 2026-11-29: missing after the
 # first install). Copy it into the overlay so the tree the kernel gets is the same as before.
 ODM_FRAG=""
-odm_dir="$(find "$DT_DIR" -maxdepth 3 -type d -name odm-data 2>/dev/null | head -1 || true)"
+# Trailing slash: /proc/device-tree is a symlink, and find does not enter a symlinked start
+# point without it (the first Jetson install found nothing because of this).
+odm_dir="$(find "$DT_DIR/" -maxdepth 3 -type d -name odm-data 2>/dev/null | head -1 || true)"
 if [[ -n "$odm_dir" ]]; then
-  parent="${odm_dir#"$DT_DIR"}"; parent="${parent%/odm-data}"; parent="${parent:-/}"
+  parent="${odm_dir#"$DT_DIR/"}"; parent="/${parent%odm-data}"; parent="${parent%/}"; parent="${parent:-/}"
   props=""
   for f in "$odm_dir"/*; do
     [[ -f "$f" ]] || continue
@@ -171,6 +173,8 @@ if [[ -n "$odm_dir" ]]; then
   for part in "${parts[@]}"; do [[ -n "$part" ]] && { open_n+="$part { "; close_n+="}; "; }; done
   ODM_FRAG=$'\n\tfragment@1 {\n\t\ttarget-path = "/";\n\t\t__overlay__ {\n\t\t\t'"$open_n"$'odm-data {\n'"$props"$'\t\t\t}; '"$close_n"$'\n\t\t};\n\t};\n'
   echo "== odm-data found at ${parent%/}/odm-data: copied into the overlay"
+else
+  echo "   WARN: no odm-data node in the live tree ($DT_DIR): nothing to carry over"
 fi
 
 # ---- the overlay ---------------------------------------------------------------------------
