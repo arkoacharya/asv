@@ -496,8 +496,11 @@ Newest first.
   first-to-last span, so it cannot tell dropped epochs from a gap at start. Added a count of
   missing epochs and the largest gap from the receiver's own epoch counter. Sim integration
   10/10 PASS.
-- Left: rerun once to read the missing-epoch count; PPS pin + overlay (Jetson GPIO info asked);
-  steps 3-8 when the antennas arrive.
+- Rerun 22:52: 0 bytes discarded, **0 missing epochs, largest gap 100 ms**, still 9.6 Hz: 191
+  epochs 100 ms apart by the receiver's counter (19.0 s) arrived over ~19.9 s of host time.
+  So before a fix the receiver paces its epochs ~4-5 % slower than it labels them (free-running,
+  no satellites). Not a driver fault; to check outdoors with a fix (step 3: expect 10.0 Hz).
+- Left: PPS pin + overlay (Jetson GPIO info asked); steps 3-8 when the antennas arrive.
 
 ### 2026-11-29 · T-103: bench step 2 first run; E-016 fixed (Claude, T-103 chat)
 - Apon, Jetson, after E-015: `--query` reads identity, the full factory CONFIG (17 items +
@@ -1043,7 +1046,8 @@ Each item is a step with an exit check in the device's integration doc.
   udev rule); probe `--query` (firmware, port) and indoor PASS; outdoors on a stand: NARROW_INT,
   baseline within 5 cm, heading direction/turn/pitch-sign/cover checks; extrinsics measured,
   ROS topics at rate, heading valid; chrony GNSS (SHM) then PPS `*` (pin + overlay pending);
-  static 30-minute log (GNSS wander for the study); heading study recordings (T-111); second
+  static 30-minute log (GNSS wander for the study); probe rate 10.0 Hz with a fix (indoors
+  without satellites it read 9.6 Hz with 0 missing epochs: receiver pacing, 2026-11-29); heading study recordings (T-111); second
   port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
 - **Pixhawk / RC:** OmniX motor order and directions (Motor Test, T-208); override switch
