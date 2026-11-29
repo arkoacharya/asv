@@ -16,6 +16,7 @@
 #include <limits.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -126,6 +127,43 @@ LogFn printer(bool quiet)
          };
 }
 
+/// USB vendor:product of a tty, or "" (walks up sysfs from /sys/class/tty/<name>/device).
+std::string usbId(const std::string & resolved)
+{
+  const std::string name = resolved.substr(resolved.find_last_of('/') + 1);
+  char real[PATH_MAX];
+  if (!::realpath(("/sys/class/tty/" + name + "/device").c_str(), real)) {
+    return "";
+  }
+  std::string dir = real;
+  for (int up = 0; up < 4 && dir.size() > 1; ++up) {
+    std::ifstream v(dir + "/idVendor"), pr(dir + "/idProduct");
+    std::string vid, pid;
+    if (v >> vid && pr >> pid) {
+      return vid + ":" + pid;
+    }
+    dir = dir.substr(0, dir.find_last_of('/'));
+  }
+  return "";
+}
+
+/// Devices the scan must not write to: flight controllers (their console/MAVLink ports) and
+/// the VN-200 (already identified by its own udev name).
+std::string skipReason(const std::string & resolved, const std::string & id)
+{
+  char real[PATH_MAX];
+  if (::realpath("/dev/asv/vn200", real) && resolved == real) {
+    return "VN-200 (/dev/asv/vn200)";
+  }
+  const std::string vid = id.substr(0, id.find(':'));
+  if (id == "1209:5740" || id == "1209:5741" || vid == "2dae" || vid == "3162" || vid == "26ac" ||
+    vid == "3185")
+  {
+    return "flight controller (USB " + id + ")";
+  }
+  return "";
+}
+
 int scan()
 {
   std::vector<std::string> paths;
@@ -137,18 +175,29 @@ int scan()
     globfree(&g);
   }
   int found = 0;
+  std::vector<std::string> seen;
   for (const auto & p : paths) {
     char real[PATH_MAX];
     const std::string resolved = ::realpath(p.c_str(), real) ? real : p;
-    std::printf("%-22s -> %-14s ", p.c_str(), resolved.c_str());
+    if (std::find(seen.begin(), seen.end(), resolved) != seen.end()) {
+      continue;  // a /dev/asv name for a device already tried
+    }
+    seen.push_back(resolved);
+    const std::string id = usbId(resolved);
+    std::printf("%-22s -> %-14s %-10s ", p.c_str(), resolved.c_str(), id.empty() ? "-" : id.c_str());
     std::fflush(stdout);
+    const std::string skip = skipReason(resolved, id);
+    if (!skip.empty()) {
+      std::printf("skipped: %s (nothing sent)\n", skip.c_str());
+      continue;
+    }
     Um982Device dev;
     try {
       const auto v = dev.openAndIdentify(p, 115200, {115200, 460800, 921600, 230400, 38400, 9600});
       std::printf("%s firmware %s at %u baud\n", v.model.c_str(), v.firmware.c_str(), dev.port().baud());
       ++found;
     } catch (const std::exception & e) {
-      std::printf("no Unicore receiver (%s)\n", e.what());
+      std::printf("no Unicore receiver\n");
     }
     dev.disconnect();
   }
