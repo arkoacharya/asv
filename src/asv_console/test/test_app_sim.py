@@ -112,7 +112,7 @@ def test_params_set_range_readonly_protected(console):
     assert r['ok'] and be.pv('/detector', 'conf_threshold') == 0.35
     r = op(srv, 'params_set', node='/detector', values={'conf_threshold': 2.0})
     assert not r['ok'] and 'outside' in r['msg']
-    r = op(srv, 'params_set', node='/vn200', values={'baud': 115200})
+    r = op(srv, 'params_set', node='/vn200/vn200', values={'baud': 115200})
     assert not r['ok'] and 'read-only' in r['msg']
     r = op(srv, 'params_set', node='/actuator_gate', values={'stale_command_s': 0.5})
     assert not r['ok'] and 'safety node' in r['msg']
@@ -150,8 +150,10 @@ def test_mission_flow_preflight_runlock_abort(console):
     r = op(srv, 'mission_start', mission=m.id, overrides={'side_m': 6}, wait_for_run_start=True)
     assert r['ok'], r['msg']
     run_id = r['data']['run_id']
-    time.sleep(0.6)
-    assert app.telemetry.latest('mission')['state'] == 'WAITING_RUN_START'
+    t0 = time.time()        # poll, not a fixed sleep: under a loaded colcon test the sim is slower
+    while (app.telemetry.latest('mission') or {}).get('state') != 'WAITING_RUN_START' and time.time() - t0 < 5:
+        time.sleep(0.05)
+    assert (app.telemetry.latest('mission') or {}).get('state') == 'WAITING_RUN_START'
     assert op(srv, 'mission_release')['ok']
     t0 = time.time()
     while not app.authority.state()['run_lock'] and time.time() - t0 < 3:

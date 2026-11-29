@@ -9,6 +9,11 @@ and two flags taken from Team Inspiration's rx26 ground station:
   exclusive   a device tag; two entries sharing one cannot run together (one owner of the
               camera), and the console says which one to stop first.
 
+The registry's `devices` map names the node that holds each device (vn200: /vn200/vn200).
+A start is also refused while that node is in the ROS graph, whoever started it: a second
+driver on one serial port corrupts both streams, and a driver started from a terminal is
+invisible to the console's own bookkeeping.
+
 Presence and ownership are different questions: a node started by systemd or a terminal is
 running (the ROS graph says so), but the console stops only processes it started itself;
 killing a PID guessed from a node name could kill something else.
@@ -25,7 +30,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import yaml
 
@@ -50,26 +55,37 @@ class ProcSpec:
         return {t.strip() for t in self.exclusive.split(',') if t.strip()}
 
 
-def load_registry(path: str) -> Tuple[List[ProcSpec], List[Dict[str, str]], List[str]]:
-    """(specs, groups, problems)"""
+def _abs(n: str) -> str:
+    return n if n.startswith('/') else '/' + n
+
+
+def load_registry(path: str) -> Tuple[List[ProcSpec], List[Dict[str, str]], Dict[str, str], List[str]]:
+    """(specs, groups, devices, problems); devices maps a device tag to the node holding it."""
     try:
         with io.open(path, encoding='utf-8') as f:
             raw = yaml.safe_load(f) or {}
     except (OSError, yaml.YAMLError) as e:
-        return [], [], [f'{path}: {e}']
+        return [], [], {}, [f'{path}: {e}']
     specs, problems = [], []
     for i, p in enumerate(raw.get('processes') or []):
         try:
             specs.append(ProcSpec(name=p['name'], command=p['command'], group=p.get('group', 'other'),
                                   title=p.get('title', p['name']), note=p.get('note', ''),
                                   protected=bool(p.get('protected', False)), exclusive=p.get('exclusive', ''),
-                                  nodes=[n if n.startswith('/') else '/' + n for n in p.get('nodes') or []],
+                                  nodes=[_abs(n) for n in p.get('nodes') or []],
                                   planned=str(p.get('planned', '') or '')))
         except (KeyError, TypeError) as e:
             problems.append(f'process #{i + 1}: missing {e}')
     groups = [{'id': g.get('id'), 'title': g.get('title', g.get('id')), 'note': g.get('note', '')}
               for g in raw.get('groups') or [] if isinstance(g, dict)]
-    return specs, groups, problems
+    devices = raw.get('devices') or {}
+    if not isinstance(devices, dict):
+        problems.append('devices: expected a map of device tag to node name')
+        devices = {}
+    devices = {str(k): _abs(str(v)) for k, v in devices.items()}
+    tags = {t for sp in specs for t in sp.tags}
+    problems += [f'devices: {t!r} is no exclusive tag of any process' for t in devices if t not in tags]
+    return specs, groups, devices, problems
 
 
 class Managed:
@@ -85,10 +101,13 @@ class Managed:
 
 class ProcessManager:
 
-    def __init__(self, specs: List[ProcSpec], log_dir: Optional[str] = None, env: Optional[Dict[str, str]] = None):
+    def __init__(self, specs: List[ProcSpec], log_dir: Optional[str] = None, env: Optional[Dict[str, str]] = None,
+                 devices: Optional[Dict[str, str]] = None, graph: Optional[Callable[[], List[str]]] = None):
         self.specs = {s.name: s for s in specs}
         self.log_dir = log_dir
         self.env = env
+        self.devices = dict(devices or {})
+        self.graph = graph            # live ROS graph (node names); None: no graph, no outside check
         self._lock = threading.Lock()
         self._procs: Dict[str, Managed] = {}
 
@@ -101,6 +120,21 @@ class ProcessManager:
         if not spec or not spec.tags:
             return []
         return [o for o in self.running() if o != name and self.specs[o].tags & spec.tags]
+
+    def up_outside(self, spec: ProcSpec) -> List[str]:
+        """Nodes in the graph that this start would duplicate: the device holders of its tags and
+        its own nodes. Processes the console started are left to conflicts(), which names them."""
+        if self.graph is None:
+            return []
+        try:
+            up = set(self.graph() or [])
+        except Exception:   # noqa: BLE001  a graph query failing must not block or crash a start
+            return []
+        with self._lock:
+            mine = {n for m in self._procs.values() if m.popen.poll() is None
+                    for n in list(m.spec.nodes) + [self.devices[t] for t in m.spec.tags if t in self.devices]}
+        want = [self.devices[t] for t in sorted(spec.tags) if t in self.devices] + list(spec.nodes)
+        return sorted({n for n in want if n in up and n not in mine})
 
     def start(self, name: str) -> Tuple[bool, str]:
         spec = self.specs.get(name)
@@ -115,6 +149,10 @@ class ProcessManager:
         busy = self.conflicts(name)
         if busy:
             return False, f'{name} shares a device ({spec.exclusive}) with {", ".join(busy)}: stop it first'
+        outside = self.up_outside(spec)
+        if outside:
+            return False, (f'{", ".join(outside)} already running, started outside the console (a terminal or '
+                           f'systemd): stop it there first, or two copies would fight over one device')
         try:
             popen = subprocess.Popen(['bash', '-c', 'exec ' + spec.command], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, bufsize=1,

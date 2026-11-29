@@ -59,7 +59,11 @@ with its age. A missing input is never green.
    transmitter (handbook: driving through a laptop is strongly discouraged).
 4. **Safety layers are protected.** Processes marked `protected` (gate, supervisor) start from
    here but never stop from here; parameters of nodes in `protected_param_nodes` are read-only.
-5. **Everything is written down.** `audit.jsonl` holds every operation and its outcome; each
+5. **One owner per device.** A start is refused while the device's driver node (the `devices`
+   map in `processes.yaml`, e.g. `vn200: /vn200/vn200`) or one of the process's own nodes is
+   already in the ROS graph, whoever started it: a second driver on one serial port corrupts
+   both streams. The console still stops only what it started itself.
+6. **Everything is written down.** `audit.jsonl` holds every operation and its outcome; each
    recording gets a `console.json` with who started it, the mission, every parameter change
    and note during it; each run gets `runs/<run_id>.json` with the goal and the preflight.
 
@@ -145,6 +149,8 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 | Tile *not running* although the driver runs | Topic name differs: set `topics.<key>`; check System -> Console inputs. |
 | Mission start refused: no mission executive | T-701 not built yet; the console only checks and prepares until then. |
 | Parameter refused | The node's own answer is shown: range, read-only (driver parameters are read at start), or type. |
+| System view shows a driver *stopped* although it runs from a terminal | A node name in `processes.yaml` differs from the launch file: names are full names (`/vn200/vn200`, namespace then name). `test_core.py` checks them against `asv_bringup/launch`. |
+| Start refused: *already running, started outside the console* | The driver runs from a terminal or systemd. Stop it there, or leave it: the console reads its data either way. |
 | Camera restart fails | Service names differ in this depthai version: set `camera_stop_service` / `camera_start_service`. |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 
@@ -185,6 +191,14 @@ every view and rule is tested without ROS (`test_app_sim.py`), the page can be l
 rehearsed on any laptop, and faults can be practised. It is a console fixture, not a vehicle
 simulator: the stack's own simulators (`vn200_sim.py`, `um982_sim.py`, `fake_oak`) stay the
 reference for the drivers, and the ROS node is checked against them.
+
+**Device ownership from the ROS graph, by an explicit device map.** The console's own process
+table cannot see a driver started from a terminal, so the start check also asks the graph.
+Inferring "device busy" from each process's node list was the alternative; it is ambiguous
+(`/robot_state_publisher` comes up under several launch files, so one launch would block
+unrelated starts). One line per device naming the node that holds it is exact. The registry's
+names are tested against the launch files, because the simulator was written from the same
+assumption as the registry and could not catch a wrong name (E-019).
 
 **Vanilla ES modules, no build step**: the page loads from the boat with no internet at the
 lake, nothing to compile on the Jetson, readable in five years. Local fonts only (DIN-family

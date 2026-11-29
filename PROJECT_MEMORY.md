@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 03:30 (Claude, E-018 OAK-D LR firmware crash logged)
+Last updated: 2026-11-30 04:10 (Claude, console chat: E-019 process registry node names fixed)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -523,6 +523,26 @@ parameters with ranges; publish status the console can read, or JSON on `/consol
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-30 · T-112 fix: console process registry used wrong node names (Claude, console chat)
+- Flagged by the other chat: `asv_console/config/processes.yaml` listed `/vn200` and `/um982`;
+  the drivers run as `/vn200/vn200` and `/um982/um982` (namespace + name). E-019.
+- Fixed the names (registry and the console's simulator, which shared the mistake). Found
+  while checking: the start check looked only at processes the console started, so with the
+  drivers running from a terminal, *Start VN-200* would have launched a second driver on the
+  same serial port. Now a `devices` map (`vn200: /vn200/vn200`, `um982: /um982/um982`,
+  `oak: /oak`) names each device's holder, and a start is refused while that node or one of the
+  process's own nodes is in the ROS graph (README safety rule 5, design decision argued there).
+- New tests: the registry's names checked against `asv_bringup/launch` by parsing the launch
+  files (fails on the old names, checked); refusal of a device held outside the console.
+  Fixed a timing-dependent mission-flow test (fixed sleep -> poll; failed once under colcon).
+- Verified (sandbox, RoboStack): pytest 42 passed; `colcon test --packages-select asv_console`
+  3 runs, 42 tests, 0 failures; real console node vs `sensors.launch.py sim:=true` started from a
+  terminal: sensors/um982/oak show *up (external)*, starts of vn200/um982/sensors/oak refused
+  with the node names, viewer starts. `tools/check_repo.py` clean.
+- Shared files touched: none outside `asv_console` (+ this file).
+- Left: nothing for this fix; Q-019 (depthai parameter and service names) still waits for the
+  Jetson output.
 
 ### 2026-11-30 · T-112: operator console (Claude, console chat)
 - Research: whole project (memory, mission plan, sensor docs, architecture, handbook 5.3), Team
@@ -1137,6 +1157,17 @@ around 03:23, how the camera is powered; then a fix and a 30-min soak in H.265 m
 `/oak/status` outages/restarts, plus a forced unplug. Status: open. Raw mode was only a
 workaround; H.265 is the boat mode.
 
+### E-019 · Console process registry named the sensor drivers by short names
+Reported 2026-11-30 by the other chat (code reading). `processes.yaml` had `/vn200`, `/um982`;
+the drivers are `/vn200/vn200`, `/um982/um982`. Effect: a driver started from a terminal showed
+*stopped* in the System view, and (worse, found while fixing) the console would have started a
+second copy on the same serial port, because its start check saw only its own processes. The
+console's simulator used the same short names, so the tests agreed with the mistake. Fix:
+full names; `devices` map + graph check before every start; a test parsing the launch files.
+Verified against the real node and the sensor simulators. Status: fixed. Lesson: a fixture
+written from the same assumption cannot test that assumption; check names against the source
+of truth (the launch files).
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1167,6 +1198,9 @@ Learned by us or seen in other teams' code. Check new work against this list.
     abort over Wi-Fi: competition mode refuses every console operation while autonomous (C-017).
 20. Exposing the ROS graph to the Wi-Fi (rosbridge, DDS): anything on the network can publish
     to an actuator topic. The console offers an allowlist of operations, checked on the boat.
+21. Short node names in configs: a node in a namespace is `/<ns>/<name>` (`/vn200/vn200`), not
+    `/vn200`. Anything that looks nodes up by name (console registry, parameter clients) uses
+    the full name; check it with `ros2 node list` or against the launch file (E-019).
 
 ---
 

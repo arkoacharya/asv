@@ -6,6 +6,16 @@
 #   nodes      ROS nodes the command brings up: how the console sees it is up when someone
 #              else started it (systemd, a terminal)
 #   planned    not built yet: listed for the picture, refused with the task ID
+#
+# Node names are full names as the launch files make them (namespace/name: the VN-200 driver
+# is /vn200/vn200). test_core.py checks every name here against src/asv_bringup/launch.
+
+# The node that holds each device. While it is in the ROS graph, any process with that
+# exclusive tag is refused, whoever started the holder: two drivers on one port corrupt both.
+devices:
+  vn200: /vn200/vn200
+  um982: /um982/um982
+  oak: /oak
 
 groups:
   - {id: sensors, title: Sensors, note: Drivers and their health monitors}
@@ -20,7 +30,7 @@ processes:
     group: sensors
     command: ros2 launch asv_bringup sensors.launch.py
     exclusive: vn200,um982,oak
-    nodes: [/vn200, /um982, /oak, /oak_monitor, /oak_horizon_ae, /attitude_tf, /robot_state_publisher]
+    nodes: [/vn200/vn200, /um982/um982, /oak, /oak_monitor, /oak_horizon_ae, /attitude_tf, /robot_state_publisher]
   - name: sensors_sim
     title: All sensors (simulated)
     group: sensors
@@ -32,13 +42,13 @@ processes:
     group: sensors
     command: ros2 launch asv_bringup vn200.launch.py
     exclusive: vn200
-    nodes: [/vn200, /attitude_tf]
+    nodes: [/vn200/vn200, /attitude_tf]
   - name: um982
     title: UM982 GNSS
     group: sensors
     command: ros2 launch asv_bringup um982.launch.py
     exclusive: um982
-    nodes: [/um982]
+    nodes: [/um982/um982]
   - name: oak
     title: OAK-D LR camera
     group: sensors

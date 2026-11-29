@@ -142,7 +142,7 @@ def sim_nodes() -> Dict[str, Dict[str, ParamRow]]:
         P('stale_command_s', 'double', 0.2, 'Neutral after this', 0.05, 1.0),
     ]
     mk = lambda rows: {r.name: r for r in rows}  # noqa: E731
-    return {'/oak': mk(oak), '/vn200': mk(vn), '/um982': mk(um), '/oak_horizon_ae': mk(ae),
+    return {'/oak': mk(oak), '/vn200/vn200': mk(vn), '/um982/um982': mk(um), '/oak_horizon_ae': mk(ae),
             '/detector': mk(det), '/dp_controller': mk(dp), '/tracker': mk(trk), '/actuator_gate': mk(gate)}
 
 

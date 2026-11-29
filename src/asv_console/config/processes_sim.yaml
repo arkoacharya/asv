@@ -1,5 +1,7 @@
 # Process registry for the console's own simulator (asv_console_sim, no ROS): same names
 # and groups as processes.yaml, harmless commands, so the System view can be tried anywhere.
+# No `devices` map: the simulated sensors are always in the graph, so with one every sensor
+# start would be refused and there would be nothing to try.
 
 groups:
   - {id: sensors, title: Sensors}

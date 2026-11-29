@@ -141,9 +141,11 @@ class App:
         self.problems += p2
         self.recorder = Recorder(self.cfg['bag_dir'], presets, float(self.cfg['record_min_free_gb']),
                                  runner=getattr(backend, 'record_runner', None), setup=self.cfg['bag_setup'])
-        specs, self.proc_groups, p3 = load_registry(expand(self.cfg['processes_file'])) if self.cfg['processes_file'] else ([], [], [])
+        specs, self.proc_groups, devices, p3 = (load_registry(expand(self.cfg['processes_file']))
+                                                if self.cfg['processes_file'] else ([], [], {}, []))
         self.problems += p3
-        self.processes = ProcessManager(specs, os.path.join(data_dir, 'process_logs'))
+        self.processes = ProcessManager(specs, os.path.join(data_dir, 'process_logs'), devices=devices,
+                                        graph=self.backend.graph_nodes)
         self.sysinfo = SystemInfo(expand(self.cfg['bag_dir']) if os.path.isdir(expand(self.cfg['bag_dir'])) else '/')
         self.frames = render.FrameCache(self._render, 1.0 / max(0.5, self.max_fps))
         self.datum = Datum()

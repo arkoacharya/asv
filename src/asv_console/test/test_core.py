@@ -1,5 +1,6 @@
 """Unit tests of the console's ROS-free core: telemetry, verdicts, parameters, missions,
 authority, the event hub, processes and the recorder."""
+import ast
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from asv_console.core import missions as msn  # noqa: E402
 from asv_console.core import params as prm  # noqa: E402
 from asv_console.core import verdicts as vd  # noqa: E402
 from asv_console.core.hub import Hub, encode  # noqa: E402
-from asv_console.core.processes import ProcessManager, ProcSpec  # noqa: E402
+from asv_console.core.processes import ProcessManager, ProcSpec, load_registry  # noqa: E402
 from asv_console.core.recorder import Recorder  # noqa: E402
 from asv_console.core.telemetry import Series, Telemetry  # noqa: E402
 
@@ -311,6 +312,61 @@ def test_processes_protected_conflicts_planned(tmp_path):
     st = {s['name']: s for s in pm.status([])}
     assert st['g']['owned'] and st['p']['planned'] == 'T-701'
     os.killpg(os.getpgid(pm._procs['g'].popen.pid), 9)
+
+
+def test_processes_refuse_a_device_held_outside_the_console(tmp_path):
+    graph = ['/vn200/vn200', '/attitude_tf', '/console']
+    pm = ProcessManager([ProcSpec('sensors', 'sleep 30', exclusive='vn200,um982,oak'),
+                         ProcSpec('um982', 'sleep 30', exclusive='um982', nodes=['/um982/um982']),
+                         ProcSpec('viewer', 'sleep 30', nodes=['/web_viewer'])],
+                        str(tmp_path), devices={'vn200': '/vn200/vn200', 'um982': '/um982/um982', 'oak': '/oak'},
+                        graph=lambda: graph)
+    ok, msg = pm.start('sensors')                  # the VN-200 driver runs from a terminal
+    assert not ok and '/vn200/vn200' in msg and 'outside the console' in msg
+    graph.append('/web_viewer')
+    assert not pm.start('viewer')[0]               # its own node is already up
+    assert pm.start('um982')[0]                    # its device is free
+    graph.append('/um982/um982')                   # ...and now its driver is in the graph:
+    st = {s['name']: s for s in pm.status(graph)}  # ours, so not "outside"
+    assert st['um982']['state'] == 'running' and pm.up_outside(pm.specs['um982']) == []
+    assert ProcessManager([ProcSpec('sensors', 'sleep 30', exclusive='vn200')],
+                          graph=lambda: 1 / 0).up_outside(ProcSpec('sensors', 'x', exclusive='vn200')) == []
+    pm.stop('um982')
+
+
+def _launch_node_names(launch_dir):
+    """Full names of the nodes the launch files declare (Node, ComposableNode, containers)."""
+    names = set()
+    for f in os.listdir(launch_dir):
+        if not f.endswith('.launch.py'):
+            continue
+        with open(os.path.join(launch_dir, f), encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+        for call in ast.walk(tree):
+            fn = getattr(call, 'func', None)
+            kind = getattr(fn, 'id', None) or getattr(fn, 'attr', None)
+            if not isinstance(call, ast.Call) or kind not in ('Node', 'ComposableNode', 'ComposableNodeContainer'):
+                continue
+            kw = {k.arg: k.value.value for k in call.keywords if isinstance(k.value, ast.Constant)}
+            if isinstance(kw.get('name'), str):
+                ns = (kw.get('namespace') or '').strip('/')
+                names.add(('/' + ns if ns else '') + '/' + kw['name'])
+    return names
+
+
+def test_process_registry_names_match_the_launch_files():
+    """The registry's node names are how the console sees a driver started from a terminal; a
+    wrong name (/vn200 for /vn200/vn200) makes it invisible and lets a second copy start."""
+    launch_dir = os.path.join(os.path.dirname(PKG), 'asv_bringup', 'launch')
+    if not os.path.isdir(launch_dir):
+        pytest.skip('asv_bringup sources not next to asv_console')
+    declared = _launch_node_names(launch_dir)
+    assert '/vn200/vn200' in declared and '/um982/um982' in declared      # the parser sees namespaces
+    specs, _, devices, problems = load_registry(os.path.join(PKG, 'config', 'processes.yaml'))
+    assert not problems
+    wrong = [f'{sp.name}: {n}' for sp in specs if not sp.planned for n in sp.nodes if n not in declared]
+    wrong += [f'devices.{t}: {n}' for t, n in devices.items() if n not in declared]
+    assert not wrong, f'not declared by any launch file: {wrong}'
 
 
 def test_recorder_session_and_metadata(tmp_path):
