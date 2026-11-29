@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 23:50 (Claude, T-103 chat: PPS pin 7 (PAC.06) chosen, setup_um982_pps.sh written and tested on a copy; Jetson install next)
+Last updated: 2026-11-30 00:05 (Claude, T-103 chat: PPS dry run on the Jetson found a non-super DTB; script now refuses it)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -485,6 +485,19 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: PPS dry run on the Jetson: wrong DTB caught before install (Apon + Claude)
+- Apon's dry run (23:13): board compatible `nvidia,p3768-0000+p3767-0005-super`; the only
+  `/boot/dtb/kernel_*.dtb` is `kernel_tegra234-p3768-0000+p3767-0005-nv.dtb` (no "super"); the
+  script picked it for the FDT line. Nothing was installed.
+- Why it matters: OVERLAYS is applied only together with an FDT line (NVIDIA forum reports),
+  and FDT replaces the tree the boot loader uses today (from UEFI, no FDT line now). A non-super
+  tree would likely boot the Super kit without its Super power modes (assumption; the two trees
+  differ by the -super compatible).
+- Fixed: the script reads the compatible of every DTB under /boot with `fdtget` and uses only
+  one that matches the running board (or `FDT_FILE=`); otherwise it refuses. Tested both ways.
+- Left: find the Super DTB on the Jetson (package file list, nvpmodel mode); or use jetson-io,
+  which builds its own DTB.
 
 ### 2026-11-29 · T-103: PPS pin and overlay script (Claude, T-103 chat)
 - Apon's `jetson_pps_info2.txt`: `/dev/pps0` is **"ktimer"** (the kernel's PPS test source,

@@ -66,10 +66,30 @@ gsym="$(tr -d '\0' < "$DT_DIR/__symbols__/gpio" 2>/dev/null || true)"
   fail "device tree has no __symbols__/gpio at /bus@0/gpio@2200000 (got '${gsym:-none}'): overlays cannot reference it"
 command -v "$DTC" >/dev/null || fail "dtc missing: sudo apt install device-tree-compiler"
 [[ -f "$EXT" ]] || fail "$EXT not found"
-mapfile -t dtbs < <(ls "$BOOT_DIR"/dtb/kernel_*.dtb 2>/dev/null || true)
-[[ ${#dtbs[@]} -eq 1 ]] ||
-  fail "expected exactly one $BOOT_DIR/dtb/kernel_*.dtb for the FDT line, found ${#dtbs[@]}: ${dtbs[*]:-none}"
-FDT="${dtbs[0]#"$BOOT_DIR"}"; FDT="/boot$FDT"
+# The FDT line replaces the device tree the boot loader would otherwise use (OVERLAYS needs it),
+# so it must be *this board's* tree: same first compatible as the running one. On the Super kit
+# a non-super DTB would boot without the Super power modes (seen 2026-11-29: /boot/dtb held
+# only ...-0005-nv.dtb while the running tree is ...-0005-super). FDT_FILE=/boot/... overrides.
+command -v fdtget >/dev/null || fail "fdtget missing: sudo apt install device-tree-compiler"
+dtb_compat() { fdtget -t s "$1" / compatible 2>/dev/null | awk '{print $1}'; }
+if [[ -n "${FDT_FILE:-}" ]]; then
+  cands=("$BOOT_DIR${FDT_FILE#/boot}")
+else
+  mapfile -t cands < <(find "$BOOT_DIR" -maxdepth 2 -name '*.dtb' 2>/dev/null | sort)
+fi
+match=()
+echo "== device trees in $BOOT_DIR (first compatible):"
+for f in "${cands[@]}"; do
+  [[ -f "$f" ]] || continue
+  c="$(dtb_compat "$f")"
+  echo "     $f: ${c:-?}"
+  [[ "$c" == "$compat" ]] && match+=("$f")
+done
+[[ ${#match[@]} -ge 1 ]] ||
+  fail "no DTB in $BOOT_DIR has this board's compatible '$compat'; an FDT line with another tree would change the board's configuration (e.g. lose Super mode). Not installing."
+[[ ${#match[@]} -eq 1 ]] ||
+  fail "several DTBs match '$compat': ${match[*]}; choose one with FDT_FILE=/boot/..."
+FDT="/boot${match[0]#"$BOOT_DIR"}"
 grep -q "^LABEL $LABEL\$" "$EXT" && echo "   note: entry '$LABEL' already exists; it will be rewritten"
 if [[ -e /sys/class/gpio ]] && command -v gpioinfo >/dev/null 2>&1; then
   pin_state="$(gpioinfo 2>/dev/null | grep -F '"PAC.06"' || true)"
