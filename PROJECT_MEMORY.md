@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-29 22:50 (Claude, T-103 chat: bench step 2 on the Jetson; E-016 fixed (week-1 time, late log list); rerun next)
+Last updated: 2026-11-29 23:05 (Claude, T-103 chat: E-016 real cause found from the raw capture (TAB in UNILOGLIST lines), status 201; rerun next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -499,8 +499,11 @@ Newest first.
   `--nofix-time-status`, `--loglist-delay-ms`; new integration scenario 10.
 - Verified: 46 unit tests (plain CMake), colcon um982_driver build + tests 0 failures,
   sim integration 10/10 PASS as a non-root user.
-- Left: Apon reruns `--query`, `--seconds 20` and `--raw --send UNILOGLIST`; the late-list
-  cause is a hypothesis until the raw timing confirms it.
+- Raw capture (`--raw --send UNILOGLIST`, 22:36): list 33 ms after its OK, lines `<` TAB
+  entry; status byte 201 at ASCII UNKNOWN; the 20 s run's logs still streaming (not saved,
+  the driver UNLOGs at start). Fixed the framer (TAB), named 201; 48 unit tests, colcon 188
+  tests 0 failures, sim integration 10/10 PASS non-root.
+- Left: Apon reruns `--query` and `--seconds 20` (expect the log list verified).
 
 ### 2026-11-29 · T-103: bench step 1, real firmware reply format fixed (Claude, T-103 chat)
 - Jetson: `--scan` found the UM982 on ttyUSB0 (FTDI FT230X, serial DK0MZ7J0), firmware
@@ -932,12 +935,17 @@ years: epochs at GPS week 1, as the ASCII headers `UNKNOWN,1,462000` also show).
 week. Effect on the boat would have been: fixes and the chrony feed accepted with 1980 epochs
 once a solution existed. Fix: an explicit list of FINE values and `week >= 2300`
 (`Header::epochUsable`), used by the processor, node and probe; test with week 1 at statuses
-160 and 255. Second symptom, same run: `UNILOGLIST gave no readable answer` although the
-framer accepts the captured bytes. Likely cause (hypothesis): the list comes more than the
-300 ms quiet gap after its `$command` OK. Fix: wait up to 2 s for the list itself; simulator
-`--loglist-delay-ms`; scenario 10. Status: fixed in the repo, recheck on the Jetson with
-`--raw` timing. Lesson: validate every field against what is physically possible, not only
-its flag; a status enum must be matched by its listed values, never by a range.
+160 and 255. The raw capture then showed the status byte: **201**, while
+the ASCII header says `UNKNOWN` (now named UNKNOWN, never fine; simulator default). Second
+symptom: `UNILOGLIST gave no readable answer`. First guess (list arriving after the 300 ms
+quiet gap) was wrong: `--raw` shows the list 33 ms after its OK. Real cause: every list line is
+`<`, a **TAB**, the entry, a trailing space; the framer rejected the TAB as binary. My earlier
+"captured" test had spaces (the paste had expanded the TABs). Fix: TAB allowed in `#` logs only;
+test from the raw bytes with binary frames around it; simulator sends TABs. The 2 s wait for
+the list stays (harmless). Status: fixed in the repo, recheck on the Jetson. Lessons: validate
+every field against what is physically possible; match a status enum by its listed values,
+never by a range; build tests from a hex/raw capture, never from text a terminal or a paste
+may have reformatted.
 
 ## 11. Known pitfalls
 

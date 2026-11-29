@@ -154,8 +154,10 @@ TEST(Processor, WeekOneOrAnUnlistedStatusIsNotGnssTime)
   EXPECT_FALSE(timeIsFine(165));
   EXPECT_TRUE(timeIsFine(160));
   EXPECT_EQ(timeStatusText(255), "?255");
+  EXPECT_EQ(timeStatusText(201), "UNKNOWN");  // measured on our unit with ASCII "UNKNOWN"
+  EXPECT_FALSE(timeIsFine(201));
   EXPECT_EQ(timeStatusText(160), "FINE");
-  for (uint8_t status : {uint8_t{160}, uint8_t{255}}) {
+  for (uint8_t status : {uint8_t{160}, uint8_t{201}, uint8_t{255}}) {
     Processor proc(withBaseline());
     HeaderSpec h;
     h.time_status = status;

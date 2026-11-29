@@ -221,7 +221,7 @@ TEST(Framer, RealRepliesFromFirmwareR410Build25623)
     "#MODE,98,GPS,UNKNOWN,1,462000,25623,0,18,979;MODE ROVER UAV,*04\r\n"
     "$command,UNILOGLIST,response: OK*4A\r\n"
     "#UNILOGLIST,98,GPS,UNKNOWN,1,463000,25623,0,18,979;\r\n"
-    "<       0\r\n"
+    "<\t0\r\n"
     "\r\n";
   Framer f;
   push(f, bytes(capture));
@@ -244,11 +244,49 @@ TEST(Framer, RealRepliesFromFirmwareR410Build25623)
   EXPECT_TRUE(parseLogList(out[10].text.text).empty());   // "0" logs
 }
 
+TEST(Framer, RealLogListWithTabsAndBinaryAround)
+{
+  // `um982_probe --raw --send UNILOGLIST` on our unit, 2026-11-29: '<' then a TAB, a trailing
+  // space, an empty line at the end; binary frames before and after.
+  const std::string list =
+    "#UNILOGLIST,97,GPS,UNKNOWN,1,1423500,25623,0,18,33;\r\n"
+    "<\t3\r\n"
+    "<\tBESTNAVB COM1 0.1 \r\n"
+    "<\tUNIHEADINGB COM1 0.1 \r\n"
+    "<\tRECTIMEB COM1 1 \r\n"
+    "\r\n";
+  const auto real = headingFrame(sampleHeading());
+  std::vector<uint8_t> b(real);
+  const auto l = bytes("$command,UNILOGLIST,response: OK*4A\r\n" + list);
+  b.insert(b.end(), l.begin(), l.end());
+  b.insert(b.end(), real.begin(), real.end());
+  Framer f;
+  push(f, b);
+  const auto out = drain(f);
+  ASSERT_EQ(out.size(), 4u);
+  EXPECT_EQ(f.stats().discarded_bytes, 0u);
+  const auto logs = parseLogList(out[2].text.text);
+  ASSERT_EQ(logs.size(), 3u);
+  EXPECT_EQ(logs[0].message, "BESTNAVB");
+  EXPECT_EQ(logs[0].port, "COM1");
+  EXPECT_DOUBLE_EQ(logs[0].period_s, 0.1);
+  EXPECT_EQ(logs[2].message, "RECTIMEB");
+  EXPECT_DOUBLE_EQ(logs[2].period_s, 1.0);
+  EXPECT_EQ(out[3].bytes, real);
+}
+
+TEST(Framer, TabNeverAcceptedInDollarLines)
+{
+  Framer f;
+  push(f, bytes("$command,UN\tLOG,response: OK*01\r\n"));
+  EXPECT_TRUE(drain(f).empty());
+}
+
 TEST(Framer, UncheckedLogListWithEntriesThenMoreData)
 {
   const std::string s =
-    "#UNILOGLIST,98,GPS,FINE,2400,1000,25623,0,18,979;\r\n<       2\r\n"
-    "<       BESTNAVB COM1 0.1\r\n<       UNIHEADINGB COM1 0.1\r\n\r\n";
+    "#UNILOGLIST,98,GPS,FINE,2400,1000,25623,0,18,979;\r\n<\t2\r\n"
+    "<\tBESTNAVB COM1 0.1 \r\n<\tUNIHEADINGB COM1 0.1 \r\n\r\n";
   Framer f;
   auto b = bytes(s);
   const auto real = headingFrame(sampleHeading());

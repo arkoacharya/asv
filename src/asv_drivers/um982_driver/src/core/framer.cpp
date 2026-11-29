@@ -140,7 +140,8 @@ Framer::Result Framer::tryText(std::size_t pos, std::size_t & length, Frame & fr
       i = j;
       continue;
     }
-    if (!printable(c)) {
+    // A TAB follows the '<' of every UNILOGLIST line on R4.10Build25623 (E-016).
+    if (!printable(c) && !(c == '\t' && sync == '#')) {
       return Result::kInvalid;  // binary data that happens to contain '#' or '$'
     }
     ++i;

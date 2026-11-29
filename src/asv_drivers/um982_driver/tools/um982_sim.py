@@ -269,15 +269,14 @@ class FakeUm982:
             else:
                 self.reply(echo, "PARSING FAILD NO MATCHING FUNC  " + args[0])
         elif cmd == "UNILOGLIST":
-            # Real format (R4.10Build25623): no checksum; '<' lines; an empty line ends it. The
-            # entry layout with logs present is not captured yet (manual's "MESSAGE PORT PERIOD").
+            # Real format (R4.10Build25623, captured): no checksum; '<' TAB lines; an empty line.
             self.reply(echo)
             if self.args.loglist_delay_ms:
                 time.sleep(self.args.loglist_delay_ms * 1e-3)
             entries = [(p, n, per) for p in PORTS for n, per in self.logs[p]]
-            body = "#" + self.ascii_header("UNILOGLIST", epoch_ms) + ";\r\n<       %d\r\n" % len(entries)
+            body = "#" + self.ascii_header("UNILOGLIST", epoch_ms) + ";\r\n<\t%d\r\n" % len(entries)
             for p, n, per in entries:
-                body += "<       %s %s %g\r\n" % (n, p, per)
+                body += "<\t%s %s %g \r\n" % (n, p, per)   # TAB after '<', trailing space (real)
             self.send((body + "\r\n").encode())
         elif cmd == "UNLOG":
             port = next((a for a in args if a in PORTS), self.me)
@@ -529,8 +528,8 @@ def main():
     p.add_argument("--heading-type", type=int, default=None, help="force a heading type (e.g. 34 NARROW_FLOAT)")
     p.add_argument("--no-heading", action="store_true")
     p.add_argument("--no-fix", action="store_true", help="indoors: no fix, time UNKNOWN")
-    p.add_argument("--nofix-time-status", type=int, default=20,
-                   help="binary header time status before the fix (our unit: an unlisted value, E-016)")
+    p.add_argument("--nofix-time-status", type=int, default=201,
+                   help="binary header time status before the fix (our unit: 201 with ASCII 'UNKNOWN', E-016)")
     p.add_argument("--loglist-delay-ms", type=int, default=0,
                    help="delay between the UNILOGLIST OK and the list itself")
     p.add_argument("--max-rate", type=float, default=20.0, help="highest output rate the authorization allows")

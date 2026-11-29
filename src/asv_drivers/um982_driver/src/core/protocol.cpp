@@ -137,6 +137,7 @@ const char * timeStatusName(uint8_t status)
     case TimeStatus::kFineSteering: return "FINESTEERING";
     case TimeStatus::kSatTime: return "SATTIME";
   }
+  if (status == 201) {return "UNKNOWN";}  // our unit before its first fix (ASCII says UNKNOWN), E-016
   return "?";
 }
 
