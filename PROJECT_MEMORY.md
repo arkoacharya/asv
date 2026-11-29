@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 00:20 (Claude, T-103 chat: Super DTB found; PPS script adds --verify (live tree diff + power mode); install next)
+Last updated: 2026-11-30 00:45 (Claude, T-103 chat: PPS overlay works on the Jetson (/dev/pps1 um982-pps); odm-data lost with FDT -> now copied into the overlay; reinstall next)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -485,6 +485,21 @@ are measured. The VN-200 launch still uses the file-level flag (unchanged).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-29 · T-103: PPS overlay on the Jetson; odm-data lost with FDT, fixed (Apon + Claude)
+- Apon installed and rebooted (23:19). `--verify`: `/dev/pps1` named `um982-pps.-1` (pps0 =
+  ktimer), PAC.06 used by um982-pps, power mode 25W before and after (MEASURED). Live-tree diff:
+  the um982-pps node, `linux,uefi-mmap-*` (vary per boot), and **`/chosen/odm-data` gone**
+  (`gbe-uphy-config-8`, `hsstp-lane-map-3`, `hsio-uphy-config-0`): the boot loader adds this
+  node from its flash config to its own tree, not to an FDT from /boot. Effect unknown (UPHY
+  lane settings: PCIe/USB 3/Ethernet); not acceptable to leave unexplained.
+- Fixed in the script: `--install` copies the live odm-data node (path and properties read from
+  /proc/device-tree) into the overlay, nested from "/" so it applies with or without /chosen
+  (fdtoverlay-tested both); refuses to install from a boot that already has um982-pps
+  (`--remove`, reboot first); snapshots `lspci`, `lsusb -t`, `ip -br link`; `--verify` diffs
+  them too and ignores uefi-mmap.
+- Left: Apon: `--remove`, reboot, `--install`, reboot, `--verify` (expect only um982-pps in the
+  tree diff, devices same). Pulses: wire + fix.
 
 ### 2026-11-29 · T-103: PPS dry run on the Jetson: wrong DTB caught before install (Apon + Claude)
 - Apon's dry run (23:13): board compatible `nvidia,p3768-0000+p3767-0005-super`; the only

@@ -43,10 +43,15 @@ LABEL="um982pps"
 GPIO_SPEC=166          # TEGRA234_MAIN_GPIO(AC, 6): header pin 7
 SNAP_DIR="${SNAP_DIR:-/var/backups/um982-pps}"
 fail() { echo "ERROR: $*" >&2; exit 1; }
+# PCIe, USB (with link speeds) and network devices: what a UPHY/lane difference would change.
+hw_text() {
+  { echo "# lspci"; lspci 2>/dev/null; echo "# lsusb -t"; lsusb -t 2>/dev/null | sed 's/, *Dev [0-9]*//;s/Port [0-9]*: *//'
+    echo "# ip -br link"; ip -br link 2>/dev/null | awk '{print $1, $3}'; } || true
+}
 # Live device tree as text, without the values that change on every boot.
 dt_text() {
   dtc -q -I fs -O dts "$DT_DIR" 2>/dev/null |
-    grep -vE '^\s*(phandle|linux,phandle|kaslr-seed|rng-seed|linux,initrd-(start|end)|bootargs|nvidia,boot-.*)\s*=' || true
+    grep -vE '^\s*(phandle|linux,phandle|kaslr-seed|rng-seed|linux,initrd-(start|end)|linux,uefi-mmap-[a-z-]+|bootargs|nvidia,boot-.*)\s*=' || true
 }
 
 if [[ "$MODE" != dry && $EUID -ne 0 && -z "${ALLOW_NONROOT:-}" ]]; then
@@ -61,6 +66,15 @@ if [[ "$MODE" == verify ]]; then
   dt_text > "$SNAP_DIR/dt-after.dts"
   echo "== live device tree, before -> after (expected: only the um982-pps node):"
   diff -u "$SNAP_DIR/dt-before.dts" "$SNAP_DIR/dt-after.dts" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | head -80 || true
+  if [[ -f "$SNAP_DIR/hw-before.txt" ]]; then
+    hw_text > "$SNAP_DIR/hw-after.txt"
+    if diff -q "$SNAP_DIR/hw-before.txt" "$SNAP_DIR/hw-after.txt" >/dev/null; then
+      echo "== PCIe / USB / network devices: same as before"
+    else
+      echo "== PCIe / USB / network devices DIFFER (plug state? otherwise remove the entry):"
+      diff "$SNAP_DIR/hw-before.txt" "$SNAP_DIR/hw-after.txt" | grep -E '^[<>]' | head -30
+    fi
+  fi
   n="$(diff "$SNAP_DIR/dt-before.dts" "$SNAP_DIR/dt-after.dts" | grep -cE '^[<>]' || true)"
   echo "== $n changed lines (full diff: diff $SNAP_DIR/dt-before.dts $SNAP_DIR/dt-after.dts)"
   exit 0
@@ -120,6 +134,35 @@ if [[ -e /sys/class/gpio ]] && command -v gpioinfo >/dev/null 2>&1; then
   fi
 fi
 
+# Install from a boot *without* our entry: the live tree is then the boot loader's own, which is
+# what --verify compares against and where odm-data is read from.
+if [[ "$MODE" == install && -d "$DT_DIR/um982-pps" ]]; then
+  fail "running with the um982pps entry already: sudo $0 --remove, reboot, then --install again"
+fi
+
+# odm-data: the boot loader adds this node (the board's UPHY/lane settings, from its flash
+# config) to its own tree but not to an FDT from /boot (seen 2026-11-29: missing after the
+# first install). Copy it into the overlay so the tree the kernel gets is the same as before.
+ODM_FRAG=""
+odm_dir="$(find "$DT_DIR" -maxdepth 3 -type d -name odm-data 2>/dev/null | head -1 || true)"
+if [[ -n "$odm_dir" ]]; then
+  parent="${odm_dir#"$DT_DIR"}"; parent="${parent%/odm-data}"; parent="${parent:-/}"
+  props=""
+  for f in "$odm_dir"/*; do
+    [[ -f "$f" ]] || continue
+    n="$(basename "$f")"; [[ "$n" == name ]] && continue
+    if [[ ! -s "$f" ]]; then props+=$'\t\t\t\t'"$n;"$'\n'
+    else props+=$'\t\t\t\t'"$n = [$(od -An -tx1 -v "$f" | tr -s ' \n' ' ' | sed 's/^ //;s/ $//')];"$'\n'; fi
+  done
+  # Target "/" with the path spelled out as nested nodes: works whether or not the packaged
+  # tree already has the parent (a missing target-path would make the whole overlay fail).
+  open_n=""; close_n=""
+  IFS=/ read -r -a parts <<<"${parent#/}"
+  for part in "${parts[@]}"; do [[ -n "$part" ]] && { open_n+="$part { "; close_n+="}; "; }; done
+  ODM_FRAG=$'\n\tfragment@1 {\n\t\ttarget-path = "/";\n\t\t__overlay__ {\n\t\t\t'"$open_n"$'odm-data {\n'"$props"$'\t\t\t}; '"$close_n"$'\n\t\t};\n\t};\n'
+  echo "== odm-data found at ${parent%/}/odm-data: copied into the overlay"
+fi
+
 # ---- the overlay ---------------------------------------------------------------------------
 read -r -d '' DTS <<EOF || true
 /dts-v1/;
@@ -139,7 +182,7 @@ read -r -d '' DTS <<EOF || true
 			};
 		};
 	};
-};
+$ODM_FRAG};
 EOF
 
 # ---- the boot entry: a copy of "primary" plus FDT + OVERLAYS -------------------------------
@@ -173,6 +216,7 @@ if [[ ! -f "$SNAP_DIR/dt-before.dts" ]]; then   # the tree as booted without our
   command -v nvpmodel >/dev/null && nvpmodel -q > "$SNAP_DIR/nvpmodel-before.txt" 2>/dev/null || true
   echo "== saved the live device tree to $SNAP_DIR/dt-before.dts (for --verify)"
 fi
+hw_text > "$SNAP_DIR/hw-before.txt"   # devices as seen now (booted without our entry)
 install -m 0644 "$tmp/um982-pps.dtbo" "$DTBO"
 # Drop an earlier um982pps entry, append the new one, make it the default.
 awk -v L="$LABEL" '/^LABEL /{skip=($2==L)} !skip' "$EXT" > "$tmp/ext"
