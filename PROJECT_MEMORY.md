@@ -177,7 +177,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
-| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS 2026-11-29; left: Jetson steps 1-3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
+| T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; step 1 PASS on the Jetson 2026-11-29, E-015 fixed; left: step 2 rerun, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
@@ -955,7 +955,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
 | Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
-| Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 | open |
+| Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 |resolved 2026-11-29: R4.10Build25623, HRPT00-S10C-P, FTDI FT230X with serial, USB-C = COM1, factory CONFIG in `docs/sensors/um982.md` |
 | Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | open |
 | Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
