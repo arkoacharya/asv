@@ -1,0 +1,14 @@
+# pixhawk_monitor (T-105). Message plan and rates: pixhawk_tools/core/streams.py.
+pixhawk_monitor:
+  ros__parameters:
+    mavros_ns: /mavros
+    status_topic: /pixhawk/status
+    manage_rates: true           # the Jetson owns the message rates (SET_MESSAGE_INTERVAL)
+    low_fraction: 0.6            # re-request a message arriving below 60 % of its plan
+    stale_after_s: 3.0
+    rtt_warn_ms: 20.0            # TIMESYNC round trip; Ethernet should be a few ms
+    loss_warn_percent: 1.0
+    # RC channel with RCx_OPTION 46 (RC Override Enable); 0 = not configured yet (T-201).
+    # pixhawk_probe prints it ("override switch").
+    override_switch_channel: 0
+    router_diag_prefix: "mavros_router: endpoint 1000"

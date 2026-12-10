@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 04:10 (Claude, console chat: E-019 process registry node names fixed)
+Last updated: 2026-11-30 07:20 (Claude, T-105 chat: Q-022 answers recorded)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -65,7 +65,7 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | Function | Device | Link to Jetson | Job | Status |
 | --- | --- | --- | --- | --- |
 | Compute | Jetson Orin Nano 8 GB, Ubuntu 24.04 / JetPack 7.2 | — | Everything autonomous | in hand |
-| Autopilot | CUAV Pixhawk V6X, ArduPilot Rover | Ethernet MAVLink (MAVROS) | Thruster mixing, RC takeover, failsafes | in hand |
+| Autopilot | CUAV Pixhawk V6X, ArduPilot Rover 4.7.x | Ethernet, UDP MAVLink2 (MAVROS, D-020); TELEM2 serial fallback | Thruster mixing, RC takeover, failsafes | in hand; link code done, sim + SITL PASS, bench next (T-105) |
 | Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
 | IMU / attitude | VectorNav VN-200, own GNSS antenna | USB-serial, 921600 | Roll, pitch, rates, acceleration; yaw + magnetometer logged, not fused (D-004) | code done incl. magnetometer, sim PASS; bring-up on the Jetson in progress (T-101) |
 | GNSS + heading | Unicore UM982 on a GNSS.STORE ELT0213r1 board, two antennas (being bought), PPS | USB-C (bridge to COM1, to confirm); J1 JST: COM2 to Pixhawk, PPS to a Jetson GPIO | Position, Doppler velocity, dual-antenna heading, time | code done, sim PASS; bench next (T-103) |
@@ -135,6 +135,16 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   leads T-103); the T-101 chat resumes later with the VN-200 outdoor checks (fix, INS
   TRACKING, bench bag, roll sign, magnetometer calibration once mounted). Then T-102 loose
   ends -> T-104 Livox -> T-105 MAVROS. Laptop setup (T-003) when convenient.
+- **Pixhawk link (T-105, 2026-11-30, own chat):** new package `pixhawk_tools` (probe,
+  monitor, simulator; D-020, C-018): Ethernet UDP (Pixhawk NET_P1 client -> Jetson
+  192.168.144.10:14550 for MAVROS, NET_P2 server :14560 for tools), Jetson = system 245 =
+  the only accepted GCS, MAVROS with a plugin allowlist (no param/ftp/waypoint/setpoint),
+  message rates owned by `pixhawk_monitor` (`/pixhawk/status`). `ardupilot_link.yaml` is
+  the one source of addresses/IDs; `pixhawk_probe --transport usb --apply-link-params
+  --reboot` configures a factory Pixhawk. Verified in the sandbox against **ArduPilot Rover
+  4.7.2 SITL** (built from source) and the simulator: probe, refusal diagnoses, MAVROS +
+  monitor STREAMING, FCU reboot recovered. Repo: 263 tests, 0 failures. Next: Apon's bench
+  steps 0-7 (`docs/sensors/pixhawk.md`); needs Q-022 answered.
 - **Operator console (T-112, 2026-11-30, own chat):** new package `asv_console` (C-017): one
   page in any browser on the boat's network (port 8090) with camera + detections + heading
   tape, chart, navigation plots (incl. the T-111 heading comparison), missions with preflight,
@@ -189,7 +199,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 PASS on the Jetson 2026-11-29 (E-015/E-016 fixed); left: PPS pin + overlay, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
-| T-105 | MAVROS link to the Pixhawk, topics at rate, health | `asv_bringup` | todo | |
+| T-105 | MAVROS link to the Pixhawk, topics at rate, health | `pixhawk_tools`, `asv_bringup` (`mavros.launch.py`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`), `scripts/setup_pixhawk_host.sh` | doing: code + sim + SITL PASS 2026-11-30; bench steps 0-7 next | `docs/sensors/pixhawk.md`; D-020, C-018, E-020, E-021; Q-021, Q-022 |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
 | T-107 | Always-on MCAP recorder (zstd) + bag index | `asv_bringup`, `data/bags.md` | todo | |
 | T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
@@ -378,6 +388,25 @@ network; without PPS the SHM source alone keeps the clock within a few ms. `refc
 the UM982's pps-gpio device exists, found by name); `scripts/setup_um982_time.sh`. PPS input: header GPIO via pps-gpio (pin
 pin 7 = PAC.06, `scripts/setup_um982_pps.sh`, Q-016).
 
+### D-020 · Pixhawk link: Ethernet UDP, MAVROS with an allowlist, the Jetson as the only GCS
+2026-11-30 (T-105). Transport alternatives: TELEM2 UART at 921600 (simple, 115 kB/s, one
+client: kept as the tested fallback, `link:=serial`), USB (resets with the Jetson, back-feeds
+5 V: setup/bench only). Chosen: Ethernet, UDP (a stale override is worse than a lost one; TCP
+would block behind a lost segment). Pixhawk `NET_P1` = UDP client -> Jetson
+192.168.144.10:14550 (MAVROS; sends from boot), `NET_P2` = UDP server :14560 (probe, bench
+GCS while MAVROS runs). Bridge alternatives: ArduPilot DDS (needs micro-ROS agent, younger,
+its control topics bypass the gate design), own pymavlink node (re-implements timesync,
+commands; Python on the control path). Chosen: MAVROS (D-002) with denylist `*` + allowlist
+`sys_status, sys_time, command, rc_io, imu, global_position, home_position`: no plugin that
+can move the boat outside the gate. IDs: MAVROS 245/191, probe 245/194, `MAV_GCS_SYSID 245`
+(alternative MAVROS = 255 would let a laptop QGC drive and keep the GCS-failsafe timer alive
+for a dead Jetson). Rates: requested by `pixhawk_monitor` with `SET_MESSAGE_INTERVAL` and
+re-requested below 60 % of plan (alternatives: MAVn_ parameters (group-wise, the MAVn index of
+a network port depends on how many serial ports run MAVLink), REQUEST_DATA_STREAM
+(deprecated)); ArduPilot 4.7 forgets requests at reboot, the monitor recovers in ~10 s
+(measured in sim). `RC_OVERRIDE_TIME 0.5` written by the link baseline (architecture safety
+layer 2; T-201 owns tuning). Doc: `docs/sensors/pixhawk.md`.
+
 ---
 
 ## 8. Plan changes
@@ -518,11 +547,56 @@ simulator inside the package runs the same page and rules on any laptop. Affects
 serve that action), T-107 (always-on recorder is separate), every future node (declare
 parameters with ranges; publish status the console can read, or JSON on `/console/telemetry`).
 
+### C-018 · ArduPilot parameters over the tools port, not through MAVROS
+2026-11-30 (T-105, from E-020). MAVROS's param plugin is not loaded: it downloads all ~1300
+parameters at every connect and ArduPilot slows every stream on that port 4x meanwhile. Reading
+and writing ArduPilot parameters (probe, `param_guard` T-202, `preflight`) goes over the tools
+port (NET_P2) with pymavlink (`pixhawk_tools/mavio.py`), where a download slows only that port.
+Affects T-202 (was planned on MAVROS's param services) and T-201 (baseline applied by the probe
+mechanism, extended from `ardupilot_link.yaml`).
+
 ---
 
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-30 · T-105: Pixhawk link: pixhawk_tools, MAVROS config, SITL-verified (Claude, T-105 chat)
+- Research: ArduPilot networking (NET_ params, 4.5+), Rover 4.7.x stable (4.7.2) and its
+  parameter renames (MAV_SYSID, MAV_GCS_SYSID, MAVn_), ArduPilot source (Rover-4.7.2 tag):
+  override acceptance (`sysid_is_gcs`), `RC_OVERRIDE_TIME` (0 disables, -1 never), the RC
+  Override Enable switch (LOW disables and clears, MIDDLE no change), no-receiver behaviour,
+  param-download stream penalty; board ids (CUAV V6X v1 = Pixhawk6X target, 53; V6X-v2 = 7001);
+  MAVROS 2.16 allowlist semantics (allowlist only re-admits denylisted names).
+- New `src/asv_drivers/pixhawk_tools`: ROS-free core (IDs, message plan + request policy,
+  link baseline with 4.6/4.7 names + hazard checks, meters, override handshake, monitor
+  decisions), `pixhawk_probe` (pymavlink: heartbeat, firmware/board, params vs baseline,
+  hazards, rates, loss, TIMESYNC RTT, override handshake on an unused channel with measured
+  timeout, `--apply-link-params --reboot`), `pixhawk_monitor` (`/pixhawk/status`, diagnostics,
+  rate ownership, one request at a time), `pixhawk_sim` (USB + network ports appearing only after
+  NET_ setup and reboots, 4.6/4.7 names, PARAM_ERROR, overrides as RC_Channel.cpp, faults),
+  `test/sitl_compare.py`.
+- Shared files touched (as section 5 asks): `asv_interfaces` (new `AutopilotStatus.msg`,
+  CMake list, README), `asv_bringup` (new `launch/mavros.launch.py`, `config/boat/
+  ardupilot_link.yaml`, `mavros.yaml`, `pixhawk.yaml`, `udev/99-asv-pixhawk.rules.in`;
+  `sensors.launch.py` gains `pixhawk:=false` opt-in; package.xml exec_depend; README),
+  `asv_console/config/processes.yaml` (mavros entry no longer planned, `mavros_sim`, device
+  `pixhawk: /pixhawk_monitor`), CI (pymavlink pip step), `scripts/setup_pixhawk_host.sh`,
+  `docs/sensors/pixhawk.md`, `src/asv_drivers/README.md`.
+- Verified (sandbox): ArduPilot Rover 4.7.2 SITL built from source (`--model motorboat`):
+  probe over USB-like TCP from factory -> `--apply-link-params --reboot` -> all params PASS;
+  probe over both network ports: rates at plan, 0 loss, override accepted (first seen 30-70
+  ms), override timeout measured 0.54-0.56 s for 0.5; `sitl_compare.py` 5/5 scenarios agree
+  with the simulator (wrong GCS id, timeout 0, ignore-overrides bit, switch on the test
+  channel). MAVROS (RoboStack 2.16, flat sandbox geoid) + monitor against SITL: allowlist
+  verified (all other plugins "ignored", no setpoint topics), STREAMING in ~12 s with all 7
+  measured messages at plan. Found E-020 (param download) and E-021 (monitor crash), both
+  fixed. Simulator: FCU reboot mid-run -> rates re-requested, STREAMING again in ~9 s.
+  pixhawk_tools 33 tests; repo `colcon test` 263 tests, 0 failures, 1 skipped;
+  console 42 tests still pass; `check_repo.py` clean.
+- Not verified: anything on the real Pixhawk (firmware, Ethernet cable, network profile on
+  the Jetson, MAVROS from apt with the real geoid, a real receiver's timeout behaviour).
+- Left: Apon answers Q-022, runs `docs/sensors/pixhawk.md` steps 0-7 (section 13).
 
 ### 2026-11-30 · T-112 fix: console process registry used wrong node names (Claude, console chat)
 - Flagged by the other chat: `asv_console/config/processes.yaml` listed `/vn200` and `/um982`;
@@ -1168,6 +1242,24 @@ Verified against the real node and the sensor simulators. Status: fixed. Lesson:
 written from the same assumption cannot test that assumption; check names against the source
 of truth (the launch files).
 
+### E-020 · Telemetry at a quarter of plan for ~36 s after every MAVROS start
+Observed 2026-11-30 (T-105, sandbox, Rover 4.7.2 SITL): with MAVROS's default plugins,
+`/mavros/rc/in` 5 Hz and ATTITUDE 2.5 Hz after `set_message_interval` returned success; full
+rate only after "PR: parameters list received" (1291 params, 36 s). Cause (ArduPilot
+`GCS_Common.cpp`): while a parameter list is being sent on a port, every stream interval on
+that port is multiplied by 4 (same for mission and FTP transfers). Effect on the boat: slow RC
+takeover detection for half a minute after each MAVROS (re)start. Fix: `param` (and `ftp`,
+`waypoint`) not in the MAVROS allowlist; parameters over the tools port (C-018). Verified:
+STREAMING at plan within ~12 s. Status: fixed. Lesson: a tool that reads "all parameters" on
+connect costs bandwidth on the port it uses; measure rates after connect, not just at steady state.
+
+### E-021 · pixhawk_monitor crashed on its first change of level
+Observed 2026-11-30 (T-105, sandbox, against SITL): respawn loop, `ValueError: Logger severity
+cannot be changed between calls`. Cause: one logging call site chose `info/warn/error` from a
+list; rclpy binds a severity to each call site. Fix: one call site per severity. Status: fixed;
+the monitor ran 60+ s through DISCONNECTED -> CONFIGURING -> STREAMING and a simulated FCU
+reboot. Lesson: run a new node through every state it can report before calling it done.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1201,6 +1293,18 @@ Learned by us or seen in other teams' code. Check new work against this list.
 21. Short node names in configs: a node in a namespace is `/<ns>/<name>` (`/vn200/vn200`), not
     `/vn200`. Anything that looks nodes up by name (console registry, parameter clients) uses
     the full name; check it with `ros2 node list` or against the launch file (E-019).
+22. RC overrides with no RC receiver ever seen: after `RC_OVERRIDE_TIME` the channel KEEPS the
+    last override value (ArduPilot `RC_Channel::update`). The timeout only hands control back
+    if a receiver exists. Never run thrusters without a bound receiver + throttle failsafe.
+23. `RC_OVERRIDE_TIME 0` disables overrides; `-1` never times out. ArduPilot drops overrides
+    from any system other than `MAV_GCS_SYSID` silently (MAVROS defaults to system 1).
+24. A parameter/mission/FTP download slows every stream on that MAVLink port 4x (E-020).
+25. A MAVROS UDP endpoint without a fixed peer follows the last sender: a stray packet to the
+    Jetson's :14550 would steer the overrides away. MAVROS binds to the boat address only.
+26. ArduPilot 4.7 renamed `SYSID_THISMAV`, `SYSID_MYGCS`, `SRn_` (-> `MAV_SYSID`,
+    `MAV_GCS_SYSID`, `MAV(n+1)_`); scripts must pick names by firmware version.
+27. MAVROS aborts (not warns) without the GeographicLib geoid; and naming the MAVROS node in
+    a launch file renames every node in its process.
 
 ---
 
@@ -1228,6 +1332,8 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
 | Q-019 | depthai-ros v3 on the Jetson: exact runtime names (`r_set_auto_exposure_limit` vs `r_set_autoexposure_limit`), stop/start service names | console camera panels and restart | Apon (Jetson: `ros2 param list /oak`, `ros2 service list`) | T-112 bring-up | open |
 | Q-020 | Does handbook 5.3 allow a watch-only telemetry link (boat to shore) during runs? | Whether the console may stay connected in competition (it already sends nothing to the boat while autonomous) | Apon / organisers (Discord) | Phase 7 | open |
+| Q-021 | One Jetson RJ45 for Pixhawk + Mid-360: small Ethernet switch on the boat, or a USB 3 Ethernet adapter for one of them? | Wiring, a single point of failure, power | Apon + agent | T-104 | open |
+| Q-022 | Pixhawk facts: V6X v1 or v2, firmware now on it, Ethernet adapter cable in hand, RC receiver bound to the Pixhawk (and which port/protocol, Q-014) | Firmware target, bench steps 1-4, override timeout check | Apon | T-105 bench | partly answered 2026-11-30 (Apon): "V6X" (v1 assumed, the probe's board id confirms: 53 = v1, 7001 = v2), "latest firmware, I believe" (ArduPilot or PX4 and version: probe step 1), Ethernet cable to the Jetson in hand, receiver bound |
 
 ---
 
@@ -1266,6 +1372,13 @@ Each item is a step with an exit check in the device's integration doc.
   without satellites it read 9.6 Hz with 0 missing epochs: receiver pacing, 2026-11-29); heading study recordings (T-111); second
   port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
+- **Pixhawk link** (`docs/sensors/pixhawk.md` steps 0-7): sim launch on the Jetson STREAMING;
+  firmware ArduRover 4.7.x (right target: Pixhawk6X for V6X v1, CUAV-V6X-v2 for v2);
+  `setup_pixhawk_host.sh --install` (geoid needs internet); `pixhawk_probe --transport usb
+  --apply-link-params --reboot` all params PASS; cable + `--check` (carrier, 100 Mb/s, MAVLink
+  on :14550); probe over Ethernet: 0 loss, RTT p95 < 20 ms, override handshake PASS, timeout
+  ~0.5 s with the receiver on; MAVROS + monitor STREAMING; unplug / Pixhawk reboot / MAVROS
+  kill recover; 2-min bench bag.
 - **Pixhawk / RC:** OmniX motor order and directions (Motor Test, T-208); override switch
   (RCx_OPTION=46); override timeout stops the boat; ELRS failsafe detected (T-207).
 - **Hull:** mass, beam, thruster positions (Q-006).
@@ -1298,15 +1411,16 @@ Checked against the repo on 2026-11-27.
 
 | Path | Package | Status | Phase | Notes |
 | --- | --- | --- | --- | --- |
-| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `TaskStatus`, `MissionStatus`, action `RunMission` (C-017) |
+| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `AutopilotStatus` (T-105), `TaskStatus`, `MissionStatus`, action `RunMission` (C-017) |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `sensors.launch.py`, `console.launch.py`, `config/boat/extrinsics.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, udev rules |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
 | `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
 | `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 46 tests + sim integration 10/10 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
+| `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | sim-verified (simulator + ArduPilot SITL) | 1-2 | 33 tests (22 core + 11 probe vs simulator, pymavlink); probe, monitor, simulator; bench next (T-105) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
@@ -1324,7 +1438,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 40 tests; own simulator `console_sim` |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---
@@ -1334,7 +1448,7 @@ Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `reco
 - Architecture (live, claude.ai): <https://claude.ai/code/artifact/c3e9cd4c-beee-4148-a70a-d5ccae41f9ed>;
   snapshot in `docs/architecture/ARCHITECTURE.md`; PDF in the Project files
   (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
-- Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md`, `docs/sensors/um982.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`, `claude/um982-integration.md`).
+- Integration docs: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md`, `docs/sensors/um982.md`, `docs/sensors/pixhawk.md` (same text as the claude.ai Project docs `claude/vn200-integration.md`, `claude/oak-d-lr-integration.md`, `claude/um982-integration.md`, `claude/pixhawk-integration.md`).
 - Getting started (zero to first water run): `docs/GETTING_STARTED.md`.
 - Repository: <https://github.com/arkoacharya/asv>.
 - Operator console: `src/asv_console/README.md` (same text as the Project doc `claude/operator-console.md`); mission files `src/asv_bringup/config/missions/README.md`.

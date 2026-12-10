@@ -15,6 +15,7 @@
   <exec_depend>attitude_tf</exec_depend>
   <exec_depend>oak_tools</exec_depend>  <!-- pulls in depthai_ros_driver_v3 -->
   <exec_depend>component_runner</exec_depend>
+  <exec_depend>pixhawk_tools</exec_depend>  <!-- pulls in mavros (mavros.launch.py) -->
   <exec_depend>image_transport</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>rclcpp_components</exec_depend>

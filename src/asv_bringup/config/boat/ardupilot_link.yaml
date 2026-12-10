@@ -1,0 +1,42 @@
+# ArduPilot parameters for the Pixhawk <-> Jetson link (T-105). First part of the ArduPilot
+# baseline that T-201 completes (frame, failsafes, RC). Read by pixhawk_probe: it compares the
+# Pixhawk with this file and, with --apply-link-params, writes what differs (disarmed only).
+# Design and alternatives: docs/sensors/pixhawk.md ("Design decisions").
+#
+# Generated from this file by the probe (not listed below):
+#   NET_ENABLE 1, NET_DHCP 0, NET_IPADDR0-3 = pixhawk_ip, NET_NETMASK = netmask_bits,
+#   NET_P1_TYPE 1 (UDP client) / PROTOCOL 2 / IP0-3 = jetson_ip / PORT = mavros_port,
+#   NET_P2_TYPE 2 (UDP server) / PROTOCOL 2 / IP0-3 = 0.0.0.0 / PORT = tools_port,
+#   MAV_SYSID = vehicle_sysid, MAV_GCS_SYSID = jetson_sysid  (SYSID_THISMAV / SYSID_MYGCS
+#   before ArduPilot 4.7: the probe picks the name from the firmware version).
+
+ids:
+  vehicle_sysid: 1
+  jetson_sysid: 245      # MAVROS and the probe send as this system; the only accepted GCS id
+
+network:
+  pixhawk_ip: 192.168.144.14   # ArduPilot's default NET_IPADDR
+  jetson_ip: 192.168.144.10    # set on the Jetson by scripts/setup_pixhawk_net.sh
+  netmask_bits: 24
+  mavros_port: 14550           # NET_P1 (Pixhawk -> Jetson, UDP client)
+  tools_port: 14560            # NET_P2 (Pixhawk UDP server, for the probe / a bench GCS)
+
+settings:
+  # RC override timeout. Architecture: "about 0.5 s" (safety layer 2). ArduPilot default 3 s.
+  # 0 DISABLES overrides and -1 means NEVER time out: both rejected by the hazard check below.
+  # The value belongs to T-201 (tuned with the gate, T-203); set here so the link is safe on day one.
+  - {name: RC_OVERRIDE_TIME, value: 0.5, tolerance: 0.001, why: "Jetson silent for 0.5 s -> RC transmitter has control again (architecture, safety layer 2)"}
+  # Serial fallback (TELEM2 at 921600 to a Jetson UART), applied only with --transport serial.
+  - {name: SERIAL2_PROTOCOL, value: 2, reboot: true, transport: serial, why: "TELEM2 speaks MAVLink2"}
+  - {name: SERIAL2_BAUD, value: 921, reboot: true, transport: serial, why: "921600 baud (6 % load at our rates)"}
+
+# Read-only checks: the link depends on them, T-201 sets them.
+hazards:
+  - {name: RC_OVERRIDE_TIME, kind: range, arg: [0.2, 1.0], level: FAIL,
+     why: "0 disables overrides, -1 never times out (a dead Jetson keeps driving), > 1 s is a long blind run"}
+  - {name: RC_OPTIONS, kind: bits_clear, arg: [0, 1], level: FAIL,
+     why: "bit 0 ignores the RC receiver (no pilot takeover), bit 1 ignores the Jetson's overrides"}
+  - {name: FS_THR_ENABLE, kind: nonzero, level: WARN,
+     why: "throttle (RC) failsafe off: when overrides stop and the receiver is lost or absent, nothing stops the thrusters (T-201, T-207)"}
+  - {name: MAV_OPTIONS, kind: bits_clear, arg: [0], level: WARN,
+     why: "bit 0 accepts MAVLink only from the GCS id: a bench ground station (255) could not even read"}

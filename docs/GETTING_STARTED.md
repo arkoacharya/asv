@@ -152,6 +152,8 @@ These unblock the next phases and can happen while software continues:
 
 - **Measure the hull** (mass, beam, length, thruster positions; Q-006) and each sensor's
   mounting into `src/asv_bringup/config/boat/extrinsics.yaml`; set `measured: true` (T-109).
+- **Pixhawk link (T-105):** `docs/sensors/pixhawk.md` steps 0-7 (firmware, Ethernet to the
+  Jetson, `pixhawk_probe`, MAVROS + `/pixhawk/status`). No thrusters involved.
 - **Pixhawk:** flash ArduPilot Rover, `FRAME_CLASS=2`, `FRAME_TYPE=2` (OmniX), RC calibration,
   an `RCx_OPTION=46` switch (RC override enable). Motor direction tests only with thrusters in
   water (T200s must not run dry). These become the parameter baseline (T-201).

@@ -6,7 +6,7 @@ Launch files, layered config (`config/boat`, later `course`, `day`), udev rules,
 | --- | --- | --- |
 | implemented (sensor launches) | 1+ | Python launch + YAML |
 
-`vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `sensors.launch.py` (all integrated sensors, `sim:=true` for simulators, `rviz:=true`). Per-hull numbers in `config/boat/` (`extrinsics.yaml`, `vn200.yaml`, `oak.yaml`, `um982.yaml`). udev templates in `udev/` (installed by the `scripts/setup_*_host.sh` scripts).
+`vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py` (Pixhawk link: MAVROS + pixhawk_monitor, `link:=eth|usb|serial`, `sim:=true`), `sensors.launch.py` (all integrated sensors, `sim:=true` for simulators, `rviz:=true`, `pixhawk:=true` adds the Pixhawk link). Per-hull numbers in `config/boat/` (`extrinsics.yaml`, `vn200.yaml`, `oak.yaml`, `um982.yaml`, `ardupilot_link.yaml` + `mavros.yaml` + `pixhawk.yaml` for the Pixhawk link). udev templates in `udev/` (installed by the `scripts/setup_*_host.sh` scripts).
 
-Full bring-up steps, topics, troubleshooting and design decisions: `docs/sensors/vn200.md, docs/sensors/oak_d_lr.md`.
+Full bring-up steps, topics, troubleshooting and design decisions: `docs/sensors/vn200.md`, `docs/sensors/oak_d_lr.md`, `docs/sensors/um982.md`, `docs/sensors/pixhawk.md`.
 Plan and status: `PROJECT_MEMORY.md`.
