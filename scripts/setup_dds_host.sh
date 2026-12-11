@@ -5,8 +5,9 @@
 #   sudo ./scripts/setup_dds_host.sh
 #
 # It: raises the OS socket receive-buffer limit to 32 MB (now and at every boot);
-# installs src/asv_bringup/config/cyclonedds.xml to /etc/asv/cyclonedds.xml; and makes
-# your ~/.bashrc use Cyclone DDS (D-016) with that file. Then open a new terminal.
+# installs src/asv_bringup/config/cyclonedds.xml to /etc/asv/cyclonedds.xml; installs
+# ros-jazzy-rmw-cyclonedds-cpp if missing; and only then makes your ~/.bashrc use Cyclone
+# DDS (D-016) with that file. Then open a new terminal.
 #
 # Why (measured, T-110): a raw 1920x1200 frame is 6.9 MB. A normal user with Ubuntu's
 # defaults received 3-7 of 30 frames/s on Fast DDS and 1.8 on Cyclone; with this setup 30.1.
@@ -38,6 +39,26 @@ echo "== Cyclone DDS config"
 install -D -m 0644 "$XML_SRC" "$XML"
 echo "installed $XML"
 
+echo "== Cyclone DDS for ROS (rmw_cyclonedds_cpp)"
+# Installed BEFORE ~/.bashrc names it: RMW_IMPLEMENTATION pointing at a missing library stops
+# every ROS command ("failed to load shared library librmw_cyclonedds_cpp.so").
+ROS_DIR=/opt/ros/${ROS_DISTRO:-jazzy}
+if [[ -d "$ROS_DIR" ]]; then
+  if [[ ! -e "$ROS_DIR/lib/librmw_cyclonedds_cpp.so" ]]; then
+    DISTRO=$(basename "$ROS_DIR")
+    echo "not installed: installing ros-$DISTRO-rmw-cyclonedds-cpp"
+    if ! { apt-get update -q && apt-get install -y -q "ros-$DISTRO-rmw-cyclonedds-cpp"; } \
+        || [[ ! -e "$ROS_DIR/lib/librmw_cyclonedds_cpp.so" ]]; then
+      echo "ERROR: could not install ros-$DISTRO-rmw-cyclonedds-cpp; $BASHRC NOT changed." >&2
+      echo "Install it (sudo apt install ros-$DISTRO-rmw-cyclonedds-cpp), then run this script again." >&2
+      exit 1
+    fi
+  fi
+  echo "found $ROS_DIR/lib/librmw_cyclonedds_cpp.so"
+else
+  echo "NOTE: no $ROS_DIR (ROS from elsewhere?): make sure rmw_cyclonedds_cpp is installed there"
+fi
+
 echo "== environment in $BASHRC"
 touch "$BASHRC"
 add_line() {   # add $1 unless an identical line exists; warn about a different value for the same variable
@@ -56,10 +77,6 @@ add_line() {   # add $1 unless an identical line exists; warn about a different 
 add_line 'export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp'
 add_line "export CYCLONEDDS_URI=file://$XML"
 chown "$USER_NAME": "$BASHRC" 2>/dev/null || true
-
-if [[ -f /opt/ros/jazzy/setup.bash ]] && ! ls /opt/ros/jazzy/lib/librmw_cyclonedds_cpp.so >/dev/null 2>&1; then
-  echo "WARNING: Cyclone DDS for ROS is not installed: sudo apt install ros-jazzy-rmw-cyclonedds-cpp"
-fi
 
 cat <<EOF
 
