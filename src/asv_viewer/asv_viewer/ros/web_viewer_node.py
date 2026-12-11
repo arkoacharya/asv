@@ -83,6 +83,9 @@ class WebViewer(Node, Source):
                                        preset=p('video_preset', 'ultrafast').value,
                                        threads=int(p('video_threads', 4).value),
                                        exact_colour=bool(p('video_exact_colour', True).value))
+            # Test ffmpeg now (a 4-frame encode, ~0.3 s) in the background, so the page says why
+            # recording cannot work before anyone presses Record (JetPack 7.2's ffmpeg: no libx264).
+            threading.Thread(target=self._check_ffmpeg, daemon=True).start()
 
         age_ns = int(max_age_s * 1e9)
         self.colour = StreamCache(age_ns, max_future_ns=200_000_000)
@@ -218,6 +221,11 @@ class WebViewer(Node, Source):
             'colour_age_ms': self._age_ms(self.colour, now), 'depth_age_ms': self._age_ms(self.depth_cache, now),
             'centre': self._depth_reading(overlay.centre_median),
         }
+
+    def _check_ffmpeg(self):
+        problem = self.video.probe_ffmpeg()
+        if problem:
+            self.get_logger().error('MP4 recording unavailable: ' + problem)
 
     def destroy_node(self):
         if self.recorder is not None:

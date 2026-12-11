@@ -63,6 +63,52 @@ def finalize_command(ffmpeg: str, part: str, out: str, scale: float) -> List[str
     return cmd + ['-i', part, '-c', 'copy', '-movflags', '+faststart', out]
 
 
+FFMPEG_FIX = 'Fix: sudo ./scripts/setup_ffmpeg_host.sh --fix (installs a full ffmpeg build).'
+
+
+def check_ffmpeg(ffmpeg: Optional[str], exact_colour: bool = True, timeout_s: float = 30.0) -> Optional[str]:
+    """None if this ffmpeg can make our MP4 (a real 4-frame encode + finalize), else why not.
+
+    JetPack 7.2 pins NVIDIA's ffmpeg 8.0.1-nvidia1 over Ubuntu's; that build is configured with
+    --disable-gpl --disable-swscale --disable-everything: no libx264, no pixel-format
+    conversion. Testing the exact commands catches that and any other reduced build."""
+    if not ffmpeg:
+        return 'ffmpeg is not installed. ' + FFMPEG_FIX
+    import tempfile
+    try:
+        ver = subprocess.run([ffmpeg, '-hide_banner', '-version'], capture_output=True, text=True,
+                             timeout=timeout_s).stdout.splitlines()
+        version = ver[0].strip() if ver else ffmpeg
+    except (OSError, subprocess.SubprocessError) as e:
+        return 'cannot run %s (%s). %s' % (ffmpeg, e, FFMPEG_FIX)
+    w, h = 64, 48
+    with tempfile.TemporaryDirectory(prefix='asv_ffmpeg_check_') as d:
+        part, out = os.path.join(d, 'c.part.mp4'), os.path.join(d, 'c.mp4')
+        try:
+            r = subprocess.run(encode_command(ffmpeg, part, w, h, 10.0, threads=1, exact_colour=exact_colour),
+                               input=bytes(range(64)) * (w * h * 3 * 4 // 64), capture_output=True,
+                               timeout=timeout_s)
+            if r.returncode == 0:
+                r = subprocess.run(finalize_command(ffmpeg, part, out, 1.0), capture_output=True,
+                                   timeout=timeout_s)
+        except (OSError, subprocess.SubprocessError) as e:
+            return '%s: test encode failed (%s). %s' % (version, e, FFMPEG_FIX)
+        if r.returncode == 0 and os.path.getsize(out) > 0:
+            return None
+        err = r.stderr.decode('utf-8', 'replace')
+    missing = []
+    if re.search(r"libx264|Unknown encoder|Encoder .* not found", err):
+        missing.append('no libx264 (H.264 encoder)')
+    if re.search(r"filter not present|No such filter|swscale|sws_flags|cannot convert formats", err):
+        missing.append('no swscale (pixel-format conversion)')
+    if re.search(r"suitable output format|Unknown output format|mp4", err) and not missing:
+        missing.append('no MP4 muxer')
+    if not missing:
+        tail = [l for l in err.strip().splitlines() if l.strip()]
+        missing.append('test encode failed: %s' % (tail[-1] if tail else 'exit %d' % r.returncode))
+    return '%s cannot record: %s. %s' % (version, ', '.join(missing), FFMPEG_FIX)
+
+
 class VideoRecorder:
 
     def __init__(self, video_dir: str, ffmpeg: Optional[str] = None, min_free_gb: float = 2.0,
@@ -84,8 +130,18 @@ class VideoRecorder:
         self._state = IDLE
         self._cur: Dict = {}
         self._last: Optional[Dict] = None
+        self._ffmpeg_checked = False
+        self.ffmpeg_problem: Optional[str] = None
 
     # ------------------------------------------------------------------ helpers
+    def probe_ffmpeg(self) -> Optional[str]:
+        """Test ffmpeg once (cached); the node calls this at start so the page can say why
+        recording will not work before anyone presses Record."""
+        if not self._ffmpeg_checked:
+            self.ffmpeg_problem = check_ffmpeg(self.ffmpeg, self.exact_colour)
+            self._ffmpeg_checked = True
+        return self.ffmpeg_problem
+
     def free_gb(self) -> float:
         os.makedirs(self.video_dir, exist_ok=True)
         return shutil.disk_usage(self.video_dir).free / 1e9
@@ -103,8 +159,9 @@ class VideoRecorder:
             raise ValueError('duration must be a number of seconds')
         if not 1.0 <= seconds <= self.max_s:
             raise ValueError('duration must be 1 s to %d min' % (self.max_s / 60))
-        if not self.ffmpeg:
-            raise RuntimeError('ffmpeg is not installed: sudo apt install ffmpeg')
+        problem = self.probe_ffmpeg()
+        if problem:
+            raise RuntimeError(problem)
         with self._lock:
             if self._state != IDLE:
                 raise RuntimeError('already recording %s' % self._cur.get('name', ''))
@@ -264,7 +321,7 @@ class VideoRecorder:
     def state(self) -> Dict:
         with self._lock:
             s = {'state': self._state, 'video_dir': self.video_dir, 'last': self._last,
-                 'ffmpeg': bool(self.ffmpeg)}
+                 'ffmpeg': bool(self.ffmpeg), 'ffmpeg_problem': self.ffmpeg_problem}
             try:
                 s['free_gb'] = round(self.free_gb(), 1)
             except OSError:

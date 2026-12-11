@@ -261,3 +261,40 @@ def test_fast_colour_path_really_is_off(tmp_path):
     # Guards the test above: ffmpeg's default conversion is measurably darker (about 3 levels).
     grey, _ = _grey_roundtrip(tmp_path, exact=False)
     assert grey >= 3.0                            # measured 4-5 (16 -> 12)
+
+
+def _fake_ffmpeg(tmp_path, stderr_line):
+    """An ffmpeg that behaves like JetPack 7.2's reduced NVIDIA build (8.0.1-nvidia1)."""
+    f = tmp_path / 'ffmpeg'
+    f.write_text('#!/bin/sh\ncase "$*" in *-version*) echo "ffmpeg version 8.0.1-nvidia1 Copyright"; exit 0;; esac\n'
+                 'cat >/dev/null\necho "%s" >&2\nexit 1\n' % stderr_line)
+    f.chmod(0o755)
+    return str(f)
+
+
+def test_ffmpeg_check_names_what_is_missing(tmp_path):
+    assert vmod.check_ffmpeg(shutil.which('ffmpeg')) is None                  # a full build passes
+    no_x264 = vmod.check_ffmpeg(_fake_ffmpeg(tmp_path, "Unknown encoder 'libx264'"))
+    assert '8.0.1-nvidia1' in no_x264 and 'no libx264' in no_x264 and 'setup_ffmpeg_host.sh' in no_x264
+    no_sws = vmod.check_ffmpeg(_fake_ffmpeg(tmp_path, "'scale' filter not present, cannot convert formats."))
+    assert 'no swscale' in no_sws
+    other = vmod.check_ffmpeg(_fake_ffmpeg(tmp_path, 'something odd'))
+    assert 'something odd' in other
+    assert 'not installed' in vmod.check_ffmpeg(None)
+
+
+def test_reduced_ffmpeg_refuses_before_recording_and_shows_on_the_page(tmp_path):
+    rec = VideoRecorder(str(tmp_path / 'v'), ffmpeg=_fake_ffmpeg(tmp_path, "Unknown encoder 'libx264'"),
+                        min_free_gb=0.0)
+    assert rec.state()['ffmpeg_problem'] is None                              # not tested yet
+    with pytest.raises(RuntimeError, match='no libx264'):
+        rec.start(5)
+    assert rec.state()['state'] == 'idle' and 'no libx264' in rec.state()['ffmpeg_problem']
+    s = ViewerServer(VideoSource(rec), host='127.0.0.1', port=0)
+    s.start()
+    try:
+        code, _, body = call(s.port, '/video/start', {'seconds': 5})
+        assert code == 409 and b'no libx264' in body
+        assert 'no libx264' in json.loads(call(s.port, '/video')[2])['ffmpeg_problem']
+    finally:
+        s.stop()

@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-11 16:10 (Claude, viewer chat: T-110 viewer records the colour feed to MP4; DDS buffers for raw frames)
+Last updated: 2026-12-11 22:00 (Claude, viewer chat: T-110 recording on JetPack 7.2's ffmpeg (E-026); camera stale/latency/PoE analysis)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -580,6 +580,23 @@ mechanism, extended from `ardupilot_link.yaml`).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-11 · T-110: recording fails on the Jetson's ffmpeg (E-026); camera stale/latency/PoE analysis (Claude, viewer chat)
+- Apon (21:18): the viewer's video does not record (errors after Record); the camera goes stale
+  often, extra power did not help; latency large; USB or Ethernet? Asked for a deep analysis.
+- Found: JetPack 7.2 pins NVIDIA's ffmpeg `7:8.0.1-nvidia1` (priority 600) over Ubuntu's; it is
+  built `--disable-gpl --disable-swscale --disable-everything` (NVIDIA forum): no libx264, no
+  pixel conversion -> every software encode fails. E-026.
+- Fixed: `asv_viewer/core/video.py` `check_ffmpeg()` runs the recorder's exact commands on 4
+  frames at node start and names what is missing on the page; Record refuses with that text.
+  New `scripts/setup_ffmpeg_host.sh` (check; `--fix` installs NVIDIA's full `-nvidia` build or
+  Ubuntu's, whichever passes the same test, and holds it; `--undo`).
+- Verified (sandbox): 55 viewer tests (fake reduced build: libx264 and swscale messages, 409 from
+  `/video/start`, page field); script against stub apt + fake reduced ffmpeg: check FAIL with
+  the build flags, `--fix` picks `7:8.0.1-nvidia`, re-tests, holds; no passing candidate -> exit 1.
+- Not verified: apt on the Jetson (which versions its repo offers); Apon's error text, dmesg,
+  power setup and latency numbers asked for (stale analysis waits on them).
+- Shared files touched: `scripts/` (new script), `README.md`, `docs/sensors/oak_d_lr.md` (row).
 
 ### 2026-12-11 · T-110: viewer records the colour feed to MP4; raw-frame transport fixed (Claude, viewer chat)
 - Apon asked (11:35) for a timed recording in the 8080 viewer -> ROS bag recording (commit
@@ -1406,6 +1423,16 @@ console, recorders). Fix: D-021 (30.1 of 30 frames/s). Status: fixed in the repo
 `setup_dds_host.sh` on the Jetson. Lessons: the simulated camera renders only 1-2 frames/s in
 the sandbox, which hid this; test transport with a fast publisher of real-size frames. Also:
 root can exceed `rmem_max` (SO_RCVBUFFORCE), so buffer tests must run as a normal user.
+
+### E-026 · Video recording fails on the Jetson: JetPack 7.2's ffmpeg has no libx264 or swscale
+Observed 2026-12-11 21:18 (Apon: viewer video "doesn't record", errors after Record). Cause
+(NVIDIA forum threads on R39.2): the `jetson/ffmpeg r39.2` repo's `7:8.0.1-nvidia1` wins over
+Ubuntu's `7:6.1.1-3ubuntu5` through the JetPack pin (priority 600) and is configured
+`--disable-gpl --disable-swscale --disable-everything`; an earlier `7:8.0.1-nvidia` build had
+libx264 and swscale. Affects every software encode (viewer MP4, console re-encode; the Orin
+Nano has no hardware encoder). Fix: `setup_ffmpeg_host.sh --fix` + the viewer's start-up check.
+Status: fixed in the repo; run on the Jetson. Lessons: test the exact command on the target, at
+start, and say what is missing; the sandbox's ffmpeg (conda) said nothing about the Jetson's.
 
 ## 11. Known pitfalls
 

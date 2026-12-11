@@ -50,6 +50,7 @@ asv/
 ```bash
 ./scripts/install_ros2_jazzy.sh          # once
 sudo ./scripts/setup_dds_host.sh         # once: DDS buffers for full-size camera frames (D-021)
+sudo ./scripts/setup_ffmpeg_host.sh --fix  # once on JetPack 7.2: a full ffmpeg for video recording (E-026)
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release

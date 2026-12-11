@@ -53,6 +53,9 @@ itself `http://localhost:8080`).
   image_transport and encodes each one on the Jetson's CPU as soon as anything subscribes.
 - Top line: camera health from `/oak/status`; colour and depth rates and ages. A stream that
   stops shows **STALE** in red instead of a frozen picture.
+- The Record panel also shows, before anyone presses Record, when this machine's ffmpeg cannot
+  make the MP4 (tested at start with a 4-frame encode). JetPack 7.2's own ffmpeg
+  (`8.0.1-nvidia1`) has no libx264 and no swscale (E-026): `sudo ./scripts/setup_ffmpeg_host.sh --fix`.
 - A **yellow note** in the Record panel means this machine's ROS transport loses full-size raw
   frames (see "Raw frames need DDS buffers" below); the colour rate in the top line shows how
   many arrive. Fix once with `sudo ./scripts/setup_dds_host.sh`.

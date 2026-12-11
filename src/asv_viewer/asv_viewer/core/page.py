@@ -181,7 +181,7 @@ function showRec(v, b) {
   if (!vOk && !bOk) { recEl.style.display = 'none'; return; }
   recEl.style.display = 'block';
   fillPresets(vOk ? v : null, bOk ? b : null);
-  const warn = vOk && v.transport_warning ? v.transport_warning : '';
+  const warn = vOk ? [v.ffmpeg_problem, v.transport_warning].filter(Boolean).join(' | ') : '';
   recWarnEl.style.display = warn ? 'block' : 'none';
   recWarnEl.textContent = warn;
   active = vOk && v.state !== 'idle' ? 'video' : (bOk && b.state !== 'idle' ? 'bag' : null);
