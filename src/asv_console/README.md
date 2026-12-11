@@ -29,14 +29,14 @@ keeps your eyes dark-adapted.
 | View | What it is for |
 | --- | --- |
 | 1 Conn | The run screen: camera with detections drawn on their own frame, heading tape spanning the camera's 80 deg field of view (a buoy's tick sits above the buoy), chart, compass / attitude / speed / position, mission timeline with time budget, what is seen now |
-| 2 Camera | Annotated / colour / colour + depth / depth; depth under the cursor (click pins); snapshot for the dataset; display brightness for glare; every camera control the driver exposes, with named profiles per light; camera restart for `i_` parameters |
+| 2 Camera | Annotated / colour / colour + depth / depth; depth under the cursor (click pins); snapshot for the dataset; **record video** for a chosen length; display brightness for glare; every camera control the driver exposes, with named profiles per light; camera restart for `i_` parameters |
 | 3 Chart | Course in metres from the datum: geofence, task hints, planned path, tracks with sigma, trail, detections as bearing rays; measure (shift-drag) |
 | 4 Nav | UM982 position and heading (C-005 validity and why not), VN-200 attitude; plots: heading UM982 vs VN-200 vs magnetic and their differences (T-111, D-004), roll/pitch, speed, yaw rate, satellites, sigma, clock offset (D-019) |
 | 5 Missions | Mission files, their tasks and tiers, parameters for this run, preflight (status tiles + manual checklist), arm / start / release / abort, the current run |
 | 6 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
 | 7 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
 | 8 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
-| 9 Record | rosbag2 sessions with presets; missions record themselves while RUNNING |
+| 9 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete |
 
 The status rail across the top has one tile per subsystem: e-stop, autopilot, thrusters,
 GNSS, heading, IMU, camera, clock, localization, mission, recording, battery, Jetson. The
@@ -117,11 +117,15 @@ is the first of `topics.colour` (`/oak/rgb/image_decoded`, the H.265 boat mode) 
 frames. Publishes nothing. Calls: `<node>/{list,describe,get,set}_parameters`,
 `/oak/stop_driver` + `/oak/start_driver` (std_srvs/Trigger), action `/mission/run`
 (`asv_interfaces/RunMission`), `/mission/abort` and `/mission/release_run_start` (Trigger).
+While a video records: `topics.colour_encoded` (`/oak/rgb/image_raw/ffmpeg`,
+`ffmpeg_image_transport_msgs/FFMPEGPacket`, QoS reliability copied from the camera), or the
+colour image when re-encoding.
 
 HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, map
 1 Hz, series, nodes, diag, missions, course, log, audit, ping 1 Hz); `POST /api/op`
 (`{op, client, ...}` -> `{ok, msg, data}`); `/api/stream.mjpg?view=&w=&fps=`;
-`/api/frame.jpg`; `/api/depth?u=&v=`; `/api/download?what=params|audit`.
+`/api/frame.jpg`; `/api/depth?u=&v=`; `/api/download?what=params|audit`; `/api/video?file=&dl=1`
+(a recorded video, streamed in 1 MB chunks, Range requests so a browser can seek).
 
 ## Bring-up on the Jetson (each step with its exit check)
 
@@ -141,6 +145,12 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
    not built yet the start is refused with "no mission executive (T-701)". (Full check with T-701.)
 7. **Two browsers**: phone and laptop both open; only the one with control can change things;
    closing the controlling laptop frees control within 10 s.
+8. **Video**: camera in H.265 mode (`oak.launch.py`), Camera view -> 30 s -> *Record video* ->
+   Record view says *camera H.265, not re-encoded*; the finished `.mp4` downloads and plays
+   (VLC; a browser if the laptop decodes HEVC), 1920 x 1200, ~30 s, ~75 MB. If it says
+   *re-encoding because: camera keyframes carry no stream headers*, report it (the driver would
+   need a setting). Then `rgb:=raw`: the same button re-encodes (1280 px, 15 fps); watch the
+   Jetson tile's CPU while it runs.
 
 ## Troubleshooting
 
@@ -156,6 +166,9 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 | Camera restart fails | The driver's services are `stop_driver` / `start_driver` (depthai_ros_driver_v3); another version: set `camera_stop_service` / `camera_start_service`. |
 | *Manual white balance* refused, or a profile says it left it | depthai declares `rgb.r_whitebalance` only when manual white balance is on at camera start; switching it on later would apply an uninitialised value. To pin white balance from the console: set `r_set_man_whitebalance: true` and `r_whitebalance` in `oak.yaml`, restart the camera. |
 | No brightness / contrast / saturation slider | depthai_ros_driver_v3 has none at runtime. Brightness of the image = exposure (Exposure panel); the display brightness slider changes only what you see. |
+| Video re-encodes although the camera runs H.265 | The reason is under the progress bar: no publisher on `topics.colour_encoded` (check `ros2 topic list | grep ffmpeg`), no keyframe within 3 s, or keyframes without stream headers. |
+| Video stays `.h265`, not `.mp4` | `ffmpeg` missing (`sudo apt install ffmpeg`, a package dependency) or the conversion failed (reason in the video's `.json`). VLC plays `.h265`; `ffmpeg -framerate 30 -i x.h265 -c copy x.mp4` converts it. |
+| *Play* shows nothing for a camera video | The browser cannot decode H.265 on that laptop: *Download* and open it in VLC. Re-encoded videos are H.264 and play anywhere. |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 
 ## Design decisions
@@ -195,6 +208,18 @@ started in raw mode publishes nothing on `/oak/rgb/image_decoded`. So the consol
 candidates, gives one up after 4 s of silence, retries it only when its publisher restarts
 (never on a timer, which would black out a working picture), and moves up as soon as a better
 source appears. The reason is printed under NO CAMERA.
+
+**Camera video: the camera's own H.265 written as it is; re-encode only without it**
+(`core/video.py`). A rosbag of the camera topic is not a video anyone can open. Decoding and
+re-encoding on the Jetson costs several CPU cores at 1920 x 1200 x 30 (the Orin Nano has no
+hardware video encoder) and loses quality twice. The camera already encodes H.265 (20 Mbit/s,
+a keyframe a second): writing its packets to a file costs almost nothing, keeps full
+resolution and rate, and is what the detector sees (D-009). The file starts at a keyframe whose
+stream headers it checks (otherwise it would open on grey smear), is written as it arrives
+(`.h265`, playable if the console dies) and is turned into `.mp4` without re-encoding at the
+end. Without H.265 (`rgb:=raw`), or if the keyframes lack headers, the newest frame is piped at
+a fixed rate to an `ffmpeg` process (libx264, 2 threads, fragmented MP4 that plays when cut
+off), downscaled by default. A video is not a bag: no topics, no replay; for data, record a bag.
 
 **Missions are files.** The console reads the manifest, renders its typed parameters, runs the
 preflight, and sends one fully resolved `RunMission` goal; the executive (T-701) never parses
@@ -236,4 +261,8 @@ choice (H.265, raw, idle decoder, restarts, all silent). `test_app_sim.py`: the 
 event stream, camera views, depth, lease, parameter refusals, profiles, export, the whole
 mission flow with preflight, competition-mode run lock and audit). `test_convert.py`: the ROS
 converters with plain objects (quaternions, tilt-compensated magnetic heading, sigmas, NaN,
-detection bearings, diagnostics).
+detection bearings, diagnostics). `test_video.py`: both video paths against a real H.265
+stream cut into per-frame packets like the driver's (joins mid-GOP, starts at a keyframe, 30 fps
+out; keyframes without headers -> re-encode; raw mode; refusals, cancel, no picture, file names),
+and over HTTP against the simulator (lease, one at a time, camera settings in the `.json`,
+Range requests, delete).

@@ -20,6 +20,8 @@
   <exec_depend>asv_viewer</exec_depend>
   <exec_depend>asv_bringup</exec_depend>
   <exec_depend>ros2bag</exec_depend>
+  <exec_depend>ffmpeg_image_transport_msgs</exec_depend>  <!-- camera H.265 packets for video recording -->
+  <exec_depend>ffmpeg</exec_depend>  <!-- video files: .h265 -> .mp4 without re-encoding; re-encoding in raw mode -->
   <exec_depend>rosbag2_storage_mcap</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>

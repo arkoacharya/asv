@@ -15,6 +15,15 @@
     data_dir: ~/asv_data/console
     bag_dir: ~/asv_data/bags
     record_min_free_gb: 5.0
+    # Camera video (Record view, Camera view): the camera's own H.265 written without
+    # re-encoding (~150 MB/min at 20 Mbit/s); in raw camera mode re-encoded on the CPU at this
+    # size and rate (the Orin Nano has no hardware video encoder)
+    video_dir: ~/asv_data/videos
+    video_max_s: 1800.0
+    video_min_free_gb: 2.0
+    video_width: 1280
+    video_fps: 15.0
+    ffmpeg: ffmpeg
     camera_node: /oak
     camera_stop_service: stop_driver     # depthai_ros_driver_v3 (Jetson, 2026-11-30); camera_monitor uses the same
     camera_start_service: start_driver

@@ -5,9 +5,10 @@
 import { h, $, clear, fmt, isNum, DASH, classColour } from '../ui.js';
 import { CamFeed } from '../widgets/camfeed.js';
 import { panelControl } from '../widgets/params.js';
+import { VideoButton } from '../widgets/videorec.js';
 
 const PANEL_IDS = ['cam_exposure', 'cam_colour', 'cam_stream', 'cam_stereo', 'horizon_ae'];
-let ctx, cam, side, detBox, statusBox, panels = [], profiles = {}, timer = null;
+let ctx, cam, side, detBox, statusBox, vidBtn, panels = [], profiles = {}, timer = null;
 
 function mount(root, c) {
   ctx = c;
@@ -24,13 +25,16 @@ function mount(root, c) {
   const bright = h('input', { type: 'range', min: 50, max: 200, value: 100, style: { width: '110px' }, title: 'Display only: the camera does not change' });
   const contrast = h('input', { type: 'range', min: 50, max: 200, value: 100, style: { width: '110px' }, title: 'Display only' });
   const applyFilter = () => cam.setFilter(+bright.value, +contrast.value);
+  let vidHolder;
   bright.oninput = contrast.oninput = applyFilter;
   left.append(h('div', { class: 'camtools' }, seg, width, fps,
     h('span', { class: 'muted', style: { fontSize: '12.5px' } }, 'Display'), bright, contrast,
     h('button', { class: 'btn small ghost', onclick: () => { bright.value = 100; contrast.value = 100; applyFilter(); } }, 'Reset'),
     h('span', { class: 'grow' }),
+    vidHolder = h('span', {}),
     h('button', { class: 'btn small', onclick: () => ctx.op('snapshot', { label: 'frame' }), title: 'Full-resolution JPEG + detections + pose, for the dataset' }, 'Snapshot'),
     h('button', { class: 'btn small', onclick: restartCamera, title: 'Stop and start the camera so i_ parameters take effect (10-20 s dark)' }, 'Restart camera')));
+  vidBtn = new VideoButton(vidHolder, ctx);
   cam = new CamFeed(left, { view: 'annotated', width: 960, fps: 10 });
   left.append(h('p', { class: 'muted', style: { fontSize: '12.5px' } },
     'Hover for the depth under the cursor (7 x 7 median, aligned to colour); click to pin a point. Display brightness and contrast change only this screen.'));
@@ -124,6 +128,7 @@ function profileBar(group, can) {
 function update(kind) {
   const s = ctx.store.state;
   if (!s || (kind !== 'state' && kind !== 'mode')) return;
+  vidBtn && vidBtn.update();
   cam.drawHud(s);
   const cs = s.cam;
   clear(statusBox).append(h('header', {}, h('h3', {}, 'Camera health'), cs ? h('span', { class: `pill ${['ok', 'warn', 'bad'][cs.level] || 'bad'}` }, ['OK', 'WARN', 'ERROR'][cs.level] || '?') : null));

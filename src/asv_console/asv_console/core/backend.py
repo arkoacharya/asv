@@ -64,6 +64,12 @@ class Backend:
     def image_lease(self, kind: str) -> None:
         """A browser is looking at `kind` (colour | depth): keep that subscription alive."""
 
+    def video_packets(self, callback) -> Tuple[bool, str]:
+        """Deliver the camera's own encoded packets (H.265 in the boat mode) to
+        callback(data: bytes, keyframe: bool, stamp_ns: int, encoding: str), or stop with None.
+        (ok, which topic or why not)."""
+        return False, 'no encoded camera stream in this backend'
+
     def camera_restart(self, node: str, timeout: float = 30.0) -> Tuple[bool, str]:
         return False, 'not supported by this backend'
 

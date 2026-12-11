@@ -7,6 +7,7 @@
   GET  /api/frame.jpg?view=V     one JPEG of it
   GET  /api/depth?u=..&v=..      depth at normalized image coordinates (JSON)
   GET  /api/download?what=...    exports (params YAML, audit log, mission report)
+  GET  /api/video?file=&dl=1      a recorded video, streamed in chunks; Range requests (seek)
 
 The server only moves bytes. What an operation means, and whether it is allowed, is decided
 by the application (`App.handle_op`, which asks `Authority`), never by the page.
@@ -120,6 +121,8 @@ def _make_handler(server: ConsoleServer):
                     if not (0.0 <= u <= 1.0 and 0.0 <= v <= 1.0):
                         return self._json({'error': 'u and v must be in [0, 1]'}, 400)
                     return self._json(app.depth(u, v))
+                if url.path == '/api/video':
+                    return self._video(_q(q, 'file', ''), _q(q, 'dl', '') == '1')
                 if url.path == '/api/download':
                     got = app.download(_q(q, 'what', ''), {k: v[0] for k, v in q.items()})
                     if got is None:
@@ -139,6 +142,49 @@ def _make_handler(server: ConsoleServer):
                 self._send(200, ctype + ('; charset=utf-8' if ctype.startswith('text') else ''), body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def _video(self, fn, attachment):
+            path = app.video.path(fn)
+            if path is None or fn.endswith('.json'):
+                return self._json({'error': 'no such video'}, 404)
+            size = os.path.getsize(path)
+            start, end = 0, size - 1
+            rng = self.headers.get('Range', '')
+            if rng.startswith('bytes='):
+                a, _, b = rng[6:].split(',')[0].partition('-')
+                try:
+                    if a:
+                        start, end = int(a), (int(b) if b else size - 1)
+                    elif b:
+                        start = max(0, size - int(b))
+                except ValueError:
+                    pass
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{size}')
+                    self.end_headers()
+                    return None
+                end = min(end, size - 1)
+            self.send_response(206 if rng.startswith('bytes=') else 200)
+            ctype = 'video/mp4' if fn.endswith('.mp4') else 'application/octet-stream'
+            self.send_header('Content-Type', ctype)
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(end - start + 1))
+            if rng.startswith('bytes='):
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+            if attachment:
+                self.send_header('Content-Disposition', f'attachment; filename="{fn}"')
+            self.end_headers()
+            with open(path, 'rb') as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            return None
 
         def _events(self, cid):
             self.send_response(200)

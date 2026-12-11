@@ -37,6 +37,7 @@ from .hub import Hub
 from .processes import ProcessManager, load_registry
 from .recorder import Recorder, load_presets
 from .system_info import SystemInfo
+from .video import VideoRecorder
 from .telemetry import Telemetry
 
 VERSION = '1.0.0'
@@ -55,6 +56,12 @@ DEFAULTS: Dict[str, Any] = {
     'bag_dir': '~/asv_data/bags',
     'bag_setup': '',
     'record_min_free_gb': 5.0,
+    'video_dir': '~/asv_data/videos',
+    'video_max_s': 1800.0,
+    'video_min_free_gb': 2.0,
+    'video_width': 1280,
+    'video_fps': 15.0,
+    'ffmpeg': 'ffmpeg',
     'mission_dirs': [],
     'tree_dirs': [],
     'course_dirs': [],
@@ -74,7 +81,7 @@ DEFAULTS: Dict[str, Any] = {
 # How long each telemetry key stays fresh (s); rates are the producers' nominal rates.
 MAX_AGES = {'imu': 0.5, 'imu.status': 3.0, 'imu.mag': 1.0, 'gnss.fix': 1.5, 'gnss.heading': 1.5,
             'gnss.vel': 1.5, 'gnss.status': 3.0, 'cam.status': 3.0, 'mav.state': 3.0, 'mav.battery': 5.0,
-            'mission': 3.0, 'detections': 1.0, 'tracks': 2.0, 'odom': 1.0, 'sys': 5.0, 'rec': 5.0,
+            'mission': 3.0, 'detections': 1.0, 'tracks': 2.0, 'odom': 1.0, 'sys': 5.0, 'rec': 5.0, 'video': 2.0,
             'diag': 10.0, 'safety.estop': 2.0, 'control.gate': 2.0, 'loc.health': 3.0, 'plan.path': 5.0,
             'attitude': 0.5}
 
@@ -142,6 +149,9 @@ class App:
         self.problems += p2
         self.recorder = Recorder(self.cfg['bag_dir'], presets, float(self.cfg['record_min_free_gb']),
                                  runner=getattr(backend, 'record_runner', None), setup=self.cfg['bag_setup'])
+        self.video = VideoRecorder(self.cfg['video_dir'], self.cfg['ffmpeg'], float(self.cfg['video_min_free_gb']),
+                                   float(self.cfg['video_max_s']), int(self.cfg['video_width']), float(self.cfg['video_fps']),
+                                   log=lambda level, msg: self.log(level, 'video', msg))
         specs, self.proc_groups, devices, p3 = (load_registry(expand(self.cfg['processes_file']))
                                                 if self.cfg['processes_file'] else ([], [], {}, []))
         self.problems += p3
@@ -179,7 +189,16 @@ class App:
         self._stop.set()
         if self.recorder.recording:
             self.recorder.stop('console shutting down')
+        self.video_shutdown()
         self.backend.stop()
+
+    def video_shutdown(self, wait_s: float = 40.0) -> None:
+        """Finish a running video before the console exits, so the file is complete."""
+        if self.video.busy:
+            self.video.stop('console shutting down')
+            t = time.monotonic() + wait_s
+            while self.video.busy and time.monotonic() < t:
+                time.sleep(0.1)
 
     # ======================================================================== inputs
     def log(self, level: int, name: str, msg: str, stamp: Optional[float] = None) -> None:
@@ -212,6 +231,9 @@ class App:
 
     def _tick(self, n: int) -> None:
         now = self.backend.now_ns()
+        self.video.tick()
+        if n % 2 == 0:
+            self.put('video', self.video.status())
         if n % 10 == 0:
             self.put('sys', self.sysinfo.snapshot())
             self.put('rec', self.recorder.status())
@@ -296,7 +318,7 @@ class App:
         return {'t': time.time(), 'tiles': [t.to_dict() for t in tiles], 'worst': verdicts.worst(tiles),
                 'authority': self.authority.state(), 'nav': self._nav(now),
                 'mission': mission, 'run': self.run, 'executive': self.backend.mission_ready(),
-                'rec': T.fresh('rec', now), 'sys': T.fresh('sys', now), 'cam': cam,
+                'rec': T.fresh('rec', now), 'video': T.fresh('video', now), 'sys': T.fresh('sys', now), 'cam': cam,
                 'mav': T.fresh('mav.state', now), 'battery': T.fresh('mav.battery', now),
                 'gate': T.fresh('control.gate', now), 'clients': len(self.hub.client_ids()),
                 'detections': (T.fresh('detections', now) or {}).get('items', [])[:40],
@@ -519,6 +541,11 @@ class App:
             'record_start': (OPERATE, self._op_record_start),
             'record_stop': (OPERATE, lambda a, c: self.recorder.stop('stopped by the operator') + (None,)),
             'record_list': (READ, lambda a, c: (True, '', {'items': self.recorder.sessions(), 'dir': self.recorder.bag_dir})),
+            'video_start': (OPERATE, self._op_video_start),
+            'video_stop': (OPERATE, lambda a, c: self.video.stop('stopped by the operator') + (None,)),
+            'video_list': (READ, lambda a, c: (True, '', {'items': self.video.videos(), 'dir': self.video.video_dir,
+                                                         'ffmpeg': bool(self.video.ffmpeg), 'max_s': self.video.max_s})),
+            'video_delete': (OPERATE, lambda a, c: self.video.delete(str(a.get('file', ''))) + (None,)),
             'process_start': (OPERATE, lambda a, c: self.processes.start(str(a.get('name', ''))) + (None,)),
             'process_stop': (OPERATE, lambda a, c: self.processes.stop(str(a.get('name', ''))) + (None,)),
             'note': (SHORE, self._op_note),
@@ -807,6 +834,16 @@ class App:
     def _op_record_start(self, a, c):
         h = self.authority.holder()
         return self.recorder.start(str(a.get('label', ''))[:40], str(a.get('preset', 'full')), h.name if h else '?') + (None,)
+
+    def _op_video_start(self, a, c):
+        h = self.authority.holder()
+        meta: Dict[str, Any] = {'run': (self.run or {}).get('run_id'), 'mission': (self.run or {}).get('mission')}
+        ok, _, rows = self.backend.param_list(self.cfg['camera_node'], timeout=2.0)
+        if ok:   # the camera settings the video was shot with (training contract, like a dataset profile)
+            meta['camera'] = {r.name: r.value for r in rows if r.name.startswith('rgb.')}
+        w, f = a.get('width'), a.get('fps')
+        return self.video.start(self.backend, a.get('duration_s', 60), str(a.get('label', ''))[:40], h.name if h else '?',
+                                str(a.get('mode', 'auto')), int(w) if w else None, float(f) if f else None, meta) + (None,)
 
     def _op_note(self, a, c):
         text = str(a.get('text', '')).strip()[:500]

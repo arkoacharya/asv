@@ -1,18 +1,21 @@
 // Record view: start and stop a rosbag2 session (MCAP, zstd) with a preset, see the sessions
 // on the boat. Missions with `record: {auto: true}` record themselves while RUNNING.
+// Below: camera video for a chosen length (widgets/videorec.js, core/video.py).
 
 import { h, clear, fmt, fmtDur, isNum, DASH } from '../ui.js';
+import { VideoPanel } from '../widgets/videorec.js';
 
-let ctx, cur, list, timer;
+let ctx, cur, list, timer, video;
 
 function mount(root, c) {
   ctx = c;
   cur = h('div', { class: 'panel' });
   list = h('div', { class: 'panel' });
   root.append(h('div', { class: 'grid2' }, cur, list));
+  video = new VideoPanel(root, ctx);
   renderCurrent();
   loadList();
-  timer = setInterval(loadList, 5000);
+  timer = setInterval(() => { loadList(); video.load(); }, 5000);
 }
 
 function unmount() { clearInterval(timer); }
@@ -59,6 +62,7 @@ async function loadList() {
 }
 
 function update(kind) {
+  if (kind === 'state') video && video.update();
   if (kind === 'state') {
     const a = document.activeElement;
     if (a && cur.contains(a) && a.matches('input, select')) return;

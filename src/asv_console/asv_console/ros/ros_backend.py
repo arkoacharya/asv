@@ -345,6 +345,39 @@ class RosBackend(Backend):
             return out + [{'name': p.name, 'ok': False, 'reason': err} for p in params]
         return out + [{'name': p.name, 'ok': bool(r.successful), 'reason': r.reason} for p, r in zip(params, res.results)]
 
+    def video_packets(self, callback):
+        """The camera's encoded packets for the video recorder (core/video.py)."""
+        topic = self.topics.get('colour_encoded', '')
+        if callback is None:
+            sub, self._video_sub = getattr(self, '_video_sub', None), None
+            if sub is not None:
+                self.node.destroy_subscription(sub)
+            return True, 'stopped'
+        try:
+            from ffmpeg_image_transport_msgs.msg import FFMPEGPacket   # noqa: PLC0415
+        except ImportError:
+            return False, 'ffmpeg_image_transport_msgs is not installed'
+        try:
+            pubs = [i for i in self.node.get_publishers_info_by_topic(topic)
+                    if i.topic_type == 'ffmpeg_image_transport_msgs/msg/FFMPEGPacket']
+        except Exception as e:   # noqa: BLE001
+            return False, f'cannot query {topic}: {e}'
+        if not pubs:
+            return False, f'no H.265 publisher on {topic} (camera in raw mode?)'
+        # match the camera's reliability: a best-effort subscriber may drop packets, and one lost
+        # P-frame smears the picture until the next keyframe
+        rel = pubs[0].qos_profile.reliability
+        qos = QoSProfile(depth=60, reliability=rel if rel in (ReliabilityPolicy.RELIABLE, ReliabilityPolicy.BEST_EFFORT)
+                         else ReliabilityPolicy.BEST_EFFORT)
+
+        def on_packet(m):
+            callback(bytes(m.data), bool(m.flags & 1), m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec,
+                     m.encoding)
+        if getattr(self, '_video_sub', None) is not None:
+            self.node.destroy_subscription(self._video_sub)
+        self._video_sub = self.node.create_subscription(FFMPEGPacket, topic, on_packet, qos, callback_group=self.cb)
+        return True, topic
+
     def camera_restart(self, node, timeout=30.0):
         stop, start = (node.rstrip('/') + '/' + s for s in self.cam_srv)
         r, err = self._call(Trigger, stop, Trigger.Request(), 10.0)

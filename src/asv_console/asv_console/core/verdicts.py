@@ -302,13 +302,25 @@ def battery(c: Context) -> Tile:
 
 
 def recorder(c: Context) -> Tile:
+    """Bag recording, and camera video (core/video.py) on the same tile."""
     r = c.fresh.get('rec')
+    v = c.fresh.get('video') or {}
+    vid = v.get('state') in ('waiting', 'recording', 'finishing')
+    vtext = ''
+    if vid:
+        el, total = v.get('elapsed_s') or 0, v.get('requested_s') or 0
+        vtext = {'waiting': 'video starting', 'finishing': 'video finishing'}.get(
+            v['state'], f'video {int(el // 60)}:{int(el % 60):02d} of {int(total // 60)}:{int(total % 60):02d}')
     if not r or not r.get('recording'):
+        if vid:
+            el = v.get('elapsed_s') or 0
+            return Tile('rec', 'Recording', 'warn' if v.get('note') else 'ok', f'VID {int(el // 60)}:{int(el % 60):02d}',
+                        f'{fmt(v.get("size_mb"), 0, " MB")}, {v.get("mode_text", "")}', vtext + (f'; {v["note"]}' if v.get('note') else ''))
         return Tile('rec', 'Recording', 'info', 'off', r.get('last', '') if r else '', 'no recording running')
     el = r.get('elapsed_s', 0)
     return Tile('rec', 'Recording', 'warn' if r.get('error') else 'ok', f'REC {int(el // 60)}:{int(el % 60):02d}',
-                f'{fmt(r.get("size_mb"), 0, " MB")}, {"mission" if r.get("auto") else "manual"}',
-                (r.get('error') + '; ' if r.get('error') else '') + r.get('name', ''))
+                f'{fmt(r.get("size_mb"), 0, " MB")}, {"mission" if r.get("auto") else "manual"}' + (' + video' if vid else ''),
+                (r.get('error') + '; ' if r.get('error') else '') + r.get('name', '') + (f'; {vtext}' if vid else ''))
 
 
 RULES: Dict[str, Callable[[Context], Tile]] = {

@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 17:40 (Claude, console chat: E-022 camera view, Q-019 resolved)
+Last updated: 2026-12-11 07:20 (Claude, console chat: camera video recording)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -523,6 +523,38 @@ parameters with ranges; publish status the console can read, or JSON on `/consol
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-11 · T-112: camera video recording for a chosen length (Claude, console chat)
+- Apon asked: "record the video feed of the camera for the selected time".
+- New `asv_console/core/video.py` (`VideoRecorder`, ROS-free): in the H.265 boat mode the
+  camera's own packets (`/oak/rgb/image_raw/ffmpeg`, FFMPEGPacket; driver sets flags=1 on
+  I-frames) are written to `.h265` from the first keyframe whose VPS/SPS/PPS it finds, then
+  `ffmpeg -c copy` -> `.mp4` (no re-encoding: full 1920x1200x30, ~150 MB/min at 20 Mbit/s,
+  what the detector sees). Raw mode, or keyframes without headers, or no keyframe in 3 s ->
+  the newest colour frame at a fixed rate piped to `ffmpeg` (libx264 veryfast, 2 threads,
+  fragmented MP4), 1280 px / 15 fps default. Free disk checked before and every 2 s, max
+  30 min, `<name>.json` beside each video (who, when, how, `rgb.*` camera settings). Argued
+  in the console README (rosbag: not a video; decode + re-encode: several cores on an Orin
+  Nano, which has no hardware encoder, and quality lost twice).
+- Page: Camera view toolbar (length + *Record video*, countdown, *Stop video*); Record view
+  panel (lengths 10 s - 30 min or minutes/seconds, label, how, re-encode size/rate, progress,
+  list with Play / Download / Delete); Recording tile shows `VID m:ss`. HTTP `/api/video`
+  streams files in chunks with Range requests. Ops `video_start/stop/delete` need control
+  (refused by the run lock like every operation), `video_list` read-only.
+- `package.xml`: `ffmpeg` (rosdep key checked in rosdistro base.yaml) and
+  `ffmpeg_image_transport_msgs` (already resolved for oak_tools).
+- Verified (sandbox): 54 console tests (colcon, 0 failures), incl. `test_video.py` with a real
+  libx265 stream cut into per-frame packets: joined mid-GOP -> starts at a keyframe, 2 s ->
+  50-66 frames, hevc 320x200, `.h265` removed after conversion; headers only at stream start
+  -> re-encoded with the reason; raw -> h264; refusals, cancel, no picture, path traversal;
+  HTTP flow against the simulator. Real console node: H.265 packets published as FFMPEGPacket
+  (like depthai_bridge) -> camera path, 3 s video = 90 frames, 3.000 s, hevc; publisher gone
+  -> re-encoded from `/oak/rgb/image_raw` (fake_oak), 46 frames, 3.07 s, h264, with the
+  reason. Browser (Playwright, simulator): Camera view countdown, Record view progress and
+  list, no console errors. `check_repo.py` clean.
+- Not verified: the real camera's keyframes carry VPS/SPS/PPS (if not, the console says so and
+  re-encodes; README bring-up step 8), re-encode CPU on the Jetson.
+- Shared files touched: none outside `asv_console` (+ this file).
 
 ### 2026-11-30 · T-112: camera view in raw mode, driver services, camera panels (Claude, console chat)
 - Apon (Jetson, 17:07): camera visible in the bench viewer (8080), not in the console; sent
@@ -1319,7 +1351,9 @@ Each item is a step with an exit check in the device's integration doc.
   camera view in H.265 mode (with a decoder) and in raw mode (falls back to `image_raw` within
   ~4 s, E-022), hover depth vs a tape-measured distance; camera profiles `bright_noon` ->
   `as_shipped` change the picture (white balance left alone unless manual at start); Restart
-  camera (stop_driver/start_driver) brings the picture back; two browsers, lease freed 10 s
+  camera (stop_driver/start_driver) brings the picture back; video 30 s in H.265 mode says
+  *camera H.265, not re-encoded* and the `.mp4` plays (README step 8), in raw mode re-encodes
+  (note the Jetson CPU); two browsers, lease freed 10 s
   after the controlling laptop closes; competition mode refuses a mission start without the
   executive (full run-lock check once T-701 exists).
 
@@ -1368,7 +1402,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
-| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 49 tests; own simulator `console_sim` |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 54 tests; own simulator `console_sim`; camera video recording |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
