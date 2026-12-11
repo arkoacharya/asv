@@ -27,6 +27,18 @@ itself `http://localhost:8080`).
   **click** pins a point and keeps reading it once a second.
 - **Yellow box** = exactly the box `oak_probe --target-distance` measures; its reading is shown
   on the picture and under it. Use it to aim the depth test.
+- **Record** (panel under the picture): set minutes and seconds (or 10 s / 30 s / 1 min / 5 min),
+  a label and what to record, press Record. The Jetson runs `ros2 bag record` (MCAP, zstd) and
+  stops it with Ctrl-C (SIGINT) when the time is up, so the bag is closed and indexed. Stop ends
+  it early. Bags go to `bag_dir` (`~/asv/data/bags/<date>_<time>_<label>/`, git-ignored); the
+  panel shows elapsed time, size, free space, the result and the last bags. One recording at a
+  time; the bag usually starts ~0.5 s after the button while the recorder subscribes.
+
+  | Choice | Topics | Size |
+  | --- | --- | --- |
+  | Camera (H.265 colour) | `/oak/rgb/image_raw/ffmpeg`, `camera_info`, `/oak/status`, `/tf*`, `/diagnostics` | ~2.5 MB/s |
+  | Camera + depth | + `/oak/stereo/image_raw`, its `camera_info` | ~2.5 MB/s + depth (~46 MB/s raw, less after zstd) |
+  | Every topic | `--all`, except decoded images | depends on what runs |
 - Top line: camera health from `/oak/status`; colour and depth rates and ages. A stream that
   stops shows **STALE** in red instead of a frozen picture.
 
@@ -41,10 +53,13 @@ Subscribes (best-effort QoS, newest sample only, each in a StreamCache with 1 s 
 | `status_topic` (`/oak/status`) | `asv_interfaces/CameraStatus` | health line |
 
 HTTP (port `port`, default 8080): `/` page, `/stream.mjpg?mode=colour|blend|depth`,
-`/frame.jpg?mode=...`, `/depth?u=&v=` (normalized coordinates, JSON), `/status` (JSON).
+`/frame.jpg?mode=...`, `/depth?u=&v=` (normalized coordinates, JSON), `/status` (JSON),
+`/record` (JSON), `POST /record/start` (`{"seconds": 60, "label": "x", "preset": "camera"}`),
+`POST /record/stop`.
 
 Parameters: `port`, `host` (`0.0.0.0`), `max_fps` (10), `stream_width` (960), `jpeg_quality`
-(75), `depth_min_m` / `depth_max_m` (0.5 / 20), `max_age_s` (1.0).
+(75), `depth_min_m` / `depth_max_m` (0.5 / 20), `max_age_s` (1.0), `record_enabled` (true),
+`bag_dir` (`~/asv/data/bags`), `min_free_gb` (2.0: refuse to start below it, stop early below half).
 
 ## Cost
 
@@ -65,6 +80,14 @@ Parameters: `port`, `host` (`0.0.0.0`), `max_fps` (10), `stream_width` (960), `j
 | Depth under cursor, probe box | no | partly | **yes** |
 | Grows with the stack | plugins | panels | **layers: detections, tracks, map, task, health** |
 
+Recording: a ROS bag of the camera's own topics, not a video of the page. Alternatives: an
+MP4/MJPEG of the viewer stream (small, but downscaled, overlays burnt in, no depth values, not
+replayable through the stack) or the browser's own screen recorder (on the laptop, lost if
+Wi-Fi drops). The bag keeps full-resolution H.265 colour and metric depth with their
+timestamps, replays through every node, and feeds training data (T-501); it is recorded on the
+Jetson, so a Wi-Fi drop does not interrupt it. Stopping with SIGINT (SIGKILL only if the
+recorder ignores it for 15 s) is what leaves a readable, indexed MCAP file.
+
 RViz stays the development tool (3D, TF). This viewer is the operating tool. Standard library
 HTTP server: no web framework to install or break; MJPEG works in every browser without
 JavaScript decoding.
@@ -82,5 +105,6 @@ colcon test --packages-select asv_viewer && colcon test-result --verbose
 ```
 
 Overlay maths (encodings, row padding, depth formats, window median, probe box, modes,
-colormap) and the HTTP server (page, JPEG, MJPEG multipart, JSON, bad requests, one render per
+colormap), the recorder (timed stop closes the bag, early stop, stubborn child killed, failed
+child reports its output, bad durations, full disk, HTTP start/status/stop) and the HTTP server (page, JPEG, MJPEG multipart, JSON, bad requests, one render per
 period).

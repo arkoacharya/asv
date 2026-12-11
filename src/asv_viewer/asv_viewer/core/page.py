@@ -24,6 +24,20 @@ PAGE = r"""<!doctype html>
   #pin { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border:2px solid var(--accent); border-radius:50%; display:none; pointer-events:none; }
   #readout { margin-top:8px; color:var(--muted); font-variant-numeric:tabular-nums; }
   #readout b { color:var(--text); }
+  #rec { margin-top:12px; padding:10px 12px; background:var(--panel); border-radius:6px; display:none; }
+  #rec h2 { font-size:14px; margin:0 0 8px; font-weight:600; }
+  #rec .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  #rec input, #rec select { background:#0d1014; color:var(--text); border:1px solid #3a434e; border-radius:6px; padding:5px 8px; font:inherit; }
+  #rec input[type=number] { width:70px; }
+  #rec #recLabel { width:160px; }
+  #recBtn { background:#7a1d1d; border-color:#a33; }
+  #recBtn:disabled, #stopBtn:disabled { opacity:.4; cursor:default; }
+  #bar { height:8px; background:#0d1014; border-radius:4px; margin:10px 0 6px; overflow:hidden; }
+  #bar div { height:100%; width:0; background:var(--err); transition:width .3s linear; }
+  #recState { color:var(--muted); font-variant-numeric:tabular-nums; }
+  #recState .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--err); margin-right:6px; animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  #recent { margin-top:6px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -41,6 +55,22 @@ PAGE = r"""<!doctype html>
     <div id="pin"></div>
   </div>
   <div id="readout">Hover over the picture to read depth; click to pin a point. Yellow box = the probe's centre box.</div>
+  <section id="rec">
+    <h2>Record (ros2 bag, MCAP on the Jetson)</h2>
+    <div class="row">
+      <label>Duration <input id="recMin" type="number" min="0" max="60" value="1"> min
+        <input id="recSec" type="number" min="0" max="59" value="0"> s</label>
+      <button data-dur="10">10 s</button><button data-dur="30">30 s</button>
+      <button data-dur="60">1 min</button><button data-dur="300">5 min</button>
+      <select id="recPreset"></select>
+      <input id="recLabel" placeholder="label, e.g. bench_wall_3m" maxlength="40">
+      <button id="recBtn">&#9679; Record</button>
+      <button id="stopBtn" disabled>&#9632; Stop</button>
+    </div>
+    <div id="bar"><div></div></div>
+    <div id="recState">idle</div>
+    <div id="recent"></div>
+  </section>
 </main>
 <script>
 const img = document.getElementById('img'), probe = document.getElementById('probe'),
@@ -99,6 +129,58 @@ async function tick() {
   } catch (e) { statusEl.innerHTML = '<span class="err">viewer not reachable</span>'; }
 }
 setMode('blend'); tick(); setInterval(tick, 1000);
+
+// ---------------------------------------------------------------- recording
+const recEl = document.getElementById('rec'), recBtn = document.getElementById('recBtn'),
+      stopBtn = document.getElementById('stopBtn'), recState = document.getElementById('recState'),
+      bar = document.querySelector('#bar div'), recent = document.getElementById('recent'),
+      recMin = document.getElementById('recMin'), recSec = document.getElementById('recSec'),
+      recPreset = document.getElementById('recPreset'), recLabel = document.getElementById('recLabel');
+const mb = b => (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + ' MB';
+const clock = t => { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+let presetsFilled = false;
+document.querySelectorAll('button[data-dur]').forEach(b => b.onclick = () => {
+  const d = +b.dataset.dur; recMin.value = Math.floor(d / 60); recSec.value = d % 60;
+});
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+recBtn.onclick = async () => {
+  const secs = (+recMin.value || 0) * 60 + (+recSec.value || 0);
+  if (secs < 1) { recState.textContent = 'set a duration first'; return; }
+  recBtn.disabled = true;
+  try { showRec(await post('record/start', {seconds: secs, label: recLabel.value, preset: recPreset.value})); }
+  catch (e) { recState.innerHTML = '<span style="color:var(--err)">' + e.message + '</span>'; recBtn.disabled = false; }
+};
+stopBtn.onclick = async () => { stopBtn.disabled = true; try { showRec(await post('record/stop')); } catch (e) {} };
+function showRec(s) {
+  if (s.state === 'unavailable') { recEl.style.display = 'none'; return; }
+  recEl.style.display = 'block';
+  if (!presetsFilled && s.presets) {
+    for (const [k, t] of Object.entries(s.presets)) recPreset.add(new Option(t, k));
+    presetsFilled = true;
+  }
+  const busy = s.state !== 'idle';
+  recBtn.disabled = busy; stopBtn.disabled = s.state !== 'recording';
+  if (busy) {
+    bar.style.width = (100 * Math.min(1, s.elapsed_s / s.seconds)) + '%';
+    recState.innerHTML = (s.state === 'recording' ? '<span class="dot"></span>REC ' : 'closing the bag... ') +
+      clock(s.elapsed_s) + ' / ' + clock(s.seconds) + '  ·  ' + mb(s.bytes || 0) + '  ·  ' + s.name +
+      '  ·  ' + s.free_gb + ' GB free';
+  } else {
+    bar.style.width = '0';
+    const l = s.last;
+    recState.innerHTML = l ? ((l.ok ? 'Saved ' : '<span style="color:var(--err)">Failed </span>') + '<b>' + l.name + '</b>: ' +
+      l.recorded_s + ' s, ' + mb(l.bytes) + ' (' + l.reason + ')' + (l.error ? '<br>' + l.error : '')) :
+      'idle  ·  ' + s.free_gb + ' GB free in ' + s.bag_dir;
+  }
+  if (s.recent) recent.textContent = s.recent.length ? 'Recent: ' + s.recent.slice(0, 5).map(r => r.name + ' (' + mb(r.bytes) + ')').join('  ·  ') : '';
+}
+async function recTick() { try { showRec(await (await fetch('record')).json()); } catch (e) {} }
+recTick(); setInterval(recTick, 1000);
 </script>
 </body>
 </html>

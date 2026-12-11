@@ -19,6 +19,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 from ..core import overlay
+from ..core.recorder import Recorder
 from ..core.server import FrameCache, Source, ViewerServer
 
 try:  # optional: camera health line
@@ -66,6 +67,10 @@ class WebViewer(Node, Source):
         self.min_m = float(p('depth_min_m', 0.5).value)
         self.max_m = float(p('depth_max_m', 20.0).value)
         max_age_s = float(p('max_age_s', 1.0).value)
+        # Timed recordings from the page (ros2 bag record, MCAP). Bags are git-ignored.
+        if p('record_enabled', True).value:
+            self.recorder = Recorder(p('bag_dir', '~/asv/data/bags').value,
+                                     min_free_gb=float(p('min_free_gb', 2.0).value))
 
         age_ns = int(max_age_s * 1e9)
         self.colour = StreamCache(age_ns, max_future_ns=200_000_000)
@@ -184,6 +189,8 @@ class WebViewer(Node, Source):
         }
 
     def destroy_node(self):
+        if self.recorder is not None:
+            self.recorder.stop_all()   # close the bag cleanly before exiting
         self.server.stop()
         super().destroy_node()
 

@@ -6,6 +6,9 @@ Endpoints:
   GET /frame.jpg?mode=M      one JPEG (for scripts and tests)
   GET /depth?u=..&v=..       JSON depth reading at normalized image coordinates
   GET /status                JSON status (rates, ages, camera health)
+  GET /record                JSON state of the timed recorder + recent bags
+  POST /record/start         {"seconds": 60, "label": "...", "preset": "camera"} -> starts one
+  POST /record/stop          stops the running recording early (bag closed cleanly)
 
 The server never touches ROS: it asks a `Source` for JPEG frames, depth readings and status.
 One rendered frame per mode and period is shared by every client, so a second browser costs
@@ -35,6 +38,9 @@ class Source:
 
     def status(self) -> Dict:
         raise NotImplementedError
+
+    # Optional: a core.recorder.Recorder; None hides the recording panel.
+    recorder = None
 
 
 class FrameCache:
@@ -133,10 +139,44 @@ def _make_handler(server: ViewerServer):
                     self._json(server.source.depth(u, v))
                 elif url.path == '/status':
                     self._json(server.source.status())
+                elif url.path == '/record':
+                    rec = server.source.recorder
+                    if rec is None:
+                        self._json({'state': 'unavailable'})
+                    else:
+                        st = rec.state()
+                        st['recent'] = rec.recent()
+                        self._json(st)
                 else:
                     self._json({'error': 'not found'}, 404)
             except (KeyError, ValueError) as e:
                 self._json({'error': str(e)}, 400)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self):  # noqa: N802 (http.server API)
+            url = urlparse(self.path)
+            rec = server.source.recorder
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                if n > 4096:
+                    raise ValueError('request too large')
+                body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+                if not isinstance(body, dict):
+                    raise ValueError('expected a JSON object')
+                if rec is None:
+                    self._json({'error': 'recording not available'}, 404)
+                elif url.path == '/record/start':
+                    self._json(rec.start(body.get('seconds'), str(body.get('label', '')),
+                                         str(body.get('preset', 'camera'))))
+                elif url.path == '/record/stop':
+                    self._json(rec.stop())
+                else:
+                    self._json({'error': 'not found'}, 404)
+            except ValueError as e:
+                self._json({'error': str(e)}, 400)
+            except RuntimeError as e:
+                self._json({'error': str(e)}, 409)
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
