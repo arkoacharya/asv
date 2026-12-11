@@ -43,9 +43,14 @@ itself `http://localhost:8080`).
 
   | Bag choice | Topics | Size |
   | --- | --- | --- |
-  | Camera | `/oak/rgb/image_raw/ffmpeg` (H.265) and `/oak/rgb/image_raw` (raw: `rgb:=raw`, sim), `/oak/status`, `/tf*`, `/diagnostics` | ~2.5 MB/s H.265; ~200 MB/s raw |
+  | Camera | colour as the camera runs (below), `camera_info`, `/oak/status`, `/tf*`, `/diagnostics` | ~2.5 MB/s H.265; ~200 MB/s raw |
   | Camera + depth | + `/oak/stereo/image_raw`, its `camera_info` | ~2.5 MB/s + depth (~46 MB/s raw, less after zstd) |
-  | Every topic | `--all`, except decoded images | depends on what runs |
+  | Every topic | `--all`, except decoded images and image_transport sub-topics | depends on what runs |
+
+  Colour follows the viewer's mode: H.265 mode (viewer on `image_decoded`) records the camera's
+  own `/oak/rgb/image_raw/ffmpeg`; raw mode and the simulator record `/oak/rgb/image_raw`.
+  Never `/ffmpeg`, `/compressed`, ... in raw mode: the driver advertises them through
+  image_transport and encodes each one on the Jetson's CPU as soon as anything subscribes.
 - Top line: camera health from `/oak/status`; colour and depth rates and ages. A stream that
   stops shows **STALE** in red instead of a frozen picture.
 - A **yellow note** in the Record panel means this machine's ROS transport loses full-size raw
@@ -67,7 +72,7 @@ is usually enough.
 
 A 1920x1200 raw frame is 6.9 MB, sent as hundreds of UDP fragments with best-effort QoS: one
 lost fragment loses the frame. Measured with a normal user, 30 Hz publisher, rclpy subscriber
-(T-110, E-023):
+(T-110, E-025):
 
 | Middleware and setup | Frames received of 30/s |
 | --- | --- |
@@ -181,6 +186,7 @@ failed child reports its output, bad durations, full disk, HTTP start/status/sto
 recorder (needs `ffmpeg`/`ffprobe`: every frame for the set time with ffprobe's frame count =
 frames = CSV rows, rate correction, early stop with an odd size, no-frames timeout, drops
 counted when the encoder is behind, size change skipped, refusals, safe file serving, HTTP
-record + download, exact colours and a guard that the fast path really is off), the transport
+record + download, exact colours and a guard that the fast path really is off), bag topics per
+camera mode (no on-demand encoder topic in either mode, regex checked per topic), the transport
 check (Fast DDS, small OS limit, missing config, other middleware) and the HTTP server (page,
 JPEG, MJPEG multipart, JSON, bad requests, one render per period).

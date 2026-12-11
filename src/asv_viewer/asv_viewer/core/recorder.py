@@ -15,28 +15,48 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional
 
-# What can be recorded. The decoded colour image (/oak/rgb/image_decoded) is never recorded:
-# the H.265 packets hold the same picture at ~1/80 of the size, and are what the detector sees.
-# The colour is on one of the first two, depending on how the camera runs; ros2 bag records
-# whichever is published (a topic nobody publishes costs nothing).
-CAMERA_TOPICS = [
-    '/oak/rgb/image_raw/ffmpeg',    # H.265 colour (boat default), ~2.5 MB/s
-    '/oak/rgb/image_raw',           # raw colour (rgb:=raw, simulation): large, ~200 MB/s at 1920x1200x30
-    '/oak/rgb/camera_info',
-    '/oak/status',
-    '/tf', '/tf_static',
-    '/diagnostics',
-]
+# What can be recorded depends on how the camera runs (the viewer knows: raw colour topic or
+# the decoded one). Never a topic that makes the camera driver encode on the Jetson's CPU:
+# with rgb:=raw the driver publishes through image_transport, which also advertises
+# /oak/rgb/image_raw/ffmpeg, /compressed, ... and encodes each one only while someone
+# subscribes (console E-024). In H.265 mode /oak/rgb/image_raw/ffmpeg is the camera's own
+# stream (encoded on the camera), and the decoded image is never recorded (same picture, ~80x
+# the size).
+H265_COLOUR = '/oak/rgb/image_raw/ffmpeg'   # H.265 from the camera (boat default), ~2.5 MB/s
+RAW_COLOUR = '/oak/rgb/image_raw'           # rgb:=raw and simulation: ~200 MB/s at 1920x1200x30
+CAMERA_TOPICS = ['/oak/rgb/camera_info', '/oak/status', '/tf', '/tf_static', '/diagnostics']
 DEPTH_TOPICS = [
     '/oak/stereo/image_raw',        # 16UC1 mm, ~46 MB/s raw at 1920x1200 x 10 Hz (C-014)
     '/oak/stereo/camera_info',
 ]
-PRESETS = {
-    'camera': {'topics': CAMERA_TOPICS, 'title': 'Camera (H.265 colour)'},
-    'camera_depth': {'topics': CAMERA_TOPICS + DEPTH_TOPICS, 'title': 'Camera + depth'},
-    'all': {'topics': None, 'title': 'Every topic (except decoded images)'},
-}
-EXCLUDE_ALL = r'.*image_decoded.*'
+PRESETS = ('camera', 'camera_depth', 'all')
+# image_transport plugin sub-topics (each one an encoder in the publisher, run on demand)
+_PLUGINS = r'(compressed|compressedDepth|theora|zstd|ffmpeg)'
+
+
+def colour_topic(colour_raw: bool) -> str:
+    return RAW_COLOUR if colour_raw else H265_COLOUR
+
+
+def preset_topics(preset: str, colour_raw: bool) -> Optional[List[str]]:
+    if preset == 'all':
+        return None
+    topics = [colour_topic(colour_raw)] + CAMERA_TOPICS
+    return topics + DEPTH_TOPICS if preset == 'camera_depth' else topics
+
+
+def exclude_all(colour_raw: bool) -> str:
+    """--all minus decoded images and every image_transport plugin sub-topic, except the
+    camera's own H.265 stream in H.265 mode."""
+    if colour_raw:
+        return r'.*image_decoded.*|.*/%s' % _PLUGINS
+    return r'.*image_decoded.*|.*/(compressed|compressedDepth|theora|zstd)|/oak/stereo/.*/ffmpeg'
+
+
+def preset_titles(colour_raw: bool) -> Dict[str, str]:
+    c = 'raw colour, ~200 MB/s' if colour_raw else 'H.265 colour'
+    return {'camera': 'Camera (%s)' % c, 'camera_depth': 'Camera (%s) + depth' % c,
+            'all': 'Every topic (no decoded images, no on-demand encoders)'}
 
 MIN_SECONDS, MAX_SECONDS = 1, 3600
 IDLE, STARTING, RECORDING, STOPPING = 'idle', 'starting', 'recording', 'stopping'
@@ -48,11 +68,11 @@ def safe_label(text: str) -> str:
     return s[:40] or 'viewer'
 
 
-def default_command(out_dir: str, preset: str) -> List[str]:
+def default_command(out_dir: str, preset: str, colour_raw: bool = False) -> List[str]:
     cmd = ['ros2', 'bag', 'record', '-s', 'mcap', '--storage-preset-profile', 'zstd_fast', '-o', out_dir]
-    topics = PRESETS[preset]['topics']
+    topics = preset_topics(preset, colour_raw)
     if topics is None:
-        return cmd + ['--all', '--exclude-regex', EXCLUDE_ALL]
+        return cmd + ['--all', '--exclude-regex', exclude_all(colour_raw)]
     return cmd + ['--topics'] + topics
 
 
@@ -70,11 +90,13 @@ def dir_size(path: str) -> int:
 class Recorder:
 
     def __init__(self, bag_dir: str, min_free_gb: float = 2.0,
-                 command: Callable[[str, str], List[str]] = default_command,
-                 stop_grace_s: float = 15.0, clock=time.monotonic, wall=time.time):
+                 command: Optional[Callable[[str, str], List[str]]] = None,
+                 stop_grace_s: float = 15.0, clock=time.monotonic, wall=time.time,
+                 colour_raw: bool = False):
         self.bag_dir = os.path.abspath(os.path.expanduser(bag_dir))
         self.min_free_gb = float(min_free_gb)
-        self._command = command
+        self.colour_raw = bool(colour_raw)
+        self._command = command or (lambda out, preset: default_command(out, preset, self.colour_raw))
         self._grace = stop_grace_s
         self._clock, self._wall = clock, wall
         self._lock = threading.Lock()
@@ -215,7 +237,7 @@ class Recorder:
 
     def state_locked(self) -> Dict:
         s = {'state': self._state, 'bag_dir': self.bag_dir, 'last': self._last,
-             'presets': {k: v['title'] for k, v in PRESETS.items()}}
+             'presets': preset_titles(self.colour_raw)}
         try:
             s['free_gb'] = round(self.free_gb(), 1)
         except OSError:

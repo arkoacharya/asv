@@ -148,7 +148,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 - **Viewer recording + raw-frame transport (T-110, 2026-12-11):** the 8080 viewer records the
   colour feed to MP4 for a set time (every received frame, full size, exact colour, a timestamp
   CSV for labelling) or a ROS bag. Found: full-size raw frames (`rgb:=raw`) are mostly lost by
-  ROS transport with default settings (E-023); `sudo ./scripts/setup_dds_host.sh` fixes it
+  ROS transport with default settings (E-025); `sudo ./scripts/setup_dds_host.sh` fixes it
   (D-021; sandbox 30.1 of 30 frames/s). Branch `feat/T-110-viewer-recording`, not merged.
 - **Operator console (T-112, 2026-11-30, own chat):** new package `asv_console` (C-017): one
   page in any browser on the boat's network (port 8090) with camera + detections + heading
@@ -413,7 +413,7 @@ a network port depends on how many serial ports run MAVLink), REQUEST_DATA_STREA
 layer 2; T-201 owns tuning). Doc: `docs/sensors/pixhawk.md`.
 
 ### D-021 · Full-size raw images over ROS: Cyclone with a 32 MB receive buffer, set up per host
-2026-12-11 (T-110, E-023). Alternatives: Fast DDS tuned (larger shared-memory segments or
+2026-12-11 (T-110, E-025). Alternatives: Fast DDS tuned (larger shared-memory segments or
 data-sharing: needs XML per process and bounded types for zero-copy, against D-016); compress
 before ROS (H.265 mode exists, Apon moved to raw because of it); put the viewer/recorder in the
 camera's process (C++, intra-process: a rewrite of the viewer, and every other consumer keeps
@@ -596,10 +596,16 @@ Newest first.
   could not see it; the end-to-end run did). (2) Bag preset "Camera" lacked `/oak/rgb/image_raw`
   (no picture in raw mode; bug in `3d47a93`). (3) ffmpeg's default colour conversion made every
   level ~3-5 darker (grey 100 -> 96.3): `-sws_flags accurate_rnd+full_chroma_int` (exact,
-  +18% encode time), parameter `video_exact_colour`. (4) E-023: raw frames lost in DDS ->
+  +18% encode time), parameter `video_exact_colour`. (4) E-025: raw frames lost in DDS ->
   D-021, `scripts/setup_dds_host.sh`, `asv_bringup/config/cyclonedds.xml`, viewer warning
-  (`core/transport.py`).
-- Verified (sandbox, RoboStack): 43 viewer tests (colcon, 0 failures), pyflakes clean. Real
+  (`core/transport.py`). (5) From the console chat's raw-mode finding (11:55): subscribing to
+  `/oak/rgb/image_raw/ffmpeg` (or any image_transport sub-topic) starts an encoder inside the
+  camera driver on the CPU. Bag presets now follow the viewer's camera mode (raw: record
+  `image_raw`, never `/ffmpeg`; H.265: the camera's own `/ffmpeg`), and "Every topic" excludes
+  every plugin sub-topic (checked with real `ros2 bag record --all` in both modes).
+- IDs: error numbers 023 and 024 and pitfall 28 are taken by the console chat's 11:55 entries
+  (in the Project doc, not pushed yet), so this entry uses E-025 and pitfall 29.
+- Verified (sandbox, RoboStack): 53 viewer tests (colcon, 0 failures), pyflakes clean. Real
   viewer node, normal user `apon` set up by the script (run twice: idempotent; flags an old
   Fast DDS line), 1920x1200 bgr8 published at 30 Hz: viewer receives 30.08 Hz; 10 s MP4 = 301
   frames, 0 dropped, 30.0 fps, h264 yuv420p; frames extracted with ffmpeg are 301 consecutive
@@ -1389,7 +1395,7 @@ the console against `fake_oak`, which never publishes the decoded topic, so the 
 check could not stand for the boat mode either way; check every mode the camera launch has. A
 "parameter not on this node" is not harmless when another parameter reads it.
 
-### E-023 · Full-size raw frames mostly lost between ROS processes with default DDS settings
+### E-025 · Full-size raw frames mostly lost between ROS processes with default DDS settings
 Observed 2026-12-11 (T-110, sandbox): a 30 Hz 1920x1200 bgr8 publisher, a plain rclpy
 subscriber received 3-7 frames/s on Fast DDS (the Jetson CLI was seen on Fast DDS, 2026-11-29),
 1.8 on Cyclone with Ubuntu's 208 KB `rmem_max` (normal user), 0.5 at 5 Hz publishing: not a
@@ -1446,8 +1452,8 @@ Learned by us or seen in other teams' code. Check new work against this list.
     `MAV_GCS_SYSID`, `MAV(n+1)_`); scripts must pick names by firmware version.
 27. MAVROS aborts (not warns) without the GeographicLib geoid; and naming the MAVROS node in
     a launch file renames every node in its process.
-28. Large images (raw camera frames) over DDS with default buffers: most frames silently lost
-    (E-023). And a Cyclone `SocketReceiveBufferSize min=` above the OS limit stops every node
+29. Large images (raw camera frames) over DDS with default buffers: most frames silently lost
+    (E-025). And a Cyclone `SocketReceiveBufferSize min=` above the OS limit stops every node
     from starting; set `max` only (D-021).
 
 ---

@@ -72,7 +72,10 @@ class WebViewer(Node, Source):
         # Timed recordings from the page (ros2 bag record, MCAP). Bags are git-ignored.
         if p('record_enabled', True).value:
             min_free_gb = float(p('min_free_gb', 2.0).value)
-            self.recorder = Recorder(p('bag_dir', '~/asv/data/bags').value, min_free_gb=min_free_gb)
+            # Bag presets follow the camera mode: raw colour topic -> record it, never the
+            # driver's on-demand encoders; decoded topic -> the camera's own H.265 (recorder.py).
+            self.recorder = Recorder(p('bag_dir', '~/asv/data/bags').value, min_free_gb=min_free_gb,
+                                     colour_raw=not self.colour_topic.endswith('image_decoded'))
             # MP4 of the colour feed, every received frame at full resolution (core/video.py).
             self.video = VideoRecorder(p('video_dir', '~/asv/data/videos').value,
                                        min_free_gb=min_free_gb,

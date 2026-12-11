@@ -1,6 +1,7 @@
 """Recorder with a stand-in for `ros2 bag record`: a Python child that creates the bag
 directory, writes into it until SIGINT, then closes (or, for one test, ignores SIGINT)."""
 import json
+import re
 import os
 import sys
 import time
@@ -96,14 +97,35 @@ def test_bad_preset_and_full_disk_refused(tmp_path):
 
 
 def test_commands():
-    cam = rec.default_command('/b/x', 'camera')
+    cam = rec.default_command('/b/x', 'camera')                       # H.265 mode
     assert cam[:4] == ['ros2', 'bag', 'record', '-s'] and '/oak/rgb/image_raw/ffmpeg' in cam
-    assert '/oak/rgb/image_raw' in cam          # raw colour too: rgb:=raw and the simulator
-    assert '/oak/stereo/image_raw' not in cam
-    assert '/oak/stereo/image_raw' in rec.default_command('/b/x', 'camera_depth')
+    assert '/oak/rgb/image_raw' not in cam and '/oak/stereo/image_raw' not in cam
+    raw = rec.default_command('/b/x', 'camera', colour_raw=True)      # rgb:=raw, simulation
+    assert '/oak/rgb/image_raw' in raw and not any(t.endswith('/ffmpeg') for t in raw)
+    assert '/oak/stereo/image_raw' in rec.default_command('/b/x', 'camera_depth', colour_raw=True)
     allc = rec.default_command('/b/x', 'all')
-    assert '--all' in allc and rec.EXCLUDE_ALL in allc
+    assert '--all' in allc and rec.exclude_all(False) in allc
+    assert rec.exclude_all(True) in rec.default_command('/b/x', 'all', colour_raw=True)
     assert rec.safe_label('../../etc passwd') == 'etc_passwd' and rec.safe_label('') == 'viewer'
+    assert 'raw' in rec.preset_titles(True)['camera'] and 'H.265' in rec.preset_titles(False)['camera']
+
+
+@pytest.mark.parametrize('topic, raw_mode_kept, h265_mode_kept', [
+    ('/oak/rgb/image_raw', True, True),
+    ('/oak/rgb/image_raw/ffmpeg', False, True),        # on-demand encoder in raw mode, the camera's own in H.265 mode
+    ('/oak/rgb/image_raw/compressed', False, False),
+    ('/oak/stereo/image_raw', True, True),
+    ('/oak/stereo/image_raw/compressedDepth', False, False),
+    ('/oak/stereo/image_raw/ffmpeg', False, False),
+    ('/oak/stereo/image_raw/zstd', False, False),
+    ('/oak/rgb/image_decoded', False, False),
+    ('/vn200/imu', True, True),
+    ('/tf', True, True),
+])
+def test_record_all_never_wakes_an_encoder(topic, raw_mode_kept, h265_mode_kept):
+    # rosbag2 matches --exclude-regex against the whole topic name (std::regex_match)
+    assert (re.fullmatch(rec.exclude_all(True), topic) is None) == raw_mode_kept
+    assert (re.fullmatch(rec.exclude_all(False), topic) is None) == h265_mode_kept
 
 
 class RecSource(Source):
