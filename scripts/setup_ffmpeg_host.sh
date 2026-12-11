@@ -71,9 +71,11 @@ case "$MODE" in
     echo; echo "== looking for a full build"
     apt-get update -q >/dev/null 2>&1 || echo "(apt-get update failed; using cached lists)"
     mapfile -t VERS < <(apt-cache madison ffmpeg | awk -F'|' '{gsub(/ /,"",$2); print $2}' | awk '!seen[$0]++')
+    INSTALLED=$(dpkg-query -W -f='${Version}' ffmpeg 2>/dev/null || true)   # the one that failed
     CANDIDATES=()
-    for v in "${VERS[@]}"; do [[ $v == *-nvidia ]] && CANDIDATES+=("$v"); done    # full NVIDIA build
-    for v in "${VERS[@]}"; do [[ $v == *ubuntu* ]] && CANDIDATES+=("$v"); done    # Ubuntu's build
+    for v in "${VERS[@]}"; do [[ $v == *-nvidia && $v != "$INSTALLED" ]] && CANDIDATES+=("$v"); done  # full NVIDIA build
+    for v in "${VERS[@]}"; do [[ $v == *ubuntu* && $v != "$INSTALLED" ]] && CANDIDATES+=("$v"); done  # Ubuntu's build
+    echo "installed: ${INSTALLED:-none}; will try: ${CANDIDATES[*]:-nothing}"
     if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
       echo "No full build in apt (available: ${VERS[*]:-none}). Paste this output to Claude." >&2; exit 1
     fi
