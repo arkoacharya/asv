@@ -188,6 +188,7 @@ is the recovery path that matters on a vibrating boat.
 | Water dark, sky fine | horizon_ae not running or no TF: its log says which transform is missing |
 | `chip` above 85 C | Shade the camera; check airflow around it |
 | RViz shows no colour image | H.265 needs decoding: `rviz:=true` starts a decoder; install `ros-jazzy-ffmpeg-image-transport` |
+| `rgb:=raw`: viewer colour rate far below 30 Hz (3-7 Hz), yellow note in its Record panel | ROS transport loses 6.9 MB frames: Fast DDS, or Cyclone with Ubuntu's 208 KB socket limit (E-023). Once: `sudo ./scripts/setup_dds_host.sh`, new terminal, restart camera and viewer (D-021) |
 | Driver restarts in a loop | `/oak/status` message and `oak: sys_logger` diagnostics say why; run `oak_probe` with ROS stopped |
 
 ## Design decisions

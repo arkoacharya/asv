@@ -49,6 +49,7 @@ asv/
 
 ```bash
 ./scripts/install_ros2_jazzy.sh          # once
+sudo ./scripts/setup_dds_host.sh         # once: DDS buffers for full-size camera frames (D-021)
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release

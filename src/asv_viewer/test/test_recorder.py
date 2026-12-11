@@ -98,6 +98,7 @@ def test_bad_preset_and_full_disk_refused(tmp_path):
 def test_commands():
     cam = rec.default_command('/b/x', 'camera')
     assert cam[:4] == ['ros2', 'bag', 'record', '-s'] and '/oak/rgb/image_raw/ffmpeg' in cam
+    assert '/oak/rgb/image_raw' in cam          # raw colour too: rgb:=raw and the simulator
     assert '/oak/stereo/image_raw' not in cam
     assert '/oak/stereo/image_raw' in rec.default_command('/b/x', 'camera_depth')
     allc = rec.default_command('/b/x', 'all')

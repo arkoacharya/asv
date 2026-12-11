@@ -40,3 +40,4 @@ LINE='export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp'
 grep -qxF "$LINE" ~/.bashrc || echo "$LINE" >> ~/.bashrc
 
 echo "ROS 2 Jazzy installed. Open a new terminal (or 'source ~/.bashrc')."
+echo "Then once: sudo ./scripts/setup_dds_host.sh   (Cyclone buffers for full-size camera frames, D-021)"

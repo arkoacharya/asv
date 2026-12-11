@@ -37,7 +37,11 @@ PAGE = r"""<!doctype html>
   #recState { color:var(--muted); font-variant-numeric:tabular-nums; }
   #recState .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--err); margin-right:6px; animation:blink 1s infinite; }
   @keyframes blink { 50% { opacity:.2; } }
-  #recent { margin-top:6px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  #recent { margin-top:8px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  #recent table { border-collapse:collapse; margin-top:2px; }
+  #recent td { padding:2px 14px 2px 0; }
+  #recent a { color:var(--accent); }
+  #recWarn { display:none; margin:0 0 8px; padding:6px 9px; border-left:3px solid var(--warn); background:#2a2410; color:var(--text); }
 </style>
 </head>
 <body>
@@ -56,7 +60,8 @@ PAGE = r"""<!doctype html>
   </div>
   <div id="readout">Hover over the picture to read depth; click to pin a point. Yellow box = the probe's centre box.</div>
   <section id="rec">
-    <h2>Record (ros2 bag, MCAP on the Jetson)</h2>
+    <h2>Record</h2>
+    <div id="recWarn"></div>
     <div class="row">
       <label>Duration <input id="recMin" type="number" min="0" max="60" value="1"> min
         <input id="recSec" type="number" min="0" max="59" value="0"> s</label>
@@ -131,14 +136,17 @@ async function tick() {
 setMode('blend'); tick(); setInterval(tick, 1000);
 
 // ---------------------------------------------------------------- recording
+// Two recorders on the Jetson: MP4 of the colour feed (/video) and ROS bags (/record).
 const recEl = document.getElementById('rec'), recBtn = document.getElementById('recBtn'),
       stopBtn = document.getElementById('stopBtn'), recState = document.getElementById('recState'),
       bar = document.querySelector('#bar div'), recent = document.getElementById('recent'),
       recMin = document.getElementById('recMin'), recSec = document.getElementById('recSec'),
-      recPreset = document.getElementById('recPreset'), recLabel = document.getElementById('recLabel');
+      recPreset = document.getElementById('recPreset'), recLabel = document.getElementById('recLabel'),
+      recWarnEl = document.getElementById('recWarn');
 const mb = b => (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + ' MB';
 const clock = t => { t = Math.max(0, Math.round(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
-let presetsFilled = false;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let presetsFilled = false, active = null;   // active: 'video' | 'bag' | null
 document.querySelectorAll('button[data-dur]').forEach(b => b.onclick = () => {
   const d = +b.dataset.dur; recMin.value = Math.floor(d / 60); recSec.value = d % 60;
 });
@@ -152,34 +160,71 @@ recBtn.onclick = async () => {
   const secs = (+recMin.value || 0) * 60 + (+recSec.value || 0);
   if (secs < 1) { recState.textContent = 'set a duration first'; return; }
   recBtn.disabled = true;
-  try { showRec(await post('record/start', {seconds: secs, label: recLabel.value, preset: recPreset.value})); }
-  catch (e) { recState.innerHTML = '<span style="color:var(--err)">' + e.message + '</span>'; recBtn.disabled = false; }
+  try {
+    if (recPreset.value === 'video') await post('video/start', {seconds: secs, label: recLabel.value});
+    else await post('record/start', {seconds: secs, label: recLabel.value, preset: recPreset.value});
+    recTick();
+  } catch (e) { recState.innerHTML = '<span style="color:var(--err)">' + esc(e.message) + '</span>'; recBtn.disabled = false; }
 };
-stopBtn.onclick = async () => { stopBtn.disabled = true; try { showRec(await post('record/stop')); } catch (e) {} };
-function showRec(s) {
-  if (s.state === 'unavailable') { recEl.style.display = 'none'; return; }
+stopBtn.onclick = async () => {
+  stopBtn.disabled = true;
+  try { await post(active === 'bag' ? 'record/stop' : 'video/stop'); recTick(); } catch (e) {}
+};
+function fillPresets(v, b) {
+  if (presetsFilled || (!v && !b)) return;
+  if (v && v.state !== 'unavailable') recPreset.add(new Option('MP4 video: colour feed, full resolution', 'video'));
+  if (b && b.presets) for (const [k, t] of Object.entries(b.presets)) recPreset.add(new Option('ROS bag: ' + t, k));
+  presetsFilled = true;
+}
+function showRec(v, b) {
+  const vOk = v && v.state !== 'unavailable', bOk = b && b.state !== 'unavailable';
+  if (!vOk && !bOk) { recEl.style.display = 'none'; return; }
   recEl.style.display = 'block';
-  if (!presetsFilled && s.presets) {
-    for (const [k, t] of Object.entries(s.presets)) recPreset.add(new Option(t, k));
-    presetsFilled = true;
-  }
-  const busy = s.state !== 'idle';
-  recBtn.disabled = busy; stopBtn.disabled = s.state !== 'recording';
-  if (busy) {
-    bar.style.width = (100 * Math.min(1, s.elapsed_s / s.seconds)) + '%';
-    recState.innerHTML = (s.state === 'recording' ? '<span class="dot"></span>REC ' : 'closing the bag... ') +
-      clock(s.elapsed_s) + ' / ' + clock(s.seconds) + '  ·  ' + mb(s.bytes || 0) + '  ·  ' + s.name +
-      '  ·  ' + s.free_gb + ' GB free';
+  fillPresets(vOk ? v : null, bOk ? b : null);
+  const warn = vOk && v.transport_warning ? v.transport_warning : '';
+  recWarnEl.style.display = warn ? 'block' : 'none';
+  recWarnEl.textContent = warn;
+  active = vOk && v.state !== 'idle' ? 'video' : (bOk && b.state !== 'idle' ? 'bag' : null);
+  recBtn.disabled = active !== null;
+  stopBtn.disabled = !(active === 'video' ? ['waiting', 'recording'].includes(v.state) : active === 'bag' && b.state === 'recording');
+  if (active === 'video') {
+    bar.style.width = (100 * Math.min(1, v.elapsed_s / v.seconds)) + '%';
+    recState.innerHTML = v.state === 'waiting' ? 'waiting for the first colour frame...' :
+      (v.state === 'recording' ? '<span class="dot"></span>REC ' + clock(v.elapsed_s) + ' / ' + clock(v.seconds) +
+       '  ·  ' + v.frames + ' frames' + (v.size ? ' (' + v.size + ')' : '') + '  ·  ' + mb(v.bytes || 0) +
+       (v.dropped ? '  ·  <span style="color:var(--warn)">' + v.dropped + ' dropped (encoder behind)</span>' : '') +
+       '  ·  ' + v.free_gb + ' GB free'
+       : 'finishing the MP4...');
+  } else if (active === 'bag') {
+    bar.style.width = (100 * Math.min(1, b.elapsed_s / b.seconds)) + '%';
+    recState.innerHTML = (b.state === 'recording' ? '<span class="dot"></span>REC ' : 'closing the bag... ') +
+      clock(b.elapsed_s) + ' / ' + clock(b.seconds) + '  ·  ' + mb(b.bytes || 0) + '  ·  ' + esc(b.name);
   } else {
     bar.style.width = '0';
-    const l = s.last;
-    recState.innerHTML = l ? ((l.ok ? 'Saved ' : '<span style="color:var(--err)">Failed </span>') + '<b>' + l.name + '</b>: ' +
-      l.recorded_s + ' s, ' + mb(l.bytes) + ' (' + l.reason + ')' + (l.error ? '<br>' + l.error : '')) :
-      'idle  ·  ' + s.free_gb + ' GB free in ' + s.bag_dir;
+    const lv = vOk ? v.last : null, lb = bOk ? b.last : null;
+    let txt = '';
+    if (lv) txt += lv.ok ? 'Saved <b>' + esc(lv.file) + '</b>: ' + lv.frames + ' frames, ' + lv.width + 'x' + lv.height +
+        ', ' + lv.seconds + ' s at ' + lv.fps + ' fps, ' + mb(lv.bytes) + (lv.dropped ? ', <span style="color:var(--warn)">' + lv.dropped + ' frames dropped</span>' : '') +
+        ' (' + esc(lv.reason) + ')' + (lv.note ? '. ' + esc(lv.note) : '')
+      : '<span style="color:var(--err)">Video failed: ' + esc(lv.error || lv.reason) + '</span>';
+    if (lb && !lv) txt += (lb.ok ? 'Saved bag <b>' + esc(lb.name) + '</b>: ' + lb.recorded_s + ' s, ' + mb(lb.bytes)
+      : '<span style="color:var(--err)">Bag failed: ' + esc(lb.reason) + '</span>');
+    recState.innerHTML = txt || ('idle  ·  ' + ((vOk && v.free_gb) || (bOk && b.free_gb)) + ' GB free');
   }
-  if (s.recent) recent.textContent = s.recent.length ? 'Recent: ' + s.recent.slice(0, 5).map(r => r.name + ' (' + mb(r.bytes) + ')').join('  ·  ') : '';
+  let html = '';
+  if (vOk && v.recent && v.recent.length) {
+    html += 'Videos in ' + esc(v.video_dir) + ':<table>' + v.recent.slice(0, 8).map(r =>
+      '<tr><td>' + esc(r.file) + '</td><td>' + mb(r.bytes) + '</td><td><a href="files/' + encodeURIComponent(r.file) +
+      '">download MP4</a>' + (r.csv ? ' · <a href="files/' + encodeURIComponent(r.csv) + '">frames CSV</a>' : '') +
+      '</td></tr>').join('') + '</table>';
+  }
+  if (bOk && b.recent && b.recent.length) {
+    html += 'Bags in ' + esc(b.bag_dir) + ': ' + b.recent.slice(0, 5).map(r => esc(r.name) + ' (' + mb(r.bytes) + ')').join('  ·  ');
+  }
+  recent.innerHTML = html;
 }
-async function recTick() { try { showRec(await (await fetch('record')).json()); } catch (e) {} }
+async function getJson(path) { try { return await (await fetch(path)).json(); } catch (e) { return null; } }
+async function recTick() { showRec(await getJson('video'), await getJson('record')); }
 recTick(); setInterval(recTick, 1000);
 </script>
 </body>

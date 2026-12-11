@@ -9,17 +9,22 @@ Endpoints:
   GET /record                JSON state of the timed recorder + recent bags
   POST /record/start         {"seconds": 60, "label": "...", "preset": "camera"} -> starts one
   POST /record/stop          stops the running recording early (bag closed cleanly)
+  GET /video                 JSON state of the MP4 recorder + recent videos
+  POST /video/start          {"seconds": 60, "label": "..."}: colour feed -> MP4 for that long
+  POST /video/stop           stops it early (the MP4 is still finished properly)
+  GET /files/<file>          download a finished .mp4 or its _frames.csv
 
 The server never touches ROS: it asks a `Source` for JPEG frames, depth readings and status.
 One rendered frame per mode and period is shared by every client, so a second browser costs
 only bandwidth.
 """
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .page import PAGE
 
@@ -39,8 +44,16 @@ class Source:
     def status(self) -> Dict:
         raise NotImplementedError
 
-    # Optional: a core.recorder.Recorder; None hides the recording panel.
+    # Optional: a core.recorder.Recorder (ros2 bag); None hides those choices.
     recorder = None
+    # Optional: a core.video.VideoRecorder (MP4 of the colour feed).
+    video = None
+    # One sentence when this process's DDS setup loses large raw frames (core/transport.py).
+    transport_warning = ''
+
+    def video_fps_hint(self) -> float:
+        """Current colour frame rate, used as the MP4's nominal rate (corrected at the end)."""
+        return 30.0
 
 
 class FrameCache:
@@ -139,6 +152,17 @@ def _make_handler(server: ViewerServer):
                     self._json(server.source.depth(u, v))
                 elif url.path == '/status':
                     self._json(server.source.status())
+                elif url.path == '/video':
+                    vid = server.source.video
+                    if vid is None:
+                        self._json({'state': 'unavailable'})
+                    else:
+                        st = vid.state()
+                        st['recent'] = vid.recent()
+                        st['transport_warning'] = server.source.transport_warning
+                        self._json(st)
+                elif url.path.startswith('/files/'):
+                    self._file(url.path[len('/files/'):])
                 elif url.path == '/record':
                     rec = server.source.recorder
                     if rec is None:
@@ -157,6 +181,7 @@ def _make_handler(server: ViewerServer):
         def do_POST(self):  # noqa: N802 (http.server API)
             url = urlparse(self.path)
             rec = server.source.recorder
+            vid = server.source.video
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 if n > 4096:
@@ -164,7 +189,17 @@ def _make_handler(server: ViewerServer):
                 body = json.loads(self.rfile.read(n) or b'{}') if n else {}
                 if not isinstance(body, dict):
                     raise ValueError('expected a JSON object')
-                if rec is None:
+                if url.path.startswith('/video/'):
+                    if vid is None:
+                        self._json({'error': 'video recording not available'}, 404)
+                    elif url.path == '/video/start':
+                        self._json(vid.start(body.get('seconds'), str(body.get('label', '')),
+                                             server.source.video_fps_hint()))
+                    elif url.path == '/video/stop':
+                        self._json(vid.stop())
+                    else:
+                        self._json({'error': 'not found'}, 404)
+                elif rec is None:
                     self._json({'error': 'recording not available'}, 404)
                 elif url.path == '/record/start':
                     self._json(rec.start(body.get('seconds'), str(body.get('label', '')),
@@ -179,6 +214,25 @@ def _make_handler(server: ViewerServer):
                 self._json({'error': str(e)}, 409)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def _file(self, name):
+            """Download a finished video or its frame CSV, in chunks (files can be GBs)."""
+            vid = server.source.video
+            path = vid.file_path(unquote(name)) if vid is not None else None
+            if path is None:
+                self._json({'error': 'no such file'}, 404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'video/mp4' if path.endswith('.mp4') else 'text/csv')
+            self.send_header('Content-Length', str(os.path.getsize(path)))
+            self.send_header('Content-Disposition', 'attachment; filename="%s"' % os.path.basename(path))
+            self.end_headers()
+            with open(path, 'rb') as f:
+                while True:
+                    chunk = f.read(1 << 20)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
 
         def _stream(self, mode):
             self.send_response(200)

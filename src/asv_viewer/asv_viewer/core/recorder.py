@@ -17,8 +17,11 @@ from typing import Callable, Dict, List, Optional
 
 # What can be recorded. The decoded colour image (/oak/rgb/image_decoded) is never recorded:
 # the H.265 packets hold the same picture at ~1/80 of the size, and are what the detector sees.
+# The colour is on one of the first two, depending on how the camera runs; ros2 bag records
+# whichever is published (a topic nobody publishes costs nothing).
 CAMERA_TOPICS = [
-    '/oak/rgb/image_raw/ffmpeg',    # H.265 colour, ~2.5 MB/s
+    '/oak/rgb/image_raw/ffmpeg',    # H.265 colour (boat default), ~2.5 MB/s
+    '/oak/rgb/image_raw',           # raw colour (rgb:=raw, simulation): large, ~200 MB/s at 1920x1200x30
     '/oak/rgb/camera_info',
     '/oak/status',
     '/tf', '/tf_static',

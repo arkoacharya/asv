@@ -9,6 +9,7 @@ renders a downscaled JPEG only when a browser asks for one. With no browser conn
 costs one message copy per frame.
 """
 import collections
+import os
 import threading
 import time
 
@@ -18,8 +19,9 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
-from ..core import overlay
+from ..core import overlay, transport
 from ..core.recorder import Recorder
+from ..core.video import VideoRecorder
 from ..core.server import FrameCache, Source, ViewerServer
 
 try:  # optional: camera health line
@@ -69,8 +71,15 @@ class WebViewer(Node, Source):
         max_age_s = float(p('max_age_s', 1.0).value)
         # Timed recordings from the page (ros2 bag record, MCAP). Bags are git-ignored.
         if p('record_enabled', True).value:
-            self.recorder = Recorder(p('bag_dir', '~/asv/data/bags').value,
-                                     min_free_gb=float(p('min_free_gb', 2.0).value))
+            min_free_gb = float(p('min_free_gb', 2.0).value)
+            self.recorder = Recorder(p('bag_dir', '~/asv/data/bags').value, min_free_gb=min_free_gb)
+            # MP4 of the colour feed, every received frame at full resolution (core/video.py).
+            self.video = VideoRecorder(p('video_dir', '~/asv/data/videos').value,
+                                       min_free_gb=min_free_gb,
+                                       crf=int(p('video_crf', 18).value),
+                                       preset=p('video_preset', 'ultrafast').value,
+                                       threads=int(p('video_threads', 4).value),
+                                       exact_colour=bool(p('video_exact_colour', True).value))
 
         age_ns = int(max_age_s * 1e9)
         self.colour = StreamCache(age_ns, max_future_ns=200_000_000)
@@ -89,6 +98,11 @@ class WebViewer(Node, Source):
         self.server.start()
         self.get_logger().info('live viewer on http://%s:%d  (colour %s, depth %s)' % (
             host if host != '0.0.0.0' else '<this machine>', self.server.port, self.colour_topic, self.depth_topic))
+        # Full-size raw frames over DDS need tuned socket buffers (core/transport.py); say so once.
+        self.transport_warning = transport.raw_image_warning(
+            rclpy.get_rmw_implementation_identifier(), os.environ, transport.read_rmem_max())
+        if self.transport_warning:
+            self.get_logger().warning(self.transport_warning)
 
     # ------------------------------------------------------------- ROS input
     def _now_ns(self):
@@ -101,6 +115,20 @@ class WebViewer(Node, Source):
     def _on_colour(self, msg):
         self.colour.put(msg, self._stamp_ns(msg))
         self.colour_rate.tick()
+        if self.video is not None and self.video.wants_frames:
+            if msg.encoding == 'bgr8' and msg.step == msg.width * 3:
+                bgr = bytes(msg.data)                  # already what ffmpeg wants
+            else:
+                try:
+                    bgr = overlay.to_bgr(bytes(msg.data), msg.width, msg.height, msg.encoding, msg.step).tobytes()
+                except ValueError as e:
+                    self._warn_once('video', 'video: %s' % e)
+                    return
+            self.video.add_frame(bgr, msg.width, msg.height, self._stamp_ns(msg))
+
+    def video_fps_hint(self):
+        hz = self.colour_rate.hz()
+        return hz if hz > 1.0 else 30.0
 
     def _on_depth(self, msg):
         self.depth_cache.put(msg, self._stamp_ns(msg))
@@ -191,6 +219,8 @@ class WebViewer(Node, Source):
     def destroy_node(self):
         if self.recorder is not None:
             self.recorder.stop_all()   # close the bag cleanly before exiting
+        if self.video is not None:
+            self.video.stop_all()      # finish the MP4 before exiting
         self.server.stop()
         super().destroy_node()
 
