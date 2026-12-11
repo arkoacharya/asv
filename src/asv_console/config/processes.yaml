@@ -16,6 +16,10 @@ devices:
   vn200: /vn200/vn200
   um982: /um982/um982
   oak: /oak
+  # MAVROS holds the Pixhawk's UDP port. Its own nodes (/mavros, /mavros_router) cannot be
+  # named in a launch file without renaming every node in its process, so the console sees
+  # the link through the monitor that mavros.launch.py always starts with it.
+  pixhawk: /pixhawk_monitor
 
 groups:
   - {id: sensors, title: Sensors, note: Drivers and their health monitors}
@@ -59,8 +63,15 @@ processes:
     title: MAVROS (Pixhawk link)
     group: sensors
     command: ros2 launch asv_bringup mavros.launch.py
-    planned: T-105
-    nodes: [/mavros]
+    exclusive: pixhawk
+    note: Ethernet to the Pixhawk + pixhawk_monitor (/pixhawk/status). docs/sensors/pixhawk.md
+    nodes: [/pixhawk_monitor]
+  - name: mavros_sim
+    title: MAVROS + simulated Pixhawk
+    group: sensors
+    command: ros2 launch asv_bringup mavros.launch.py sim:=true
+    exclusive: pixhawk
+    note: pixhawk_sim speaking ArduPilot's MAVLink (needs pymavlink)
 
   - name: oak_decoder
     title: H.265 decoder for viewing

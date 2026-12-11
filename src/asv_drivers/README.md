@@ -13,4 +13,4 @@ protocol, so it is tested before it meets the hardware (pattern set by `vn200_dr
 | `um982_driver` | Unicore UM982 GNSS + dual-antenna heading | sim-verified, bench next (T-103) | `um982_driver/README.md`, `docs/sensors/um982.md` |
 | `safety_mcu_bridge` | safety microcontroller (e-stops, battery, light) | skeleton (T-106) | `safety_mcu_bridge/README.md` |
 | Livox Mid-360 | `livox_ros_driver2` (vendor) + our config | planned (T-104) | — |
-| Pixhawk V6X | `mavros` (apt) + our config | planned (T-105) | — |
+| `pixhawk_tools` | Pixhawk V6X link: probe, monitor, simulator around `mavros` (apt) | sim-verified (simulator + ArduPilot SITL), bench next (T-105) | `docs/sensors/pixhawk.md` |

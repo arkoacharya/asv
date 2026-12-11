@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>pixhawk_tools</name>
+  <version>0.1.0</version>
+  <description>Pixhawk link support (T-105): pixhawk_probe bench test (pymavlink, no ROS), pixhawk_monitor (link health + owner of message rates), pixhawk_sim (ArduPilot Rover link simulator). The bridge itself is MAVROS from apt.</description>
+  <maintainer email="arkoach01@gmail.com">Apon</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- The MAVLink bridge is MAVROS (D-002, D-020); rosdep installs it from the Jazzy apt repo.
+       It also needs the GeographicLib geoid dataset: scripts/setup_pixhawk_host.sh installs it. -->
+  <exec_depend>mavros</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>asv_interfaces</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <!-- pymavlink (probe, simulator) is NOT declared: its rosdep key installs with pip, which
+       Ubuntu 24.04 refuses (PEP 668) and would break `rosdep install` for the whole repo.
+       scripts/setup_pixhawk_host.sh installs it for the user; CI installs it in its own step. -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

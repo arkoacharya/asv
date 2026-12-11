@@ -1,0 +1,70 @@
+# MAVROS settings for the Pixhawk link (T-105). Loaded by mavros.launch.py after the URLs.
+# Why each choice: docs/sensors/pixhawk.md ("Design decisions").
+/**:
+  ros__parameters:
+    # Who we are on the link: system 245 = the Jetson = ArduPilot's MAV_GCS_SYSID, so ArduPilot
+    # accepts our RC overrides (and nobody else's). Component 191 = MAV_COMP_ID_ONBOARD_COMPUTER.
+    system_id: 245
+    component_id: 191
+    tgt_system: 1
+    tgt_component: 1
+    fcu_protocol: "v2.0"
+    startup_px4_usb_quirk: false
+
+    # Plugin ALLOWLIST. MAVROS loads every plugin not on the denylist, and the allowlist only
+    # re-admits denylisted names, so "deny everything, allow these" is the way to get a list.
+    # Left out on purpose: every plugin that can move the boat outside the actuator gate
+    # (setpoint_*, manual_control, actuator_control, waypoint/mission, geofence, rallypoint),
+    # ftp, and param: MAVROS's param plugin downloads all ~1300 parameters at every connect,
+    # and while a download runs ArduPilot sends every stream on that port 4x slower
+    # (GCS_Common.cpp: "we are sending parameters, penalize streams"): measured against
+    # Rover 4.7.2 SITL, 36 s of RC_CHANNELS at 5 Hz instead of 20 after each MAVROS start.
+    # ArduPilot parameters are read over the tools port instead (pixhawk_probe, param_guard
+    # T-202), where a download slows only that port. Same reason for waypoint and ftp.
+    # rc_io stays: /mavros/rc/override is the gate's output (conventions section 8).
+    plugin_denylist: ['*']
+    plugin_allowlist:
+      - sys_status      # heartbeat, /mavros/state, battery, STATUSTEXT, set_message_interval
+      - sys_time        # TIMESYNC (FCU time -> ROS time) and SYSTEM_TIME
+      - command         # arming / mode / reboot services (operator tools, preflight)
+      - rc_io           # /mavros/rc/in, /mavros/rc/out, /mavros/rc/override
+      - imu             # ATTITUDE -> /mavros/imu/data (Pixhawk EKF cross-check)
+      - global_position # GPS_RAW_INT, GLOBAL_POSITION_INT (cross-check, Phase 3)
+      - home_position   # needed by global_position for relative altitude; read-only
+
+/**/sys:
+  ros__parameters:
+    min_voltage: [13.0]              # GUESS: 4S Li-ion/LiPo low cell 3.25 V; T-201 sets the real pack
+    disable_diag: false
+    heartbeat_rate: 1.0              # our heartbeat: ArduPilot's "GCS seen" for MAV_GCS_SYSID
+    heartbeat_mav_type: "ONBOARD_CONTROLLER"
+    conn_timeout: 3.0                # MAVROS default 10 s; 3 heartbeats missed = disconnected
+
+/**/time:
+  ros__parameters:
+    time_ref_source: "fcu"
+    timesync_mode: MAVLINK
+    timesync_avg_alpha: 0.6
+    timesync_rate: 10.0
+    system_time_rate: 0.0            # do not push the Jetson clock into the Pixhawk
+
+/**/imu:
+  ros__parameters:
+    frame_id: "pixhawk_link"         # not base_link: this is the Pixhawk's own estimate, kept apart
+    linear_acceleration_stdev: 0.0003
+    angular_velocity_stdev: 0.0003490659
+    orientation_stdev: 1.0
+    magnetic_stdev: 0.0
+
+/**/global_position:
+  ros__parameters:
+    frame_id: "map"
+    child_frame_id: "pixhawk_link"
+    rot_covariance: 99999.0
+    gps_uere: 1.0
+    use_relative_alt: true
+    tf.send: false                   # never publish TF from the Pixhawk: our EKFs own map/odom
+
+/**/cmd:
+  ros__parameters:
+    use_comp_id_system_control: false

@@ -1,0 +1,7 @@
+# Pixhawk's USB port (first CDC interface = ArduPilot SERIAL0, MAVLink) -> /dev/asv/pixhawk
+# Installed by scripts/setup_pixhawk_host.sh, which fills in the board's USB IDs and serial
+# number (every ArduPilot board has one). Interface 00 only: the second CDC interface (if02,
+# SERIAL8 on FMUv6X) is not MAVLink by default. ModemManager is kept off it: it probes new
+# ttyACM devices with AT commands, which ArduPilot reads as garbage and which delays the link.
+# The boat uses Ethernet (D-020); USB is for first setup and the bench.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="@VENDOR@", ATTRS{idProduct}=="@PRODUCT@", ATTRS{serial}=="@SERIAL@", ENV{ID_USB_INTERFACE_NUM}=="00", SYMLINK+="asv/pixhawk", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
