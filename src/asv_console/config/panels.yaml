@@ -31,9 +31,9 @@ panels:
       - {param: rgb.r_exposure, label: Shutter, unit: us, kind: slider, min: 100, max: 20000, step: 100,
          enable: rgb.r_set_man_exposure}
       - {param: rgb.r_iso, label: ISO, kind: slider, min: 100, max: 1600, step: 50, enable: rgb.r_set_man_exposure}
-      - {param: [rgb.r_set_auto_exposure_limit, rgb.r_set_autoexposure_limit], label: Cap auto shutter, kind: toggle}
+      - {param: rgb.r_set_auto_exposure_limit, label: Cap auto shutter, kind: toggle}
       - {param: rgb.r_auto_exposure_limit, label: Auto shutter cap, unit: us, kind: slider, min: 500, max: 20000,
-         step: 100, enable: [rgb.r_set_auto_exposure_limit, rgb.r_set_autoexposure_limit]}
+         step: 100, enable: rgb.r_set_auto_exposure_limit}
 
   - id: cam_colour
     title: Colour and image
@@ -41,17 +41,15 @@ panels:
     profiles: oak_rgb
     note: >
       Colour settings change what the detector and the indicator classifier see (training
-      contract): record which profile a dataset was shot with.
+      contract): record which profile a dataset was shot with. This driver has no brightness,
+      contrast or saturation (depthai_ros_driver_v3, checked on the Jetson 2026-11-30): the
+      picture's brightness is the exposure above; for viewing only, use the display brightness.
     items:
       - {param: rgb.r_set_man_whitebalance, label: Manual white balance, kind: toggle,
          note: "Auto white balance corrects the blue of sky and water away, and the buoy colours with it"}
       - {param: rgb.r_whitebalance, label: White balance, unit: K, kind: slider, min: 2500, max: 9000, step: 100,
-         enable: rgb.r_set_man_whitebalance, warn: "Changes the colours the classifier reads."}
-      - {param: [rgb.r_brightness, rgb.r_set_brightness], label: Brightness, kind: slider, min: -10, max: 10, step: 1,
-         note: "depthai_ros_driver_v3 has no runtime brightness: use exposure, or the display brightness for viewing"}
-      - {param: [rgb.r_contrast], label: Contrast, kind: slider, min: -10, max: 10, step: 1}
-      - {param: [rgb.r_saturation], label: Saturation, kind: slider, min: -10, max: 10, step: 1,
-         warn: "Saturation is the quantity the colour classifier separates red from green on."}
+         enable: rgb.r_set_man_whitebalance, warn: "Changes the colours the classifier reads.",
+         note: "Exists only if manual white balance was on when the camera started (oak.yaml); the console refuses the switch without it"}
       - {param: rgb.r_set_sharpness, label: Sharpness on, kind: toggle}
       - {param: rgb.r_sharpness, label: Sharpness, kind: slider, min: 0, max: 4, step: 1, enable: rgb.r_set_sharpness}
       - {param: rgb.r_set_luma_denoise, label: Luma denoise on, kind: toggle}

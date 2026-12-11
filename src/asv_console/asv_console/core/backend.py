@@ -57,6 +57,10 @@ class Backend:
     def depth_mm(self) -> Optional[Frame]:
         raise NotImplementedError
 
+    def image_status(self, kind: str) -> str:
+        """Why there is no picture (or which topic it comes from); '' when not known."""
+        return ''
+
     def image_lease(self, kind: str) -> None:
         """A browser is looking at `kind` (colour | depth): keep that subscription alive."""
 

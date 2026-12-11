@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-11-30 04:10 (Claude, console chat: E-019 process registry node names fixed)
+Last updated: 2026-11-30 17:40 (Claude, console chat: E-022 camera view, Q-019 resolved)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -523,6 +523,34 @@ parameters with ranges; publish status the console can read, or JSON on `/consol
 ## 9. Execution log
 
 Newest first.
+
+### 2026-11-30 · T-112: camera view in raw mode, driver services, camera panels (Claude, console chat)
+- Apon (Jetson, 17:07): camera visible in the bench viewer (8080), not in the console; sent
+  `ros2 param list /oak` and `ros2 service list` (Q-019). E-022.
+- Colour source: new `core/image_source.py` (`SourcePicker`, ROS-free): ranked candidates
+  `topics.colour` (`/oak/rgb/image_decoded`) then `colour_fallbacks` (`/oak/rgb/image_raw`);
+  the first with an Image publisher that delivers frames; silent for 4 s -> next, retried only
+  when its publisher restarts; NO CAMERA shows the reason. Alternatives argued in the console
+  README (a parameter per camera mode; a camera-mode argument). Missing image converter now
+  warns instead of failing silently.
+- Q-019 resolved from Apon's output + depthai-ros source: services `stop_driver`/`start_driver`
+  (console defaults were `stop_camera`/`start_camera`, which the driver does not have:
+  `/oak/stop_camera` in the list was the console's own client); `r_set_auto_exposure_limit`;
+  no brightness/contrast/saturation (removed from the panel, note says use exposure);
+  `r_whitebalance`/`r_focus` declared only when their switch is on at camera start, and
+  switching manual WB on later applies an uninitialised value (`get_parameter` into an unset
+  int). The console now refuses a switch whose value the node lacks (`unbacked_switches`, from
+  the panels' `enable` keys) and profiles skip it with the reason; the console's simulator no
+  longer has `r_whitebalance` (like the camera).
+- Verified (sandbox, RoboStack): 49 tests (colcon, 0 failures); real console node with
+  `oak.launch.py sim:=true` (raw `/oak/rgb/image_raw`) + an idle publisher on
+  `/oak/rgb/image_decoded`: NO CAMERA with "has a publisher but no frames ... raw mode?" for
+  4 s, then the picture from `image_raw` (frame std 13 -> 70); camera restart through
+  `stop_driver`/`start_driver` OK, picture back. `check_repo.py` clean.
+- Shared files touched: none outside `asv_console` (+ this file).
+- Left: Apon pulls + rebuilds, checks the camera view in his mode; manual white balance from
+  the console needs `rgb.r_set_man_whitebalance: true` + `rgb.r_whitebalance` in `oak.yaml`
+  (OAK chat's file, his choice).
 
 ### 2026-11-30 · T-112 fix: console process registry used wrong node names (Claude, console chat)
 - Flagged by the other chat: `asv_console/config/processes.yaml` listed `/vn200` and `/um982`;
@@ -1168,6 +1196,23 @@ Verified against the real node and the sensor simulators. Status: fixed. Lesson:
 written from the same assumption cannot test that assumption; check names against the source
 of truth (the launch files).
 
+### E-022 · Console showed no camera while the bench viewer did; restart and WB names wrong
+Observed 2026-11-30 17:07 on the Jetson (Apon): picture on the viewer (8080), none on the
+console. Cause: the console read one fixed topic, `/oak/rgb/image_decoded`, which exists only
+in H.265 mode with a decoder; the viewer switches to `/oak/rgb/image_raw` with `rgb:=raw` (the
+mode of E-018), the console did not. A decoder running in raw mode makes it worse: a publisher,
+never a frame. Found with it (Q-019 output + driver source): restart called
+`stop_camera`/`start_camera` (the driver has `stop_driver`/`start_driver`); profiles switched
+manual white balance on although `r_whitebalance` is declared only when that switch is on at
+start, so the driver would apply an uninitialised value. Fix: colour source chosen by what
+delivers frames (`core/image_source.py`), the reason shown under NO CAMERA; driver service
+names; switches without their value refused; simulator made to lack `r_whitebalance` like the
+camera. Verified in the sandbox against the simulated camera in raw mode with an idle decoder
+topic. Status: fixed in the repo; check on the Jetson. Lessons: the earlier sandbox check ran
+the console against `fake_oak`, which never publishes the decoded topic, so the camera-view
+check could not stand for the boat mode either way; check every mode the camera launch has. A
+"parameter not on this node" is not harmless when another parameter reads it.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1226,7 +1271,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | resolved 2026-11-29: header pin 7 (PAC.06) via `setup_um982_pps.sh` (extlinux entry + overlay); hardware check pending |
 | Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
-| Q-019 | depthai-ros v3 on the Jetson: exact runtime names (`r_set_auto_exposure_limit` vs `r_set_autoexposure_limit`), stop/start service names | console camera panels and restart | Apon (Jetson: `ros2 param list /oak`, `ros2 service list`) | T-112 bring-up | open |
+| Q-019 | depthai-ros v3 on the Jetson: exact runtime names (`r_set_auto_exposure_limit` vs `r_set_autoexposure_limit`), stop/start service names | console camera panels and restart | Apon (Jetson: `ros2 param list /oak`, `ros2 service list`) | T-112 bring-up | resolved 2026-11-30: `r_set_auto_exposure_limit`; services `stop_driver`/`start_driver`; no runtime brightness/contrast/saturation; `r_whitebalance` only with manual WB at start (E-022) |
 | Q-020 | Does handbook 5.3 allow a watch-only telemetry link (boat to shore) during runs? | Whether the console may stay connected in competition (it already sends nothing to the boat while autonomous) | Apon / organisers (Discord) | Phase 7 | open |
 
 ---
@@ -1271,8 +1316,10 @@ Each item is a step with an exit check in the device's integration doc.
 - **Hull:** mass, beam, thruster positions (Q-006).
 - **Operator console** (`src/asv_console/README.md`, bring-up steps 2-7): page from the laptop
   and a phone; tiles live with the real sensors (imu ~200 Hz, gnss.fix 10 Hz in System -> inputs);
-  camera view with `decoder:=true`, hover depth vs a tape-measured distance; camera profiles
-  `bright_noon` -> `as_shipped` change the picture; Q-019 names; two browsers, lease freed 10 s
+  camera view in H.265 mode (with a decoder) and in raw mode (falls back to `image_raw` within
+  ~4 s, E-022), hover depth vs a tape-measured distance; camera profiles `bright_noon` ->
+  `as_shipped` change the picture (white balance left alone unless manual at start); Restart
+  camera (stop_driver/start_driver) brings the picture back; two browsers, lease freed 10 s
   after the controlling laptop closes; competition mode refuses a mission start without the
   executive (full run-lock check once T-701 exists).
 
@@ -1321,7 +1368,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
-| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 40 tests; own simulator `console_sim` |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 49 tests; own simulator `console_sim` |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,

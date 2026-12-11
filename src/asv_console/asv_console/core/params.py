@@ -9,8 +9,9 @@ declared with a description and a range).
 On top of that generic layer:
   * panels   curated groups (panels.yaml): a label, a unit, a slider step, a warning, and a
              list of candidate names, so a panel survives a driver renaming a parameter
-             (depthai's r_set_autoexposure_limit vs r_set_auto_exposure_limit) and says
-             which candidates the live node lacks instead of showing a dead control.
+             between versions and says which candidates the live node lacks instead of
+             showing a dead control. A switch whose value the node lacks is refused
+             (unbacked_switches: depthai's r_set_man_whitebalance without r_whitebalance).
   * profiles named value sets for one node (camera profiles per light condition, gain sets
              for the controller). Two layers like rx26: stock (in git, read-only here) and
              saved (written by the console). Saved wins by name; deleting a saved profile
@@ -244,6 +245,38 @@ def load_panels(path: str) -> Tuple[List[Panel], List[str]]:
     return panels, problems
 
 
+def enable_deps(panels: List[Panel]) -> Dict[str, Dict[str, List[List[str]]]]:
+    """node -> switch -> the values it switches on (each a list of candidate names), from the
+    panels' `enable` keys: rgb.r_set_man_whitebalance -> [[rgb.r_whitebalance]]."""
+    out: Dict[str, Dict[str, List[List[str]]]] = {}
+    for p in panels:
+        for it in p.items:
+            for e in it.enable:
+                out.setdefault(p.node, {}).setdefault(e, []).append(list(it.candidates))
+    return out
+
+
+def unbacked_switches(values: Dict[str, Any], rows: Dict[str, 'ParamRow'],
+                      deps: Dict[str, List[List[str]]]) -> Dict[str, str]:
+    """Switches being turned on whose value the node does not have, with the reason.
+
+    depthai declares some values only when their switch is on at start (r_whitebalance,
+    r_focus). Turning the switch on later makes the driver read the undeclared value: it logs
+    'not found' and applies an uninitialised number (the white balance becomes garbage). So
+    such a switch is refused until the value exists."""
+    out = {}
+    for k, v in values.items():
+        if v is not True:
+            continue
+        for cands in deps.get(k, []):
+            if not any(c in rows for c in cands):
+                out[k] = (f'{cands[0]} does not exist on this node, so turning {k} on would apply an undefined '
+                          f'value. The driver declares {cands[0]} only when {k} is true at start: set both in '
+                          f'the camera config (oak.yaml) and restart the camera')
+                break
+    return out
+
+
 def resolve_panel(panel: Panel, rows: Dict[str, ParamRow]) -> Dict[str, Any]:
     """The panel as the browser draws it: each item bound to the first candidate the live node
     has, or marked missing with the candidates it tried."""
@@ -358,7 +391,8 @@ def _atomic_write(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
-def apply_plan(profile_values: Dict[str, Any], rows: Dict[str, ParamRow]) -> Tuple[Dict[str, Any], List[str]]:
+def apply_plan(profile_values: Dict[str, Any], rows: Dict[str, ParamRow],
+               deps: Optional[Dict[str, List[List[str]]]] = None) -> Tuple[Dict[str, Any], List[str]]:
     """Which values of a profile can be sent now, and the reasons for the rest. Values are
     ordered so enabling switches (r_set_*) go after the value they enable, matching depthai,
     which applies a manual exposure when the switch flips."""
@@ -373,6 +407,9 @@ def apply_plan(profile_values: Dict[str, Any], rows: Dict[str, ParamRow]) -> Tup
             skipped.append(f'{name}: {why}')
             continue
         send[name] = typed
+    for name, why in unbacked_switches(send, rows, deps or {}).items():
+        send.pop(name)
+        skipped.append(f'{name} left as it is: {why}')
     ordered = dict(sorted(send.items(), key=lambda kv: ('.r_set_' in kv[0] or kv[0].startswith('r_set_'), kv[0])))
     return ordered, skipped
 

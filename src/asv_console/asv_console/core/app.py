@@ -136,6 +136,7 @@ class App:
                                        [expand(d) for d in self.cfg['course_dirs']],
                                        list(verdicts.RULES))
         self.panels, self.problems = prm.load_panels(expand(self.cfg['panels_file'])) if self.cfg['panels_file'] else ([], [])
+        self._enable_deps = prm.enable_deps(self.panels)
         self.profiles = prm.ProfileStore(expand(self.cfg['profiles_file']), os.path.join(data_dir, 'profiles.local.yaml'))
         presets, p2 = load_presets(expand(self.cfg['record_presets_file'])) if self.cfg['record_presets_file'] else ({}, [])
         self.problems += p2
@@ -455,7 +456,8 @@ class App:
         c = self.backend.colour() if view != 'depth' else None
         d = self.backend.depth_mm() if view in ('depth', 'blend') else None
         dets = (self.telemetry.fresh('detections', now) or {}).get('items', []) if view == 'annotated' else []
-        stale = 'waiting for ' + ('depth' if view == 'depth' else 'colour') + ' frames'
+        kind = 'depth' if view == 'depth' else 'colour'
+        stale = self.backend.image_status(kind) or f'waiting for {kind} frames'
         img = render.compose(view, c.bgr if c else None, d.bgr if d else None, dets, width,
                              tuple(self.cfg['depth_range_m']), stale)
         return render.encode_jpeg(img, int(self.cfg['jpeg_quality']))
@@ -608,6 +610,9 @@ class App:
                 typed[k] = tv
             else:
                 errors.append(f'{k}: {why}')
+        for k, why in prm.unbacked_switches(typed, by, self._enable_deps.get(node, {})).items():
+            typed.pop(k)
+            errors.append(f'{k}: {why}')
         results = self.backend.param_set(node, typed) if typed else []
         results += [{'name': e.split(':', 1)[0], 'ok': False, 'reason': e.split(':', 1)[1].strip()} for e in errors]
         done = [r['name'] for r in results if r['ok']]
@@ -674,7 +679,7 @@ class App:
         ok, msg, rows = self._rows(p.node)
         if not ok:
             return False, msg, None
-        send, skipped = prm.apply_plan(prof['values'], {r.name: r for r in rows})
+        send, skipped = prm.apply_plan(prof['values'], {r.name: r for r in rows}, self._enable_deps.get(p.node, {}))
         if not send:
             return False, 'nothing applicable: ' + '; '.join(skipped), None
         ok, msg, data = self._set(p.node, send)

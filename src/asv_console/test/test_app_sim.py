@@ -128,6 +128,12 @@ def test_camera_profile_apply_and_export(console):
     r = op(srv, 'profile_apply', group='oak_rgb', name='bright_noon')
     assert r['ok'], r['msg']
     assert be.pv('/oak', 'rgb.r_set_man_exposure') is True and be.pv('/oak', 'rgb.r_iso') == 100
+    # the camera has no r_whitebalance while it started on auto WB: the switch is left alone
+    assert 'r_set_man_whitebalance left as it is' in r['msg']
+    assert be.pv('/oak', 'rgb.r_set_man_whitebalance') is False
+    r = op(srv, 'params_set', node='/oak', values={'rgb.r_set_man_whitebalance': True})
+    assert not r['ok'] and 'undefined value' in r['msg'] and be.pv('/oak', 'rgb.r_set_man_whitebalance') is False
+    assert op(srv, 'params_set', node='/oak', values={'rgb.r_set_man_whitebalance': False})['ok']   # off is always fine
     st, ctype, body = req(srv, 'GET', '/api/download?what=params&node=/oak&changed=1')
     assert st == 200 and b'r_iso: 100' in body
     op(srv, 'profile_apply', group='oak_rgb', name='as_shipped')

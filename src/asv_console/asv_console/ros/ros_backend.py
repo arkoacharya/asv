@@ -4,7 +4,9 @@ into the telemetry store; every decision stays in the core.
 
 Images are subscribed only while a browser asks for them (lease, checked by a 2 Hz timer in
 the executor thread): a 1920x1200 colour stream is ~200 MB/s of copies in Python, so nothing
-is subscribed while no tab shows the camera.
+is subscribed while no tab shows the camera. The colour topic is picked from a ranked list
+(core/image_source.py): /oak/rgb/image_decoded in the H.265 boat mode, /oak/rgb/image_raw when
+the camera runs raw, whichever actually delivers frames.
 
 Parameter services are called with call_async and a wait on an Event, never
 spin_until_future_complete: the node spins in a MultiThreadedExecutor on the main thread,
@@ -29,6 +31,7 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from ..core.backend import Backend, Frame
+from ..core.image_source import SourcePicker
 from ..core.params import TYPE_NAMES, ParamRow
 from . import convert
 
@@ -85,10 +88,14 @@ class RosBackend(Backend):
     name = 'ROS 2'
     simulated = False
 
-    def __init__(self, node: Node, topics: Dict[str, str], camera_services: Tuple[str, str] = ('stop_camera', 'start_camera')):
+    def __init__(self, node: Node, topics: Dict[str, str], camera_services: Tuple[str, str] = ('stop_driver', 'start_driver'),
+                 colour_fallbacks: Optional[List[str]] = None):
         self.node = node
         self.topics = topics
         self.cam_srv = camera_services
+        self._pick = {'colour': SourcePicker([topics['colour']] + list(colour_fallbacks or [])),
+                      'depth': SourcePicker([topics['depth']])}
+        self._sub_topic: Dict[str, Optional[str]] = {'colour': None, 'depth': None}
         self.app = None
         self.cb = ReentrantCallbackGroup()
         self._lock = threading.Lock()
@@ -192,23 +199,58 @@ class RosBackend(Backend):
         if kind in self._lease:
             self._lease[kind] = time.monotonic()
 
+    def _image_publishers(self, topics: List[str]) -> Dict[str, int]:
+        out = {}
+        for t in topics:
+            try:
+                out[t] = sum(1 for i in self.node.get_publishers_info_by_topic(t) if i.topic_type == 'sensor_msgs/msg/Image')
+            except Exception:   # noqa: BLE001  a graph query failing must not stop the timer
+                out[t] = 0
+        return out
+
     def _reconcile_images(self):
+        if overlay is None:
+            self._warn_once('overlay', 'no camera picture: asv_viewer.core.overlay did not import '
+                                       '(is asv_viewer built and sourced?)')
         now = time.monotonic()
-        for kind, topic in (('colour', self.topics['colour']), ('depth', self.topics['depth'])):
+        for kind in ('colour', 'depth'):
+            pick = self._pick[kind]
             want = now - self._lease[kind] < LEASE_S and overlay is not None
-            have = self._img_sub[kind] is not None
-            if want and not have:
-                self._img_sub[kind] = self.node.create_subscription(
-                    Image, topic, lambda m, k=kind: self._on_image(k, m), qos_profile_sensor_data, callback_group=self.cb)
-            elif have and not want:
-                self.node.destroy_subscription(self._img_sub[kind])
-                self._img_sub[kind] = None
-                self._img[kind] = None
+            if want:
+                with self._lock:
+                    target = pick.update(now, self._image_publishers(pick.candidates))
+                if target != self._sub_topic[kind]:
+                    self._unsubscribe(kind)
+                    if target:
+                        self._img_sub[kind] = self.node.create_subscription(
+                            Image, target, lambda m, k=kind: self._on_image(k, m), qos_profile_sensor_data,
+                            callback_group=self.cb)
+                        self._sub_topic[kind] = target
+                        if kind == 'colour' and target != pick.candidates[0]:
+                            self.app.log(20, 'console', f'camera view: showing {target} ({pick.candidates[0]} '
+                                                        'sends no frames)')
+            elif self._img_sub[kind] is not None:
+                self._unsubscribe(kind)
+                with self._lock:
+                    pick.current = None            # next time: pick again (silent ones stay given up)
+
+    def _unsubscribe(self, kind):
+        if self._img_sub[kind] is not None:
+            self.node.destroy_subscription(self._img_sub[kind])
+        self._img_sub[kind] = None
+        self._sub_topic[kind] = None
+        with self._lock:
+            self._img[kind] = None
+
+    def image_status(self, kind: str) -> str:
+        with self._lock:
+            return self._pick[kind].status(time.monotonic()) if kind in self._pick else ''
 
     def _on_image(self, kind, m):
         with self._lock:
             self._img[kind] = m
             self._img_seq[kind] += 1
+            self._pick[kind].received(time.monotonic())
 
     def _frame(self, kind) -> Optional[Frame]:
         self.image_lease(kind)

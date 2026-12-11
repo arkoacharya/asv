@@ -72,9 +72,11 @@ class ConsoleNode(Node):
             'depth_range_m': p('depth_range_m', [0.5, 30.0], 'Depth colour scale'),
         }
         self.topics = {k: p('topics.' + k, v, f'Topic for {k}') for k, v in TOPICS.items()}
-        srv = (p('camera_stop_service', 'stop_camera', 'Driver service (relative to camera_node)'),
-               p('camera_start_service', 'start_camera', 'Driver service'))
-        self.backend = RosBackend(self, self.topics, srv)
+        srv = (p('camera_stop_service', 'stop_driver', 'Driver service (relative to camera_node)'),
+               p('camera_start_service', 'start_driver', 'Driver service'))
+        fallbacks = p('colour_fallbacks', ['/oak/rgb/image_raw'],
+                      'Colour topics tried after topics.colour when it sends no frames (raw camera mode)')
+        self.backend = RosBackend(self, self.topics, srv, fallbacks)
         web = web_dir()
         self.app = App(self.cfg, self.backend, web)
         self.server = ConsoleServer(self.app, web, self.cfg['host'], int(self.cfg['port']))

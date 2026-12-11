@@ -65,7 +65,9 @@ def sim_nodes() -> Dict[str, Dict[str, ParamRow]]:
         P('rgb.r_set_auto_exposure_limit', 'bool', True, 'Cap the auto-exposure time'),
         P('rgb.r_auto_exposure_limit', 'integer', 3000, 'Auto-exposure cap, us', 1, 33000),
         P('rgb.r_set_man_whitebalance', 'bool', False, 'Use r_whitebalance instead of auto white balance'),
-        P('rgb.r_whitebalance', 'integer', 5500, 'White balance, K', 1000, 12000),
+        # no rgb.r_whitebalance (nor r_focus): depthai_ros_driver_v3 declares them only when
+        # their switch is true at start, and oak.yaml starts with auto white balance (Jetson,
+        # 2026-11-30). The simulator lacks them for the same reason the camera does.
         P('rgb.r_set_sharpness', 'bool', False, 'Use r_sharpness'),
         P('rgb.r_sharpness', 'integer', 1, 'Sharpness', 0, 4),
         P('rgb.r_set_luma_denoise', 'bool', False, 'Use r_luma_denoise'),

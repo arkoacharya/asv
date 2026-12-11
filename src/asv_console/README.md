@@ -111,9 +111,11 @@ and views read them. Angles in degrees, compass headings clockwise from north.
 ## Interfaces
 
 Subscribes (topic names are parameters `topics.<key>`): the table above, `/rosout`, and the
-colour (`/oak/rgb/image_decoded`) and depth (`/oak/stereo/image_raw`) images **only while a
-browser shows them**. Publishes nothing. Calls: `<node>/{list,describe,get,set}_parameters`,
-`/oak/stop_camera` + `/oak/start_camera` (std_srvs/Trigger), action `/mission/run`
+colour and depth (`/oak/stereo/image_raw`) images **only while a browser shows them**. Colour
+is the first of `topics.colour` (`/oak/rgb/image_decoded`, the H.265 boat mode) and
+`colour_fallbacks` (`/oak/rgb/image_raw`, the camera started with `rgb:=raw`) that delivers
+frames. Publishes nothing. Calls: `<node>/{list,describe,get,set}_parameters`,
+`/oak/stop_driver` + `/oak/start_driver` (std_srvs/Trigger), action `/mission/run`
 (`asv_interfaces/RunMission`), `/mission/abort` and `/mission/release_run_start` (Trigger).
 
 HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, map
@@ -145,13 +147,15 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 | Symptom | Cause and fix |
 | --- | --- |
 | Page loads, *link lost* | The console stopped, or the laptop left the boat's network. The boat keeps running. |
-| Camera view says NO CAMERA | No decoded colour: start with `decoder:=true` (or the System view's decoder), or set `topics.colour` to an image topic that exists. |
+| Camera view says NO CAMERA | The line under it says why. *No image publisher*: the camera is not running. *`/oak/rgb/image_decoded` has a publisher but no frames*: a decoder runs but the camera is in raw mode (the console moves to `/oak/rgb/image_raw` after 4 s by itself) or H.265 is not arriving. In H.265 mode with no decoder: `decoder:=true`, or `oak.launch.py viewer:=true` (runs one). |
 | Tile *not running* although the driver runs | Topic name differs: set `topics.<key>`; check System -> Console inputs. |
 | Mission start refused: no mission executive | T-701 not built yet; the console only checks and prepares until then. |
 | Parameter refused | The node's own answer is shown: range, read-only (driver parameters are read at start), or type. |
 | System view shows a driver *stopped* although it runs from a terminal | A node name in `processes.yaml` differs from the launch file: names are full names (`/vn200/vn200`, namespace then name). `test_core.py` checks them against `asv_bringup/launch`. |
 | Start refused: *already running, started outside the console* | The driver runs from a terminal or systemd. Stop it there, or leave it: the console reads its data either way. |
-| Camera restart fails | Service names differ in this depthai version: set `camera_stop_service` / `camera_start_service`. |
+| Camera restart fails | The driver's services are `stop_driver` / `start_driver` (depthai_ros_driver_v3); another version: set `camera_stop_service` / `camera_start_service`. |
+| *Manual white balance* refused, or a profile says it left it | depthai declares `rgb.r_whitebalance` only when manual white balance is on at camera start; switching it on later would apply an uninitialised value. To pin white balance from the console: set `r_set_man_whitebalance: true` and `r_whitebalance` in `oak.yaml`, restart the camera. |
+| No brightness / contrast / saturation slider | depthai_ros_driver_v3 has none at runtime. Brightness of the image = exposure (Exposure panel); the display brightness slider changes only what you see. |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 
 ## Design decisions
@@ -181,6 +185,16 @@ the console would go stale; panels name candidates so a driver renaming a parame
 "not on this node" instead of a dead slider (depthai spells the AE limit two ways across
 versions; it has no runtime brightness, which the panel says). The console never rewrites a
 commented config file: it exports YAML to merge by hand, and saves profiles to its own file.
+
+**The colour source is chosen by what delivers frames** (`core/image_source.py`). A fixed
+topic showed nothing when the camera ran raw (`/oak/rgb/image_raw`) while the bench viewer
+showed it (it picks its topic from the launch mode). Alternatives: one more parameter to set
+per camera mode (forgotten at the lake), or a camera-mode argument for the console (a second
+place to keep in step with `oak.launch.py`). A publisher is not proof of frames: a decoder
+started in raw mode publishes nothing on `/oak/rgb/image_decoded`. So the console ranks the
+candidates, gives one up after 4 s of silence, retries it only when its publisher restarts
+(never on a timer, which would black out a working picture), and moves up as soon as a better
+source appears. The reason is printed under NO CAMERA.
 
 **Missions are files.** The console reads the manifest, renders its typed parameters, runs the
 preflight, and sends one fully resolved `RunMission` goal; the executive (T-701) never parses
@@ -213,10 +227,12 @@ cd src/asv_console && python3 -m pytest test -q
 ```
 
 `test_core.py`: telemetry freshness and rates, every verdict level, strict parameter types,
-ranges, read-only, export, panels with candidates, profile layering, mission validation and
+ranges, read-only, export, panels with candidates, camera panels against the parameter names
+on the Jetson, switches refused without their value, profile layering, mission validation and
 overrides, preflight, lease expiry and takeover, run lock in both modes, audit file, event
-hub (latest-wins, replay, cut-off), process protection and device conflicts, recorder
-metadata. `test_app_sim.py`: the HTTP API against the simulator (page, path traversal,
+hub (latest-wins, replay, cut-off), process protection and device conflicts (incl. outside
+the console, registry names against the launch files), recorder metadata, colour source
+choice (H.265, raw, idle decoder, restarts, all silent). `test_app_sim.py`: the HTTP API against the simulator (page, path traversal,
 event stream, camera views, depth, lease, parameter refusals, profiles, export, the whole
 mission flow with preflight, competition-mode run lock and audit). `test_convert.py`: the ROS
 converters with plain objects (quaternions, tilt-compensated magnetic heading, sigmas, NaN,

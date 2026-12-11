@@ -132,19 +132,60 @@ def test_export_nests_and_marks_changes():
     assert data == {'/oak': {'ros__parameters': {'rgb': {'r_iso': 400}}}}
 
 
-def test_panels_resolve_candidates_and_missing():
+def test_panels_resolve_candidates_and_missing(tmp_path):
     panels, problems = prm.load_panels(os.path.join(PKG, 'config', 'panels.yaml'))
     assert not problems and panels
-    cam = next(p for p in panels if p.id == 'cam_exposure')
-    rows = {'rgb.r_set_autoexposure_limit': row('rgb.r_set_autoexposure_limit', 'bool', True, None, None),
+    f = tmp_path / 'panels.yaml'
+    f.write_text(yaml.safe_dump({'panels': [{'id': 'p', 'node': '/oak', 'items': [
+        {'param': 'rgb.r_set_man_exposure', 'label': 'Manual exposure'},
+        {'param': ['rgb.r_set_ae_limit_v1', 'rgb.r_set_auto_exposure_limit'], 'label': 'Cap auto shutter'},
+        {'param': 'rgb.r_auto_exposure_limit', 'label': 'Auto shutter cap',
+         'enable': ['rgb.r_set_ae_limit_v1', 'rgb.r_set_auto_exposure_limit']}]}]}))
+    cam = prm.load_panels(str(f))[0][0]
+    rows = {'rgb.r_set_auto_exposure_limit': row('rgb.r_set_auto_exposure_limit', 'bool', True, None, None),
             'rgb.r_auto_exposure_limit': row('rgb.r_auto_exposure_limit', 'integer', 3000, 1, 33000)}
     r = prm.resolve_panel(cam, rows)
     cap = next(i for i in r['items'] if i['label'] == 'Cap auto shutter')
-    assert cap['param'] == 'rgb.r_set_autoexposure_limit'       # second candidate found
+    assert cap['param'] == 'rgb.r_set_auto_exposure_limit'      # second candidate found
     lim = next(i for i in r['items'] if i['label'] == 'Auto shutter cap')
-    assert lim['enable'] == 'rgb.r_set_autoexposure_limit'
+    assert lim['enable'] == 'rgb.r_set_auto_exposure_limit'
     man = next(i for i in r['items'] if i['label'] == 'Manual exposure')
     assert man['missing'] and man['param'] is None
+
+
+def test_camera_panels_use_the_names_on_the_jetson():
+    """depthai_ros_driver_v3 on the Jetson, `ros2 param list /oak` 2026-11-30 (rgb.* subset)."""
+    jetson = {'rgb.i_add_exposure_offset', 'rgb.i_exposure_offset', 'rgb.r_auto_exposure_limit',
+              'rgb.r_chroma_denoise', 'rgb.r_exposure', 'rgb.r_iso', 'rgb.r_luma_denoise',
+              'rgb.r_set_auto_exp_region', 'rgb.r_set_auto_exposure_limit', 'rgb.r_set_chroma_denoise',
+              'rgb.r_set_luma_denoise', 'rgb.r_set_man_exposure', 'rgb.r_set_man_focus',
+              'rgb.r_set_man_whitebalance', 'rgb.r_set_sharpness', 'rgb.r_sharpness'}
+    panels, _ = prm.load_panels(os.path.join(PKG, 'config', 'panels.yaml'))
+    rows = {n: row(n, 'bool' if '.r_set_' in n else 'integer', 1, None, None) for n in jetson}
+    for p in panels:
+        if p.id not in ('cam_exposure', 'cam_colour'):
+            continue
+        missing = [i['label'] for i in prm.resolve_panel(p, rows)['items'] if i['missing']]
+        assert missing == (['White balance'] if p.id == 'cam_colour' else []), (p.id, missing)
+
+
+def test_switch_without_its_value_is_refused():
+    panels, _ = prm.load_panels(os.path.join(PKG, 'config', 'panels.yaml'))
+    deps = prm.enable_deps(panels)['/oak']
+    assert deps['rgb.r_set_man_whitebalance'] == [['rgb.r_whitebalance']]
+    rows = {'rgb.r_set_man_whitebalance': row('rgb.r_set_man_whitebalance', 'bool', False, None, None),
+            'rgb.r_set_man_exposure': row('rgb.r_set_man_exposure', 'bool', False, None, None),
+            'rgb.r_exposure': row('rgb.r_exposure', 'integer', 1000, 1, 33000),
+            'rgb.r_iso': row('rgb.r_iso', 'integer', 800, 100, 1600)}
+    bad = prm.unbacked_switches({'rgb.r_set_man_whitebalance': True, 'rgb.r_set_man_exposure': True}, rows, deps)
+    assert list(bad) == ['rgb.r_set_man_whitebalance'] and 'oak.yaml' in bad['rgb.r_set_man_whitebalance']
+    assert prm.unbacked_switches({'rgb.r_set_man_whitebalance': False}, rows, deps) == {}
+    send, skipped = prm.apply_plan({'rgb.r_set_man_whitebalance': True, 'rgb.r_whitebalance': 5500,
+                                    'rgb.r_set_man_exposure': True, 'rgb.r_exposure': 1000}, rows, deps)
+    assert send == {'rgb.r_exposure': 1000, 'rgb.r_set_man_exposure': True}
+    assert any('r_set_man_whitebalance left as it is' in x for x in skipped)
+    rows['rgb.r_whitebalance'] = row('rgb.r_whitebalance', 'integer', 5500, 1000, 12000)   # started on manual WB
+    assert prm.unbacked_switches({'rgb.r_set_man_whitebalance': True}, rows, deps) == {}
 
 
 def test_profiles_layering(tmp_path):
@@ -387,3 +428,63 @@ def test_recorder_session_and_metadata(tmp_path):
     assert meta['preset'] == 'nav' and meta['events'][0]['op'] == 'params_set' and rec.last.endswith('lake-test')
     assert rec.sessions()[0]['name'] == rec.last
     assert '--topics' in rec.command('o', {'topics': ['/a'], 'all': False})
+
+
+# ------------------------------------------------------------------------------ image source
+DEC, RAW = '/oak/rgb/image_decoded', '/oak/rgb/image_raw'
+
+
+def test_image_source_h265_mode_uses_the_decoded_stream():
+    from asv_console.core.image_source import SourcePicker
+    sp = SourcePicker([DEC, RAW])
+    assert sp.update(0.0, {}) == DEC                          # nothing yet: wait on the preferred
+    assert 'is the camera running' in sp.status(0.0)
+    assert sp.update(1.0, {DEC: 1}) == DEC
+    sp.received(1.5)
+    assert sp.update(5.0, {DEC: 1}) == DEC and sp.status(5.0) == f'showing {DEC}'
+
+
+def test_image_source_raw_mode_with_an_idle_decoder_falls_back_to_raw():
+    """The case on the Jetson: camera raw, decoder running with nothing to decode."""
+    from asv_console.core.image_source import SourcePicker
+    sp = SourcePicker([DEC, RAW], silence_s=4.0)
+    assert sp.update(0.0, {DEC: 1, RAW: 1}) == DEC
+    assert sp.update(3.0, {DEC: 1, RAW: 1}) == DEC            # still within the grace
+    assert 'no H.265 input' in sp.status(3.0) or 'no frames' in sp.status(3.0)
+    assert sp.update(4.5, {DEC: 1, RAW: 1}) == RAW            # decoded stayed silent
+    sp.received(5.0)
+    for t in range(6, 120):                                   # and is not retried on a timer
+        assert sp.update(float(t), {DEC: 1, RAW: 1}) == RAW
+        sp.received(float(t))
+    assert sp.status(120.0) == f'showing {RAW}'
+
+
+def test_image_source_goes_back_up_when_the_better_source_restarts():
+    from asv_console.core.image_source import SourcePicker
+    sp = SourcePicker([DEC, RAW])
+    sp.update(0.0, {DEC: 1, RAW: 1})
+    sp.update(5.0, {DEC: 1, RAW: 1})                          # DEC silent -> RAW
+    sp.received(5.5)
+    assert sp.update(6.0, {RAW: 1}) == RAW                    # decoder stopped
+    assert sp.update(7.0, {DEC: 1, RAW: 1}) == DEC            # decoder restarted: try it at once
+    sp.received(7.5)
+    sp.received(19.9)                                         # frames keep arriving
+    assert sp.update(20.0, {DEC: 1, RAW: 1}) == DEC
+
+
+def test_image_source_follows_the_publisher_when_the_preferred_one_disappears():
+    from asv_console.core.image_source import SourcePicker
+    sp = SourcePicker([DEC, RAW, DEC])                        # duplicates ignored
+    assert sp.candidates == [DEC, RAW]
+    assert sp.update(0.0, {RAW: 1}) == RAW                    # raw mode, no decoder at all
+    sp.received(0.5)
+    assert sp.update(1.0, {RAW: 1}) == RAW
+    assert sp.update(2.0, {}) == RAW                          # camera restarting: stay put
+    assert 'is the camera running' in sp.status(2.0)
+
+
+def test_image_source_cycles_when_everything_is_silent():
+    from asv_console.core.image_source import SourcePicker
+    sp = SourcePicker([DEC, RAW], silence_s=4.0)
+    seen = {sp.update(float(t), {DEC: 1, RAW: 1}) for t in range(0, 30)}
+    assert seen == {DEC, RAW}                                 # neither delivers: keep trying both
