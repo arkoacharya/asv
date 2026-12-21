@@ -1,0 +1,12 @@
+# Ask the feature manager to make features active for a task (D-022). Blocks until every
+# feature (and its dependencies) is ACTIVE and healthy, or until timeout_s.
+string[] features             # registry names
+string holder                 # who asks: skill or task id ("pass_gates", "executive:prefetch")
+float32 timeout_s             # 0 = registry default
+float32 ttl_s                 # lease time to live without renew; 0 = registry default
+---
+bool ok
+string lease_id               # renew it, release it; empty when not ok
+string message                # why not: "tracker: status planned is below profile boat", ...
+string[] active               # every feature now held for this lease (dependencies included)
+float32 ttl_s                 # the lease's time to live: renew well within it (the client renews at ttl/3)

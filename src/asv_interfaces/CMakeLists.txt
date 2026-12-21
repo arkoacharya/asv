@@ -4,6 +4,9 @@ project(asv_interfaces)
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 
 # Interfaces are added here as each subsystem is integrated (see docs/architecture).
 rosidl_generate_interfaces(${PROJECT_NAME}
@@ -15,8 +18,20 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AutopilotStatus.msg"
   "msg/TaskStatus.msg"
   "msg/MissionStatus.msg"
+  "msg/FeatureState.msg"
+  "msg/FeatureStateArray.msg"
+  "msg/Health.msg"
+  "msg/SystemHealth.msg"
+  "msg/Event.msg"
+  "msg/Reference.msg"
+  "msg/ControlStatus.msg"
+  "msg/TrackedObject.msg"
+  "msg/TrackedObjectArray.msg"
+  "srv/AcquireFeatures.srv"
+  "srv/RenewLease.srv"
+  "srv/ReleaseFeatures.srv"
   "action/RunMission.action"
-  DEPENDENCIES std_msgs
+  DEPENDENCIES std_msgs geometry_msgs diagnostic_msgs builtin_interfaces
 )
 
 ament_export_dependencies(rosidl_default_runtime)

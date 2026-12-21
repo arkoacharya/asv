@@ -1,0 +1,6 @@
+/system/feature_manager:
+  ros__parameters:
+    registry_file: ""      # "" = asv_bringup/config/features.yaml
+    profile: bench         # boat (bench-verified+ only, C-007) | bench | sim
+    tick_hz: 4.0
+    publish_hz: 1.0

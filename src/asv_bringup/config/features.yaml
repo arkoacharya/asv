@@ -1,0 +1,472 @@
+# Feature registry (D-022): every capability of the boat, what it needs, and whether it may
+# run. Read by the feature manager (asv_system), the executive (which features a skill needs),
+# the console, and tools/check_repo.py (validated in CI). Design: docs/architecture/FEATURES.md.
+#
+# A feature is one capability made of one or more nodes. Two kinds:
+#   activation: boot       brought up at start and kept up (drivers, localization, safety, control core)
+#   activation: on_demand  ACTIVE ONLY WHILE A TASK HOLDS A LEASE on it (or on a feature that
+#                          needs it). Otherwise its nodes sit configured but inactive: no
+#                          subscriptions, no timers, ~0 CPU. This is the default for everything
+#                          a task uses (detectors, tracker, skills' estimators, motion modes).
+#
+# Fields:
+#   id          plan ID (F-nn feature catalogue, T-nnn task row, A-/B-/C-nn mission idea)
+#   title       one line
+#   layer       drivers | localization | perception | world | control | guidance | planning |
+#               safety | mission | comms | operator | test
+#   activation  boot | on_demand
+#   managed     true (default): lifecycle nodes the manager configures/activates/deactivates.
+#               false: plain nodes started by a launch file; the manager only watches that they
+#               run (only allowed for boot features). Existing drivers are plain nodes.
+#   nodes       fully qualified node names (pitfall 21). Planned features list the names they
+#               will have; the manager refuses them until their status allows.
+#   sim_nodes   stand-ins used with profile sim (simulators), if different
+#   requires    features that must be ACTIVE first; {any_of: [a, b]} = one of them (diversity)
+#   status      the ladder (docs/conventions.md 3). Profiles: boat needs bench-verified or
+#               better (C-007 proven-only, enforced at run time); bench and sim need implemented.
+#   enabled     false = never activate (kill switch for a misbehaving feature)
+#   motion      true = produces motion references (still behind the actuator gate, D-015)
+#   resources   {gpu_mb, cpu_cores} while active (GUESS until measured); budgets below
+#   unload_when_idle  clean up (free GPU memory) when idle instead of only deactivating
+#   linger_s, activate_timeout_s, max_restarts   override the defaults
+#
+# Skills (bottom) list the features a task needs; the executive acquires them before the
+# skill starts and releases them when it ends. A feature that no skill and no boot rule
+# needs never runs.
+
+version: 1
+
+budgets:
+  gpu_mb: 5000        # GUESS: Orin Nano 8 GB is shared CPU/GPU memory; leave room for OS, ROS, camera
+  cpu_cores: 5.0      # GUESS: 6 cores, keep one free
+
+defaults:
+  activate_timeout_s: 5.0
+  linger_s: 3.0       # after the last lease ends: lets the next skill reuse it without a restart
+  lease_ttl_s: 3.0    # a holder renews at ~1 Hz; a crashed holder loses its lease after 3 s
+  max_restarts: 2
+
+features:
+
+  # ---------------------------------------------------------------- drivers (boot, plain nodes)
+  imu:
+    id: T-101
+    title: VN-200 attitude, rates, acceleration, magnetometer
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/vn200/vn200]
+    status: bench-verified
+    note: ros2 launch asv_bringup vn200.launch.py
+  attitude:
+    id: T-101
+    title: roll/pitch TF base_footprint -> base_link (attitude_tf)
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/attitude_tf]
+    requires: [imu]
+    status: bench-verified
+    note: started by vn200.launch.py
+  gnss:
+    id: T-103
+    title: UM982 position, Doppler velocity, dual-antenna heading, time
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/um982/um982]
+    status: sim-verified
+    note: ros2 launch asv_bringup um982.launch.py (bench steps 3-8 wait for antennas)
+  camera:
+    id: T-102
+    title: OAK-D LR colour (H.265) + stereo depth, monitor, horizon exposure
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/oak, /oak_monitor, /oak_horizon_ae]
+    status: sim-verified
+    resources: {cpu_cores: 0.3}
+    note: ros2 launch asv_bringup oak.launch.py (E-018 crash open)
+  autopilot_link:
+    id: T-105
+    title: Pixhawk link (MAVROS allowlist + pixhawk_monitor)
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/pixhawk_monitor]
+    status: sim-verified
+    note: ros2 launch asv_bringup mavros.launch.py
+  lidar_ring:
+    id: T-505b
+    title: RPLIDAR A2M12 360 deg ring at one height (bench item; X-01, X-02)
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/rplidar/rplidar]
+    status: planned
+  near_stereo:
+    id: T-102b
+    title: OAK-D W near, wide stereo for the last metre (bench item; X-03)
+    layer: drivers
+    activation: boot
+    managed: false
+    nodes: [/oak_w]
+    status: planned
+
+  # ---------------------------------------------------------------- safety (boot, always on)
+  actuator_gate:
+    id: T-203
+    title: the only writer of /mavros/rc/override; neutral on stale, takeover latch, shadow mode
+    layer: safety
+    activation: boot
+    nodes: [/control/actuator_gate]
+    requires: [autopilot_link]
+    status: planned
+  supervisor:
+    id: T-204
+    title: health aggregation, degraded modes, failsafe behaviours (F-34)
+    layer: safety
+    activation: boot
+    nodes: [/safety/supervisor]
+    requires: [actuator_gate]
+    status: planned
+  geofence:
+    id: T-206
+    title: course boundary, conservative (R-05)
+    layer: safety
+    activation: boot
+    nodes: [/safety/geofence]
+    requires: [localization]
+    status: planned
+  collision_guard:
+    id: T-205
+    title: clip velocity toward persistent obstacles (stereo, ring, tracks)
+    layer: safety
+    activation: boot
+    nodes: [/safety/collision_guard]
+    requires: [localization]
+    status: planned
+
+  # ---------------------------------------------------------------- localization (boot)
+  localization:
+    id: T-301
+    title: gnss_frontend + odom/map EKFs + datum + monitor (D-005..D-007)
+    layer: localization
+    activation: boot
+    nodes: [/localization/gnss_frontend, /localization/ekf_odom, /localization/ekf_map, /localization/monitor]
+    requires: [imu, attitude, gnss]
+    status: planned
+  integrity_monitor:
+    id: F-10
+    title: cross-checks position sources; protection level limits speed
+    layer: localization
+    activation: boot
+    nodes: [/localization/integrity]
+    requires: [localization]
+    status: planned
+  self_calibration:
+    id: F-13
+    title: camera pitch, antenna baseline, IMU bias checked at start-up
+    layer: localization
+    activation: on_demand
+    nodes: [/localization/self_calibration]
+    requires: [localization, camera]
+    status: planned
+
+  # ---------------------------------------------------------------- control (core boot, modes on demand)
+  thrust_compensation:
+    id: F-04
+    title: battery-voltage thrust compensation
+    layer: control
+    activation: boot
+    nodes: [/control/thrust_compensation]
+    requires: [autopilot_link]
+    status: planned
+  hold_fast:
+    id: F-01
+    title: station keeping, mean-lock (wave filter + disturbance observer + cascade + allocator)
+    layer: control
+    activation: on_demand
+    nodes: [/control/dp_controller]
+    requires: [localization, actuator_gate, thrust_compensation]
+    motion: true
+    status: planned
+    resources: {cpu_cores: 0.3}
+  path_following:
+    id: T-407
+    title: reference generator (path, orbit, loop) + rate-limited map->odom setpoint bridge
+    layer: guidance
+    activation: on_demand
+    nodes: [/guidance/reference_generator, /guidance/setpoint_bridge]
+    requires: [hold_fast]
+    motion: true
+    status: planned
+  landmark_reference:
+    id: F-03
+    title: hold and move relative to tracked landmarks (buoy, dock, vessel)
+    layer: guidance
+    activation: on_demand
+    nodes: [/guidance/landmark_pose]
+    requires: [hold_fast, tracker]
+    status: planned
+  weathervane:
+    id: F-07
+    title: heading into the push, least thrust
+    layer: control
+    activation: on_demand
+    nodes: [/control/weathervane]
+    requires: [hold_fast]
+    status: planned
+  online_sysid:
+    id: F-05
+    title: online system identification (thrust gain, drag)
+    layer: control
+    activation: on_demand
+    nodes: [/control/online_sysid]
+    requires: [hold_fast]
+    status: planned
+  time_optimal_reference:
+    id: F-08
+    title: time-optimal speed profiles (speed run)
+    layer: guidance
+    activation: on_demand
+    nodes: [/guidance/time_optimal]
+    requires: [path_following]
+    status: planned
+  contact_lock:
+    id: F-09
+    title: press the bow bumper to the dock (if contact is allowed, Q-004)
+    layer: control
+    activation: on_demand
+    nodes: [/control/contact_lock]
+    requires: [hold_fast]
+    motion: true
+    status: planned
+  thruster_fault_tolerance:
+    id: F-06
+    title: finish on three thrusters
+    layer: control
+    activation: boot
+    nodes: [/control/thruster_monitor]
+    requires: [autopilot_link]
+    status: planned
+  wave_feedforward:
+    id: F-02
+    title: wave-aware feed-forward from heave/pitch (X-07)
+    layer: control
+    activation: on_demand
+    nodes: [/control/wave_predictor]
+    requires: [hold_fast]
+    status: planned
+
+  # ---------------------------------------------------------------- perception (on demand)
+  detector_classical:
+    id: A-06
+    title: colour-blob buoy detector in the horizon band (no learning)
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/blob_detector]
+    requires: [camera]
+    status: planned
+    resources: {cpu_cores: 0.5}
+  detector_yolo:
+    id: F-14
+    title: YOLO TensorRT FP16 with horizon-band tiling (D-010)
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/detector_trt]
+    requires: [camera]
+    status: planned
+    resources: {gpu_mb: 1500, cpu_cores: 0.5}
+  camera_ranging:
+    id: T-504
+    title: range per detection (stereo, known size, water plane) + cue consistency
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/camera_ranging]
+    requires: [camera, attitude, {any_of: [detector_yolo, detector_classical]}]
+    status: planned
+    resources: {cpu_cores: 0.3}
+  light_state:
+    id: F-16
+    title: per-track light/indicator state decoder (colours that change, flash, turn off)
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/light_state]
+    requires: [tracker]
+    status: planned
+  ring_obstacles:
+    id: T-505
+    title: obstacles and tall buoys from the A2M12 ring
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/ring_clusters]
+    requires: [lidar_ring, localization]
+    status: planned
+  water_segmentation:
+    id: F-15
+    title: water segmentation, anything not water is an obstacle
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/water_segmentation]
+    requires: [camera]
+    status: planned
+    unload_when_idle: true
+    resources: {gpu_mb: 1200, cpu_cores: 0.3}
+  sun_aware:
+    id: F-22
+    title: sun position cost on camera headings
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/sun]
+    requires: [localization]
+    status: planned
+  open_vocabulary:
+    id: F-19
+    title: open-vocabulary detector on crops, advisor only
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/open_vocab]
+    requires: [camera]
+    status: planned
+    unload_when_idle: true
+    resources: {gpu_mb: 1500}
+  vlm_advisor:
+    id: F-20
+    title: vision-language sanity checks, advisor only (no authority)
+    layer: perception
+    activation: on_demand
+    nodes: [/perception/vlm]
+    requires: [camera]
+    status: planned
+    unload_when_idle: true
+    resources: {gpu_mb: 2500}
+
+  # ---------------------------------------------------------------- world model (on demand)
+  tracker:
+    id: T-506
+    title: IMM-EKF tracker in odom; landmark map (F-11)
+    layer: world
+    activation: on_demand
+    nodes: [/world/tracker]
+    requires: [localization, camera_ranging]
+    status: planned
+    resources: {cpu_cores: 0.3}
+  passage_planner:
+    id: A-19
+    title: side-constrained passage planner (C-001; side rule per task)
+    layer: planning
+    activation: on_demand
+    nodes: [/planning/passage_planner]
+    requires: [tracker]
+    status: planned
+  marina_model:
+    id: C-03
+    title: marina template fit + slip-relative estimator (C-02, C-09)
+    layer: world
+    activation: on_demand
+    nodes: [/world/marina, /world/slip_estimator]
+    requires: [tracker, {any_of: [ring_obstacles, camera_ranging]}]
+    status: planned
+  monte_carlo_check:
+    id: F-27
+    title: onboard Monte-Carlo risk check before tight moves
+    layer: planning
+    activation: on_demand
+    nodes: [/planning/risk_check]
+    requires: [tracker]
+    status: planned
+  colregs:
+    id: F-28
+    title: COLREGs-style avoidance of moving vessels
+    layer: planning
+    activation: on_demand
+    nodes: [/planning/colregs]
+    requires: [tracker]
+    status: planned
+
+  # ---------------------------------------------------------------- mission and comms
+  robocommand:
+    id: F-25
+    title: RoboCommand client (heartbeat, reports, inbound tasking); mock until the spec
+    layer: comms
+    activation: boot
+    nodes: [/comms/robocommand]
+    requires: [localization]
+    status: planned
+  recorder:
+    id: T-107
+    title: always-on MCAP recorder (zstd), events included
+    layer: comms
+    activation: boot
+    managed: false
+    nodes: [/recorder]
+    status: planned
+  pump:
+    id: C-17
+    title: water pump + nozzle aiming (fire, Delivery Run), behind both e-stops
+    layer: mission
+    activation: on_demand
+    nodes: [/mission/pump]
+    requires: [tracker]
+    motion: true
+    status: planned
+
+  # ---------------------------------------------------------------- test stand-ins (profile sim)
+  demo_sensor:
+    id: T-009
+    title: "demo feature: fake sensor stream (framework tests, sim)"
+    layer: test
+    activation: on_demand
+    nodes: [/demo/sensor]
+    status: implemented
+    enabled: true
+  demo_consumer:
+    id: T-009
+    title: "demo feature: consumes demo_sensor (framework tests, sim)"
+    layer: test
+    activation: on_demand
+    nodes: [/demo/consumer]
+    requires: [demo_sensor]
+    status: implemented
+
+skills:
+  pass_gates:
+    id: T-603
+    title: Proof of Readiness and Task 1 gates
+    requires: [path_following, tracker]
+    optional: [ring_obstacles, sun_aware]
+  safe_passage:
+    id: T-605
+    title: 2027 Task 1 Safe Passage (buoy field, ENTRY/EXIT orbits, colours that change)
+    requires: [path_following, landmark_reference, passage_planner, light_state]
+    optional: [water_segmentation, monte_carlo_check, ring_obstacles, colregs]
+  orbit:
+    id: T-606
+    title: circle a buoy CW/CCW, bow-on
+    requires: [path_following, landmark_reference]
+    optional: [ring_obstacles]
+  speed_loop:
+    id: T-607
+    title: Emergency Response Sprint loop
+    requires: [time_optimal_reference, tracker, light_state]
+    optional: [ring_obstacles]
+  dock:
+    id: T-608
+    title: Navigate the Marina (dock in the green slip)
+    requires: [marina_model, landmark_reference, light_state]
+    optional: [near_stereo, contact_lock]
+  station_keep:
+    id: F-01
+    title: hold position (test mission, Dynamic Response rally)
+    requires: [hold_fast]
+    optional: [weathervane]
+  navigate_to:
+    id: T5
+    title: go to a GPS point and hold (Dynamic Response core)
+    requires: [path_following]
+    optional: [colregs]
+  demo_task:
+    id: T-009
+    title: framework demo (sim)
+    requires: [demo_consumer]

@@ -1,0 +1,4 @@
+string lease_id
+---
+bool ok                       # false: unknown or expired lease (the features may be stopping)
+string message

@@ -7,6 +7,11 @@ Checks:
   2. Every ROS package under src/ has a valid package.xml whose <name> matches its folder,
      and a README.md (warning only for packages without one, unless --strict).
   3. Every package appears in the repo map of PROJECT_MEMORY.md (warning).
+  4. The feature registry (src/asv_bringup/config/features.yaml) parses and is consistent
+     (D-022): known fields, fully qualified node names, no cycles, no boot -> on_demand needs.
+  5. No ID is defined differently on another branch (P-01: two chats once both used E-025 and
+     E-026). Checks every fetched remote branch's PROJECT_MEMORY.md; fetch first
+     (`git fetch origin`) to compare against all of them.
 
 Usage: python3 tools/check_repo.py [--strict]      exit code 1 on any error
 """
@@ -97,10 +102,67 @@ def check_packages(memory_text, strict):
             warnings.append(f'{rel}: package `{name}` not listed in PROJECT_MEMORY.md repo map')
 
 
+def check_features():
+    path = os.path.join(ROOT, 'src', 'asv_bringup', 'config', 'features.yaml')
+    if not os.path.exists(path):
+        errors.append('src/asv_bringup/config/features.yaml is missing (feature registry, D-022)')
+        return
+    sys.path.insert(0, os.path.join(ROOT, 'src', 'asv_system'))
+    try:
+        from asv_system.core.registry import RegistryError, load
+    except ImportError as exc:          # PyYAML missing on this machine
+        warnings.append(f'feature registry not checked: {exc}')
+        return
+    try:
+        reg = load(path)
+    except RegistryError as exc:
+        errors.append(f'features.yaml: {exc}')
+        return
+    except Exception as exc:            # noqa: BLE001  YAML syntax
+        errors.append(f'features.yaml: {exc}')
+        return
+    for f in reg.features.values():
+        if f.status != 'planned' and f.managed and not f.nodes:
+            errors.append(f'features.yaml: {f.name} is {f.status} but lists no nodes')
+
+
+def _defs(text):
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r'^###\s+([DCE]-\d{3})\s*[·:-]?\s*(.*)$', line.strip())
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def check_branches(memory_text):
+    import subprocess
+    try:
+        refs = subprocess.run(['git', '-C', ROOT, 'for-each-ref', '--format=%(refname)', 'refs/remotes'],
+                              capture_output=True, text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return
+    mine = _defs(memory_text)
+    for ref in refs:
+        if ref.endswith('/HEAD'):
+            continue
+        r = subprocess.run(['git', '-C', ROOT, 'show', f'{ref}:PROJECT_MEMORY.md'],
+                           capture_output=True, text=True, timeout=10)
+        if r.returncode:
+            continue
+        for ident, title in _defs(r.stdout).items():
+            if ident in mine and mine[ident][:40] != title[:40]:
+                warnings.append(f'{ident} means "{title[:50]}" on {ref.split("/", 2)[-1]} but '
+                                f'"{mine[ident][:50]}" here: renumber before merging (CLAUDE.md, IDs)')
+
+
 def main():
     strict = '--strict' in sys.argv
     text = check_memory()
     check_packages(text, strict)
+    check_features()
+    if text:
+        check_branches(text)
     for w in warnings:
         print('WARN ', w)
     for e in errors:
