@@ -20,6 +20,7 @@ asv/
     ├── asv_description/     # URDF/xacro, meshes
     ├── asv_bringup/         # launch files, udev rules, config/{boat,course,day}/
     ├── asv_common/          # ROS-free helpers shared by all (C++ header-only + Python)
+    ├── asv_system/          # feature manager, FeatureNode base, health, events (D-022)
     ├── asv_drivers/         # a FOLDER: one package per device (own deps, probe, simulator)
     │   ├── vn200_driver/  attitude_tf/  component_runner/  oak_tools/
     │   └── um982_driver/  safety_mcu_bridge/
@@ -27,6 +28,10 @@ asv/
         localization, perception, world_model, control, guidance, planning,
         safety, skills, mission, comms, viewer, console, sim, tools
 ```
+
+A node with a heavy or hardware-specific dependency (TensorRT/CUDA, a vendor SDK, PCL) is its
+own package next to its layer's (`asv_detector_trt`, `asv_lidar`), so the layer package and CI
+build everywhere (P-07).
 
 Why the two shapes: drivers have unrelated dependencies (serial, DepthAI, Livox SDK) and their
 own probes and simulators, so each is a package; a layer's nodes share types and maths, so a
@@ -42,6 +47,7 @@ Where things go:
 | Day-specific (task queue, run length, report endpoint) | `asv_bringup/config/day/` |
 | A node's default parameters | its package `config/` |
 | New message, service or action | `asv_interfaces` (never in a feature package) |
+| A new capability (feature) | a row in `asv_bringup/config/features.yaml` first (section 12) |
 
 Every package has a `README.md` built from `docs/templates/package_README.md`.
 
@@ -156,3 +162,26 @@ note in `PROJECT_MEMORY.md` (execution log) naming the bag and what it is good f
 - Never commit `build/`, `install/`, `log/`, TensorRT engines, raw datasets or bags.
 - Agents commit only when asked, and end the message with their attribution lines.
 - Every change of plan updates `PROJECT_MEMORY.md` in the same commit.
+- **IDs are reserved by pushing.** Several chats work at once (E-029). Before using a new
+  D-/C-/E-/Q-/T- number, pull, add the entry (even a one-line stub) to `PROJECT_MEMORY.md`
+  and push that commit to `main`; a rejected push means someone else took numbers: pull and
+  take the next. `tools/check_repo.py` warns when a fetched branch defines an ID differently.
+- **Work that is not pushed does not exist.** A chat's sandbox disappears; at the end of every
+  session either push (Apon asks for it) or leave a patch in the Project. Never end with
+  "staged locally".
+
+## 12. Features (D-022)
+
+- Every capability is a **feature** in `asv_bringup/config/features.yaml`: plan ID, nodes,
+  `requires`, status, resources. Planned features are listed before they are built.
+- Feature nodes are **lifecycle nodes built on `asv_system` `FeatureNode`**: heavy setup in
+  configure, inputs and timers only while active (`active_subscription`, `active_timer`),
+  health on `/system/health`, decisions on `/system/events`. Design and contract:
+  `docs/architecture/FEATURES.md`.
+- `activation: on_demand` is the default. A feature runs only while a task holds a lease
+  (`FeatureClient.use` / `use_skill`). `boot` is for drivers, safety, localization and the
+  control core.
+- A skill declares its `requires` / `optional` features in the registry's `skills:`; nothing
+  else may activate features (no node calls another node's lifecycle services directly).
+- The run profile decides what may be activated: `boat` = bench-verified or better (C-007),
+  `bench`/`sim` = implemented or better.

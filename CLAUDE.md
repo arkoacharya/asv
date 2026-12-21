@@ -26,6 +26,13 @@ Livox Mid-360). Apon is the only software engineer; you write code with him.
   without saying why in the execution log.
 - **Safety:** only `actuator_gate` writes `/mavros/rc/override`. New control code runs in
   shadow mode before it drives the boat.
+- **Features (D-022):** every capability is registered in `src/asv_bringup/config/features.yaml`
+  and built on `asv_system` `FeatureNode`; it runs only while a task holds a lease on it.
+  Read `docs/architecture/FEATURES.md` before writing any node of a layer.
+- **IDs are reserved by pushing** a stub entry to `main` before use; several chats share this
+  repo (`docs/conventions.md` section 11, E-029).
+- **Push or hand over before you finish.** Unpushed work in a sandbox is lost when the chat
+  ends (E-029): push when Apon asks, otherwise leave a patch in the Project and say so.
 - **Numbers about the boat** are tagged (`MEASURED / TEAM / SPEC / GUESS`); never present a
   GUESS as a measurement.
 - Commit only when Apon asks. Commit subject starts with the task ID (`T-103: ...`). End agent
@@ -92,4 +99,7 @@ In a claude.ai Project session, also write the file to the Project doc `claude/p
 | Sensor bring-up, topics, troubleshooting | `docs/sensors/` |
 | Order of work from zero to first sensors | `docs/GETTING_STARTED.md` |
 | Shared helpers (angles, geodesy, StreamCache, tagged values) | `src/asv_common` |
+| Feature registry, how features activate | `src/asv_bringup/config/features.yaml`, `docs/architecture/FEATURES.md` |
+| Index of all documentation | `docs/README.md` |
+| Competition strategy (2027 tasks, finals) | `docs/strategy/README.md` |
 | Control design evidence | `tools/studies/dp_station_keeping/` |

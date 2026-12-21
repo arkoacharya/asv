@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-21 (Claude, feature-integration chat: P-01 repo sync: console fixes recovered, viewer branch merged, IDs renumbered)
+Last updated: 2026-12-21 (Claude, feature-integration chat: repo sync (T-007), feature framework asv_system (D-022, T-009..T-011), docs)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -58,6 +58,13 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
   nothing depends on pre-surveyed coordinates (course assigned late, 2026 handbook section 3.5);
   every decision argued against alternatives before it is taken.
 
+- **2027 changes the task set** (handbook analysis, 2026-12-19; Project doc
+  `claude/handbook-analysis.md`, map in `docs/strategy/README.md`): RoboBoat 2027 is 18-23 Feb
+  2027; submission deadline 13 Jan 2027; a Proof of Readiness video (autonomous pass through two
+  gate pairs) gates deployment; tasks T1 Safe Passage, T2 Sprint, T3 Marina, T4 Delivery Run,
+  T5 Dynamic Response (RoboCommand). The scope above uses 2026 names; the proposed 2027 focus
+  (`claude/finals-strategy.md`) waits for Apon (Q-023) and TeamTime #2 (14 Jan 2027).
+
 ---
 
 ## 3. Hardware baseline
@@ -65,7 +72,7 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | Function | Device | Link to Jetson | Job | Status |
 | --- | --- | --- | --- | --- |
 | Compute | Jetson Orin Nano 8 GB, Ubuntu 24.04 / JetPack 7.2 | — | Everything autonomous | in hand |
-| Autopilot | CUAV Pixhawk V6X, ArduPilot Rover 4.7.x | Ethernet, UDP MAVLink2 (MAVROS, D-020); TELEM2 serial fallback | Thruster mixing, RC takeover, failsafes | in hand; link code done, sim + SITL PASS, bench next (T-105) |
+| Autopilot | CUAV Pixhawk V6X **v1 (board id 53, MEASURED)**, ArduPilot Rover **4.7.3** | Ethernet, UDP MAVLink2 (MAVROS, D-020); TELEM2 serial fallback; USB on the bench | Thruster mixing, RC takeover, failsafes | bench 2026-12-10: probe step 2 PASS over USB (NET_/MAV_ params, override handshake); Ethernet `Link detected: no` with the home-made cable (Q-026); RC chancount 0 (Q-014); USB power only, no power module |
 | Propulsion | 4 x Blue Robotics T200, OmniX (FRAME_CLASS=2, FRAME_TYPE=2) | via Pixhawk | Holonomic: surge, sway, yaw | decided (D-003) |
 | IMU / attitude | VectorNav VN-200, own GNSS antenna | USB-serial, 921600 | Roll, pitch, rates, acceleration; yaw + magnetometer logged, not fused (D-004) | code done incl. magnetometer, sim PASS; bring-up on the Jetson in progress (T-101) |
 | GNSS + heading | Unicore UM982 on a GNSS.STORE ELT0213r1 board, two antennas (being bought), PPS | USB-C (bridge to COM1, to confirm); J1 JST: COM2 to Pixhawk, PPS to a Jetson GPIO | Position, Doppler velocity, dual-antenna heading, time | code done, sim PASS; bench next (T-103) |
@@ -74,6 +81,7 @@ separately from what is *assumed*. When a section passes 50 entries, move the ol
 | RC | Transmitter + ExpressLRS receiver (confirm: Q-014) | to Pixhawk | Manual control, takeover switch | to verify |
 | Safety | Hardware e-stops (physical + wireless), electrical safety items | — | Cut thruster power | in hand; MCU bridge planned (T-106) |
 
+| Bench extras | Slamtec RPLIDAR A2M12 (2D, 360 deg) and Luxonis OAK-D W | USB | Proposed near-range ring and wide near stereo for docking and crossings (`mission-mastery-brainstorm.md` 3; X-01..X-03) | in hand, not integrated (`lidar_ring`, `near_stereo` in the registry, planned) |
 Replaced earlier: RPLIDAR A2M12 (2D) -> Mid-360; generic GPS module -> UM982. Upgrades from
 the Components chat not yet adopted: Q-009.
 
@@ -91,6 +99,8 @@ sensors -> drivers -> localization (gnss_frontend, 2 EKFs, monitor) ------------
 mission (BT) -> skills (actions) -> guidance (references, odom frame) -> control (DP) <-+
                                                  -> actuator gate -> MAVROS -> Pixhawk -> thrusters
 safety (guard, geofence, supervisor) watches everything and can stop the gate.
+system (feature manager, D-022): every capability is a feature; on_demand features run only
+while a task holds a lease; health on /system/health, decisions on /system/events.
 ```
 
 - **Estimation:** heading from UM982 only; attitude from VN-200; two `robot_localization` EKFs
@@ -103,11 +113,23 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 - **Mission:** BehaviorTree.CPP v4; skills are action servers; time-budget manager.
 - **Safety:** hardware e-stop -> ArduPilot override timeout -> actuator gate -> collision guard
   -> geofence -> supervisor with degraded modes decided in advance.
+- **Features (D-022):** `asv_bringup/config/features.yaml` lists all ~40 capabilities with their
+  needs and status; `asv_system` activates them on demand (leases, dependency order, health gate,
+  GPU/CPU budgets, proven-only in profile boat). Design: `docs/architecture/FEATURES.md`.
 
 ---
 
 ## 5. Current status
 
+- **2026-12-21 (feature-integration chat):** repo brought in sync with every chat (T-007): the
+  console chat's unpushed 2026-12-11 work recovered from its transcript (E-029) and the viewer
+  branch merged, IDs renumbered. New package **`asv_system`** (D-022): feature registry
+  (`asv_bringup/config/features.yaml`, 43 features, 8 skills), feature manager with leases,
+  `FeatureNode` base, health and event reporting, CLI; v1 contracts in `asv_interfaces` (T-008);
+  `boat.launch.py`, `sim.launch.py`, `system.launch.py`; CI lint (T-012); documentation index,
+  strategy map, Hold-Fast study in the repo. Sandbox: all 26 packages build, `colcon test` 0
+  failures; asv_system 26 tests (5 runs in a row), console 61. Next: Jetson bring-up of the
+  manager (section 13), then features one by one on `FeatureNode` (Apon chooses).
 - **Where things really are (2026-11-28):** the **Jetson** runs JetPack 7.2.1 (L4T R39.2.1,
   Ubuntu 24.04) with ROS 2 Jazzy, the repo cloned and built (22 packages). The **OAK-D LR** is
   on the bench: probe passes (C-012); the ROS driver runs (E-009, E-010 fixed) and the browser
@@ -195,6 +217,13 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-004 | CI green on GitHub | `.github/workflows/ci.yaml` | done | 2026-11-27, first run: all steps pass |
 | T-005 | Git documentation for the repo | Apon | todo | written from this file |
 | T-006 | `check_config` (declared params, tagged values, list GUESS) | `asv_tools` | todo | needed before first water run |
+| T-007 | Repo sync with every chat (P-01): unpushed console work recovered, viewer branch merged, colliding IDs renumbered, ID reservation rule + cross-branch check | repo, `tools/check_repo.py`, `docs/conventions.md` | done | 2026-12-21; E-029 |
+| T-008 | Interface contracts v1 (P-02): Reference, ControlStatus, TrackedObject(Array), Health, SystemHealth, Event, FeatureState(Array), feature services | `asv_interfaces` | doing: v1 for the PoR path done; detections, gates, marina, skill actions when their features are built | fields added compatibly, never renamed |
+| T-009 | Feature framework (P-03, P-05): registry, feature manager, leases, FeatureNode, client, CLI, system/boat/sim launch | `asv_system`, `asv_bringup` | done (sim); Jetson bring-up todo | D-022; `docs/architecture/FEATURES.md` |
+| T-010 | Health model (P-04): Health from every FeatureNode, SystemHealth from the supervisor | `asv_system`, `asv_safety` | doing: Health + feature health done; SystemHealth aggregation with T-204 | |
+| T-011 | Event log (P-06): `EventLog`, manager events; recorder and console view of events | `asv_system`, T-107, `asv_console` | doing: events published; recorder and console view todo | |
+| T-012 | CI hardening (P-07): ruff in CI, heavy-dependency package rule; golden vectors for asv_common Python vs C++ | `.github/workflows/ci.yaml`, `docs/conventions.md` | doing: lint + rule done; golden vectors todo | |
+| T-013 | Shared media core (P-08): one H.265 decode/record module for console and viewer; console ffmpeg start-up check | `asv_console`, `asv_viewer` | todo | E-026, E-027 |
 
 ### Phase 1: sensors and time
 
@@ -429,6 +458,22 @@ viewer MP4 300/300 frames, 0 dropped. The viewer warns on its page when the setu
 
 ---
 
+### D-022 · Features run only when a task needs them: lifecycle nodes + a lease-based feature manager
+2026-12-21 (feature-integration chat, asked by Apon: "only when the required task will call it,
+otherwise the feature won't get activated"). Every capability is a feature in
+`asv_bringup/config/features.yaml` (plan ID, nodes, `requires` incl. `any_of`, status,
+resources). Feature nodes are lifecycle nodes on `asv_system` `FeatureNode`, configured at boot
+(heavy setup once) and **activated only while a task holds a lease** (directly or as a
+dependency); leases expire unless renewed (a crashed task cannot keep features running);
+activation is dependency-ordered, budget-checked (GPU MB, CPU cores), health-gated (a node must
+report OK after activation), and profile-checked (boat: bench-verified or better, so C-007's
+proven-only rule now holds at run time too); idle features linger 3 s then deactivate,
+dependants first; failures restart up to 2 times while needed. Alternatives: everything always
+on (CPU/GPU contention on the Orin Nano, heat, idle failure sources), processes launched per task
+(seconds per start, respawn races E-002), an `enabled` parameter per node (no states, order or
+proof), the BT driving lifecycles itself (every tree re-implements order, sharing and expiry).
+Doc: `docs/architecture/FEATURES.md`; package `asv_system`.
+
 ## 8. Plan changes
 
 Changes to the architecture of 2026-10-13 or to an earlier decision. Newest last.
@@ -577,9 +622,71 @@ mechanism, extended from `ardupilot_link.yaml`).
 
 ---
 
+### C-019 · Platform sprint before features (T-007..T-013)
+2026-12-21 (architecture review, Project doc `claude/feature-integration.md`). The repo was
+drivers (18.5 k lines) and operator tools (10 k) with empty autonomy layers; ~40 features would
+cut across layers with no contracts, no activation model, no health model and no event log.
+Before features: sync the repo (T-007), interface contracts v1 (T-008), feature framework
+(T-009, D-022), health (T-010), events (T-011), CI lint and the heavy-dependency package rule
+(T-012), shared media core (T-013, can wait). Layer packages stay the unit of code; the feature
+registry is the unit of planning and switching. Alternative argued: one package per feature
+(features share maths and state: duplication or cross-imports).
+
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-21 · T-007..T-012: repo sync, feature framework (D-022), docs (Claude, feature-integration chat)
+- Apon: "fix the errors, read all the chats and make the repo sync with all the latest pushes
+  and updates; write documentation properly; make the structure so a feature is activated only
+  when the required task calls it".
+- Read every chat since 2026-11-27 (console, OAK/viewer, UM982, Pixhawk x3, VN-200, handbook,
+  mission planning, synthetic data). Found: (1) the console chat's E-023..E-026 fixes (61 tests)
+  were never pushed: its sandbox is gone (E-029); (2) branch `feat/T-110-viewer-recording`
+  unmerged, with E-025/E-026 meaning different errors than the console's; (3) chat findings not
+  in this file (Pixhawk bench 2026-12-10, bench failsafe changes 2026-11-29, OAK stale analysis
+  2026-12-11, UM982 antennas 2026-12-13, 2027 rules): added below and in sections 3, 10-13.
+- Recovered: the console chat's 36 file edits replayed from its transcript onto `6b695f6`, in
+  order, each edit asserting its anchor (all applied); console pytest **61 passed** (same as the
+  source chat), JS syntax checks pass. Commit `30d763d`.
+- Merged the viewer branch (`0be750a`, D-021, E-025, E-026: those keep their numbers, pushed
+  first); the console's unpushed E-025/E-026 became **E-027/E-028**, pitfalls 28-30 console,
+  31 viewer; E-027 notes the console needs the full ffmpeg of E-026 on the Jetson too.
+- Feature framework (D-022, T-009): new package `asv_system` (registry, `FeatureManagerCore`,
+  `feature_manager` node, `RosLifecycleDriver`, `FeatureNode`, `FeatureClient` with
+  `use`/`use_skill`, `EventLog`, `features` CLI, `demo_feature`); registry
+  `asv_bringup/config/features.yaml` (43 features: drivers as boot plain nodes with their real
+  node names, everything else planned with intended names; 8 skills); interfaces (T-008)
+  `FeatureState(Array)`, `Health`, `SystemHealth`, `Event`, `Reference`, `ControlStatus`,
+  `TrackedObject(Array)`, `AcquireFeatures`/`RenewLease`/`ReleaseFeatures`; launch
+  `system.launch.py`, `boat.launch.py`, `sim.launch.py`.
+- Found while testing: the client renewed at the default ttl/3 while the manager used the
+  registry's ttl, so a lease could expire under a live holder (1 of 3 runs): the acquire
+  response now carries the lease's ttl. `features skill` said "can run" for a skill whose
+  dependencies were planned: fixed (closure checked). CLI aborted at exit ("terminate called
+  without an active exception"): executor shut down first. `sim.launch.py` showed drivers FAILED
+  for a second at start (manager up before them) and unlaunched demo features as FAILED: plain
+  nodes are now awaited up to their activation timeout, and an on-demand feature whose node is
+  not launched is STOPPED ("not running"), a problem only when a task asks for it. Now
+  `sim.launch.py`: imu, attitude, camera, gnss ACTIVE; only `autopilot_link` reported (not launched).
+- Verified (sandbox, RoboStack Jazzy): all 26 packages build, `colcon test` 351 tests 0 failures
+  (before the last two fixes); asv_system 22 core tests + 4 ROS
+  integration tests (real lifecycle nodes in one process: idle features silent, dependency
+  order, renew across 2 ttl, crashed-holder expiry, refusal reasons, plain node vanishing),
+  **5 runs in a row pass**; `system.launch.py profile:=sim demo:=true` + `features status` /
+  `hold` / `skill` from a terminal: demo features IDLE -> ACTIVE under the hold -> IDLE 3 s after
+  it ends; drivers not started show FAILED "... not running". `check_repo.py` clean.
+- Also: CI lint step (ruff pyflakes-level everywhere, style in asv_system; 10 unused imports /
+  f-strings fixed in asv_console, um982 sim test); `check_repo.py` validates the registry and
+  warns when a fetched branch defines an ID differently; conventions sections 11-12 (ID
+  reservation by push, push-or-hand-over, features), CLAUDE.md, `docs/README.md` (index),
+  `docs/strategy/README.md` (map of the Project planning docs), `docs/architecture/FEATURES.md`,
+  `tools/studies/holdfast/` (holdfast_sim.py reproduces the brainstorm's numbers).
+- Not done: the synthetic-data kit (in that chat's zips, Q-025) and the teleop web page (Q-024)
+  are not in the repo; C++ FeatureNode base (with the first C++ feature).
+- Shared files touched: `asv_interfaces` (new msgs/srvs), `asv_bringup` (launch, features.yaml,
+  package.xml), `asv_console` (recovered work, lint), `um982_driver/test/sim_integration.py`
+  (lint), `.github/workflows/ci.yaml`, `tools/check_repo.py`, `CLAUDE.md`, `docs/`.
 
 ### 2026-12-11 · T-110: recording fails on the Jetson's ffmpeg (E-026); camera stale/latency/PoE analysis (Claude, viewer chat)
 - Apon (21:18): the viewer's video does not record (errors after Record); the camera goes stale
@@ -1414,6 +1521,15 @@ written, no leftover recorder. Status: fixed. Lesson: anything that owns child p
 handles SIGTERM (systemd and `ros2 launch` stop with it).
 
 ### E-018 · OAK-D LR firmware crash after ~100 s of streaming (raw colour mode)
+Update 2026-12-11 (viewer chat, Apon's measurements in raw mode): colour 18.5 Hz (expected 30),
+depth 6 Hz (10), age colour ~81 ms, depth ~210 ms; `/oak/status` 8 restarts, 12 outages in one
+run; 9 crash dumps that day; chip 43 C. Three test launches (H.265, raw colour only, raw short)
+all showed `X_LINK_ERROR` on every stream then "Device has crashed" 4-30 s after "Driver
+ready": a camera-side crash, not raw mode or depth. Config unchanged since 2026-11-29 (worked
+2026-11-28); extra power did not help. Hypotheses: horizon_ae exposure-region updates (~2/min)
+hit a firmware bug; marginal 10 Gbps USB link; a depthai/firmware version change. Asked of
+Apon (open): `~/oak_crashdumps.tgz`; `dpkg -l | grep -i depthai` + apt history; two 3-min H.265
+tests, T1 `horizon_ae:=false`, T2 `i_usb_speed: SUPER`, time to first `X_LINK_ERROR`.
 Observed 2026-11-30 03:23 on the Jetson (`oak.launch.py rgb:=raw viewer:=true`): normal start,
 then after ~100 s `X_LINK_ERROR` on all streams at once, watchdog closes the link, on reconnect
 "Device ... has crashed", crash dump in `~/.cache/depthai/crashdumps/.../crash_dump_2026-11-30_03_23_40.tar.gz`.
@@ -1541,6 +1657,17 @@ per packet/image subscription. Verified: 3/3 dropout runs clean and the right le
 fixed in the repo. Lessons: test the failure (unplug) not only the happy path; in rclpy a
 reentrant callback group does not keep one subscription's messages in order.
 
+### E-029 · Work lost between chats: unpushed fixes and the same error IDs in two chats
+Found 2026-12-21 (feature-integration chat). The console chat ended 2026-12-11 with E-023..E-026
+fixes "staged locally" in its sandbox, waiting for "commit and push"; the answer never came and
+the sandbox is gone, so `main` lacked them while the Project memory described them (Apon's
+Jetson ran the old console: black view, recording errors). The same day the viewer chat pushed
+its own E-025/E-026 to a branch. Fix: the edits were replayed from the chat transcript (T-007,
+61 tests pass); IDs renumbered (E-027, E-028); rules: reserve IDs by pushing a stub to `main`,
+push or leave a patch before a chat ends (conventions section 11, CLAUDE.md); `check_repo.py`
+warns on IDs defined differently on fetched branches. Status: fixed. Lesson: a sandbox is not
+storage; the Project memory saying "done" is not the repo having it.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1595,6 +1722,12 @@ Learned by us or seen in other teams' code. Check new work against this list.
 31. Large images (raw camera frames) over DDS with default buffers: most frames silently lost
     (E-025). And a Cyclone `SocketReceiveBufferSize min=` above the OS limit stops every node
     from starting; set `max` only (D-021).
+32. Bench shortcuts left in the Pixhawk: on 2026-11-29 (bench, no receiver/power module) a
+    chat walked through `FS_THR_ENABLE 0`, `BRD_SAFETY_DEFLT 0` and a `BATT_MONITOR` change to
+    arm without them (whether all were applied: check with `pixhawk_probe`). With
+    `FS_THR_ENABLE 0` and no receiver, thrusters keep the last override if the Jetson dies
+    (teleop chat, SITL). Restore failsafes before any water run (section 13; T-201 baseline).
+33. Ending a chat with work only in its sandbox (E-029): push, or leave a patch in the Project.
 
 ---
 
@@ -1615,15 +1748,19 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | resolved 2026-11-27: <https://github.com/arkoacharya/asv>, connected |
 | Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
-| Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open |
+| Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open; 2026-12-10: receiver bound, Pixhawk sees chancount 0 (likely CRSF on RC IN: needs the receiver model and port); 2026-11-29 an iBUS receiver was discussed (RC IN or TELEM3 `SERIAL5_PROTOCOL 23`) |
 | Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 |resolved 2026-11-29: R4.10Build25623, HRPT00-S10C-P, FTDI FT230X with serial, USB-C = COM1, factory CONFIG in `docs/sensors/um982.md` |
 | Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | resolved 2026-11-29: header pin 7 (PAC.06) via `setup_um982_pps.sh` (extlinux entry + overlay); hardware check pending |
-| Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open (buying 2026-11-29) |
+| Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open; 2026-12-13 ranking (UM982 chat): two identical Waveshare "GPS External Antenna (E)" (L1/L2/L5, 45 mA, IP67) > two u-blox ANN-MB-00 (L1+L2) > Bingfu multi-band; each on a 10-15 cm metal plate; check the ELT0213 antenna supply limit (~100 mA: per port or total) |
 | Q-018 | Power the UM982 from the boat 5 V (J1 pin 12) with a USB cable without power | receiver and Pixhawk GPS survive Jetson reboots | Apon | Phase 2 | open |
 | Q-019 | depthai-ros v3 on the Jetson: exact runtime names (`r_set_auto_exposure_limit` vs `r_set_autoexposure_limit`), stop/start service names | console camera panels and restart | Apon (Jetson: `ros2 param list /oak`, `ros2 service list`) | T-112 bring-up | resolved 2026-11-30: `r_set_auto_exposure_limit`; services `stop_driver`/`start_driver`; no runtime brightness/contrast/saturation; `r_whitebalance` only with manual WB at start (E-022) |
 | Q-020 | Does handbook 5.3 allow a watch-only telemetry link (boat to shore) during runs? | Whether the console may stay connected in competition (it already sends nothing to the boat while autonomous) | Apon / organisers (Discord) | Phase 7 | open |
 | Q-021 | One Jetson RJ45 for Pixhawk + Mid-360: small Ethernet switch on the boat, or a USB 3 Ethernet adapter for one of them? | Wiring, a single point of failure, power | Apon + agent | T-104 | open |
-| Q-022 | Pixhawk facts: V6X v1 or v2, firmware now on it, Ethernet adapter cable in hand, RC receiver bound to the Pixhawk (and which port/protocol, Q-014) | Firmware target, bench steps 1-4, override timeout check | Apon | T-105 bench | partly answered 2026-11-30 (Apon): "V6X" (v1 assumed, the probe's board id confirms: 53 = v1, 7001 = v2), "latest firmware, I believe" (ArduPilot or PX4 and version: probe step 1), Ethernet cable to the Jetson in hand, receiver bound |
+| Q-022 | Pixhawk facts: V6X v1 or v2, firmware now on it, Ethernet adapter cable in hand, RC receiver bound to the Pixhawk (and which port/protocol, Q-014) | Firmware target, bench steps 1-4, override timeout check | Apon | T-105 bench | partly answered 2026-11-30 (Apon): "V6X" (v1 assumed, the probe's board id confirms: 53 = v1, 7001 = v2), "latest firmware, I believe" (ArduPilot or PX4 and version: probe step 1), Ethernet cable to the Jetson in hand, receiver bound | Update 2026-12-10 (Pixhawk chat, bench): CUAV V6X v1 (board id 53), ArduPilot 4.7.3; probe step 2 PASS over USB; Ethernet link not detected (Q-026); RC chancount 0 (Q-014); USB power only |
+| Q-023 | Adopt the 2027 plan of `claude/finals-strategy.md` (T1 core+advanced, T5 core, T3 core+fire with a pump, T2 core; Bank/Build/Max runs)? Pump budget? | Which features are P0; whether the pump (C-17) is built | Apon | before 14 Jan 2027 | open |
+| Q-024 | The `teleop_web` bench tool (2026-11-28 chat: browser joystick -> pymavlink RC overrides, SITL-tested) is not in the repo. Import it as a bench-only tool under `tools/`? It writes overrides directly, bypassing the actuator gate, and needs the Jetson's GCS id (245) to be accepted (D-020) | Manual driving before the gate exists vs one override writer | Apon | before T-208 | open |
+| Q-025 | The synthetic-data kit (render_sprites.py, composite.py, ...; 2026-12-19/20 chat, delivered as zips) is not in the repo: add it under `tools/synthetic_data/` (Apon uploads the zip, or a chat re-exports it)? | F-18 reproducible, versioned with the class list | Apon | Phase 5 | open |
+| Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open |
 
 ---
 
@@ -1631,6 +1768,17 @@ Learned by us or seen in other teams' code. Check new work against this list.
 
 Each item is a step with an exit check in the device's integration doc.
 
+- **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
+  with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
+  `pixhawk_probe` (step 2) and a transmitter-off test (T-207).
+- **Feature manager on the Jetson** (`src/asv_system/README.md`, bring-up 1-5): demo features
+  IDLE -> ACTIVE under `features hold` -> IDLE after; drivers started from their launch files
+  show ACTIVE in `features status`; measure activation time of a configured feature.
+- **Console after the recovery (T-007):** `git pull`, rebuild asv_console + asv_bringup, restart,
+  Ctrl+Shift+R: camera view in the H.265 boat mode without a decoder node (E-027), a 30 s video
+  plays (E-028), Record panel shows only length + label + Record video; needs the full ffmpeg
+  (`scripts/setup_ffmpeg_host.sh --fix`, E-026).
+- **Pixhawk Ethernet cable** (Q-026) and **RC input** (Q-014) before T-105 bench steps 3-7.
 - **VN-200** (`docs/sensors/vn200.md`): host setup (USB, latency timer 1); probe PASS with
   roll/pitch sign checks and `mag-hdg` following `hdg` through a full turn, `|B|` 25-65 uT;
   ROS topics at rate incl. `/vn200/mag` 50 Hz; 2-min bench bag; mount near CG away from
@@ -1709,9 +1857,9 @@ Checked against the repo on 2026-11-27.
 
 | Path | Package | Status | Phase | Notes |
 | --- | --- | --- | --- | --- |
-| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `AutopilotStatus` (T-105), `TaskStatus`, `MissionStatus`, action `RunMission` (C-017) |
+| `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `AutopilotStatus` (T-105), `TaskStatus`, `MissionStatus`, action `RunMission` (C-017); v1 (T-008): `FeatureState(Array)`, `Health`, `SystemHealth`, `Event`, `Reference`, `ControlStatus`, `TrackedObject(Array)`, srv `AcquireFeatures`, `RenewLease`, `ReleaseFeatures` |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, `config/cyclonedds.xml` (D-021), udev rules |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `system.launch.py`, `boat.launch.py`, `sim.launch.py`, `config/features.yaml` (feature registry, D-022), `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, `config/cyclonedds.xml` (D-021), udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
@@ -1733,7 +1881,8 @@ Checked against the repo on 2026-11-27.
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
-| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 54 tests; own simulator `console_sim`; camera video recording |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 61 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028) |
+| `src/asv_system` | `asv_system` | sim-verified | 0 | Python; feature registry + feature manager (leases), FeatureNode base, Health, EventLog, `features` CLI, demo features (D-022); 26 tests |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
 `setup_oak_host.sh`, `oak_probe.sh`, `setup_dds_host.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
@@ -1743,6 +1892,10 @@ Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `reco
 
 ## 16. Related documents
 
+- Documentation index: `docs/README.md`. Features: `docs/architecture/FEATURES.md` (D-022).
+- Strategy and planning (Project docs, mapped in `docs/strategy/README.md`): `handbook-analysis.md`,
+  `mission-plan.md`, `mission-mastery-brainstorm.md`, `finals-strategy.md`,
+  `feature-integration.md`, `synthetic-data.md`. Hold-Fast study: `tools/studies/holdfast/`.
 - Architecture (live, claude.ai): <https://claude.ai/code/artifact/c3e9cd4c-beee-4148-a70a-d5ccae41f9ed>;
   snapshot in `docs/architecture/ARCHITECTURE.md`; PDF in the Project files
   (`ASV Software Architecture Tasks 1 2 3 5.pdf`).
