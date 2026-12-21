@@ -2,7 +2,6 @@
 authority, the event hub, processes and the recorder."""
 import ast
 import json
-import math
 import os
 import subprocess
 import sys

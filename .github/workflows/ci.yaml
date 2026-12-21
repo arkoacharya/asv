@@ -21,6 +21,13 @@ jobs:
       - name: Repository checks (memory file, package layout)
         run: python3 tools/check_repo.py
 
+      - name: Python lint (pyflakes-level everywhere; style too in asv_system)
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends python3-pip
+          pip3 install --break-system-packages 'ruff>=0.8'
+          ruff check --select E9,F --line-length 120 src tools scripts
+          ruff check --select E,F,W --line-length 120 src/asv_system
+
       - name: Install dependencies
         run: |
           apt-get update

@@ -29,7 +29,7 @@ def hevc_stream(tmp, repeat_headers: bool, frames: int = 90):
     access units: [(bytes, keyframe)]."""
     out = os.path.join(str(tmp), f'src_{int(repeat_headers)}.h265')
     subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
-                    f'testsrc=size=320x200:rate=30', '-frames:v', str(frames), '-c:v', 'libx265',
+                    'testsrc=size=320x200:rate=30', '-frames:v', str(frames), '-c:v', 'libx265',
                     '-x265-params', f'keyint=30:min-keyint=30:bframes=0:repeat-headers={int(repeat_headers)}:log-level=error',
                     '-f', 'hevc', out], check=True)
     data = open(out, 'rb').read()

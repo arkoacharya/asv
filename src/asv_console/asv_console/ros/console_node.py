@@ -12,8 +12,6 @@ console's authority rules (lease, run lock) first.
 import os
 import shutil
 import signal
-import sys
-import threading
 
 import rclpy
 from rcl_interfaces.msg import ParameterDescriptor

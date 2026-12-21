@@ -5,8 +5,6 @@ import sys
 import threading
 import time
 
-import numpy as np
-import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
