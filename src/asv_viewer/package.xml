@@ -16,6 +16,10 @@
   <!-- decodes the camera's H.265 for the viewer (image_transport republish) -->
   <exec_depend>image_transport</exec_depend>
   <exec_depend>ffmpeg_image_transport</exec_depend>
+  <!-- recording: MP4 of the colour feed (ffmpeg) and ROS bags (MCAP) -->
+  <exec_depend>ffmpeg</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

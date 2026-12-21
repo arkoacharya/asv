@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-11 22:00 (Claude, console chat: console decodes H.265 itself (E-025), recording rebuilt and verified end to end (E-026))
+Last updated: 2026-12-21 (Claude, feature-integration chat: P-01 repo sync: console fixes recovered, viewer branch merged, IDs renumbered)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -145,6 +145,11 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
   4.7.2 SITL** (built from source) and the simulator: probe, refusal diagnoses, MAVROS +
   monitor STREAMING, FCU reboot recovered. Repo: 263 tests, 0 failures. Next: Apon's bench
   steps 0-7 (`docs/sensors/pixhawk.md`); needs Q-022 answered.
+- **Viewer recording + raw-frame transport (T-110, 2026-12-11):** the 8080 viewer records the
+  colour feed to MP4 for a set time (every received frame, full size, exact colour, a timestamp
+  CSV for labelling) or a ROS bag. Found: full-size raw frames (`rgb:=raw`) are mostly lost by
+  ROS transport with default settings (E-025); `sudo ./scripts/setup_dds_host.sh` fixes it
+  (D-021; sandbox 30.1 of 30 frames/s). Branch `feat/T-110-viewer-recording`, not merged.
 - **Operator console (T-112, 2026-11-30, own chat):** new package `asv_console` (C-017): one
   page in any browser on the boat's network (port 8090) with camera + detections + heading
   tape, chart, navigation plots (incl. the T-111 heading comparison), missions with preflight,
@@ -205,7 +210,7 @@ safety (guard, geofence, supervisor) watches everything and can stop the gate.
 | T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
 | T-109 | Every sensor measured into `extrinsics.yaml` (`measured: true`) | `asv_bringup` | todo | needs the boat |
 | T-111 | Heading study: VN-200 yaw and magnetic heading vs UM982 heading, thrusters off and on; analysis script; confirm or revise D-004 | `asv_tools`, water | todo (needs T-103) | `docs/sensors/vn200.md` "Heading study" |
-| T-110 | Live viewer in the browser: colour, depth overlay, depth under cursor, probe box, health | `asv_viewer` | done (sim); Jetson check todo | C-013; grows each phase |
+| T-110 | Live viewer in the browser: colour, depth overlay, depth under cursor, probe box, health; timed recording (MP4 of the colour feed, ROS bags) | `asv_viewer` | done (sim); Jetson check todo (DDS setup, MP4 at 30 fps) | C-013, D-021; grows each phase |
 | T-112 | Operator console: camera + detections, chart, navigation, missions + preflight, all parameters + panels + profiles, processes, recording, logs; lease, run lock, audit | `asv_console`, `asv_bringup/config/{missions,course}`, `console.launch.py` | done (sim, ROS node vs sensor sims); Jetson bring-up todo | C-017; README bring-up steps 2-7 |
 
 ### Phase 2: move safely
@@ -407,6 +412,21 @@ a network port depends on how many serial ports run MAVLink), REQUEST_DATA_STREA
 (measured in sim). `RC_OVERRIDE_TIME 0.5` written by the link baseline (architecture safety
 layer 2; T-201 owns tuning). Doc: `docs/sensors/pixhawk.md`.
 
+### D-021 · Full-size raw images over ROS: Cyclone with a 32 MB receive buffer, set up per host
+2026-12-11 (T-110, E-025). Alternatives: Fast DDS tuned (larger shared-memory segments or
+data-sharing: needs XML per process and bounded types for zero-copy, against D-016); compress
+before ROS (H.265 mode exists, Apon moved to raw because of it); put the viewer/recorder in the
+camera's process (C++, intra-process: a rewrite of the viewer, and every other consumer keeps
+the problem); reliable QoS (the driver publishes best-effort; resending 6.9 MB frames adds
+latency). Chosen: Cyclone (D-016) + `src/asv_bringup/config/cyclonedds.xml`
+(`SocketReceiveBufferSize max="32MB"`, `min` left default: a `min` above the OS limit stops
+every node from starting, tested) + `net.core.rmem_max=33554432`, both installed by
+`scripts/setup_dds_host.sh` (config copied to `/etc/asv/`, so a moved repo cannot break node
+start). Measured (sandbox, normal user, 30 Hz, 1920x1200 bgr8): 30.1 of 30 frames/s received;
+viewer MP4 300/300 frames, 0 dropped. The viewer warns on its page when the setup is missing
+(`asv_viewer/core/transport.py`). Systemd services must set `RMW_IMPLEMENTATION` and
+`CYCLONEDDS_URI` themselves.
+
 ---
 
 ## 8. Plan changes
@@ -561,9 +581,65 @@ mechanism, extended from `ardupilot_link.yaml`).
 
 Newest first.
 
+### 2026-12-11 · T-110: recording fails on the Jetson's ffmpeg (E-026); camera stale/latency/PoE analysis (Claude, viewer chat)
+- Apon (21:18): the viewer's video does not record (errors after Record); the camera goes stale
+  often, extra power did not help; latency large; USB or Ethernet? Asked for a deep analysis.
+- Found: JetPack 7.2 pins NVIDIA's ffmpeg `7:8.0.1-nvidia1` (priority 600) over Ubuntu's; it is
+  built `--disable-gpl --disable-swscale --disable-everything` (NVIDIA forum): no libx264, no
+  pixel conversion -> every software encode fails. E-026.
+- Fixed: `asv_viewer/core/video.py` `check_ffmpeg()` runs the recorder's exact commands on 4
+  frames at node start and names what is missing on the page; Record refuses with that text.
+  New `scripts/setup_ffmpeg_host.sh` (check; `--fix` installs NVIDIA's full `-nvidia` build or
+  Ubuntu's, whichever passes the same test, and holds it; `--undo`).
+- Verified (sandbox): 55 viewer tests (fake reduced build: libx264 and swscale messages, 409 from
+  `/video/start`, page field); script against stub apt + fake reduced ffmpeg: check FAIL with
+  the build flags, `--fix` picks `7:8.0.1-nvidia`, re-tests, holds; no passing candidate -> exit 1.
+- Not verified: apt on the Jetson (which versions its repo offers); Apon's error text, dmesg,
+  power setup and latency numbers asked for (stale analysis waits on them).
+- Shared files touched: `scripts/` (new script), `README.md`, `docs/sensors/oak_d_lr.md` (row).
+
+### 2026-12-11 · T-110: viewer records the colour feed to MP4; raw-frame transport fixed (Claude, viewer chat)
+- Apon asked (11:35) for a timed recording in the 8080 viewer -> ROS bag recording (commit
+  `3d47a93`); then (15:41) "I just want the feed that I'm seeing to be recorded as mp4 ... I play
+  the camera using rgb:=raw ... the exact mp4 saved", for labelling.
+- New `asv_viewer/core/video.py` (`VideoRecorder`, ROS-free): every received colour frame,
+  unscaled, in order, piped to ffmpeg (libx264 ultrafast CRF 18, exact BGR->YUV); fragmented
+  MP4 while recording, rewritten with the index first and timestamps rescaled to the measured
+  rate at the end; `<name>_frames.csv` (frame, ROS stamp); non-blocking queue of 8 frames,
+  drops counted; free disk checked; first-frame timeout. Page: Record panel's first choice
+  "MP4 video", progress, download MP4 / frames CSV. HTTP `/video`, `/video/start|stop`,
+  `/files/<name>`. Argued in the viewer README (vs bag->MP4 export, vs the console recorder).
+- Found and fixed: (1) the node declared `min_free_gb` twice -> crashed at start (unit tests
+  could not see it; the end-to-end run did). (2) Bag preset "Camera" lacked `/oak/rgb/image_raw`
+  (no picture in raw mode; bug in `3d47a93`). (3) ffmpeg's default colour conversion made every
+  level ~3-5 darker (grey 100 -> 96.3): `-sws_flags accurate_rnd+full_chroma_int` (exact,
+  +18% encode time), parameter `video_exact_colour`. (4) E-025: raw frames lost in DDS ->
+  D-021, `scripts/setup_dds_host.sh`, `asv_bringup/config/cyclonedds.xml`, viewer warning
+  (`core/transport.py`). (5) From the console chat's raw-mode finding (11:55): subscribing to
+  `/oak/rgb/image_raw/ffmpeg` (or any image_transport sub-topic) starts an encoder inside the
+  camera driver on the CPU. Bag presets now follow the viewer's camera mode (raw: record
+  `image_raw`, never `/ffmpeg`; H.265: the camera's own `/ffmpeg`), and "Every topic" excludes
+  every plugin sub-topic (checked with real `ros2 bag record --all` in both modes).
+- IDs: error numbers 023 and 024 and pitfall 28 are taken by the console chat's 11:55 entries
+  (in the Project doc, not pushed yet), so this entry uses E-025 and pitfall 29. (P-01 merge,
+  2026-12-21: the console chat's unpushed E-025/E-026 became E-027/E-028; this pitfall is 31.)
+- Verified (sandbox, RoboStack): 53 viewer tests (colcon, 0 failures), pyflakes clean. Real
+  viewer node, normal user `apon` set up by the script (run twice: idempotent; flags an old
+  Fast DDS line), 1920x1200 bgr8 published at 30 Hz: viewer receives 30.08 Hz; 10 s MP4 = 301
+  frames, 0 dropped, 30.0 fps, h264 yuv420p; frames extracted with ffmpeg are 301 consecutive
+  published frames (identified by content), flat grey exact (88 -> 88.0); warning shown/absent
+  correctly for Fast DDS, Cyclone without config, Cyclone set up (Playwright screenshot, no
+  console errors).
+- Not verified: the Jetson (encode rate on the Orin Nano CPU, the setup script there, the real
+  camera in raw mode). Section 13.
+- Shared files touched: `asv_bringup` (new `config/cyclonedds.xml`, README line), `scripts/`
+  (new `setup_dds_host.sh`; `install_ros2_jazzy.sh` prints the next step), `README.md` (build
+  step), `docs/sensors/oak_d_lr.md` (troubleshooting row). Why: the transport fix is host-wide,
+  not the viewer's.
+
 ### 2026-12-11 · T-112: camera picture in every mode; recording rebuilt and verified (Claude, console chat)
 - Apon (Jetson, 21:15): without `rgb:=raw` the console is black; recording "still sucks"
-  (errors like no keyframe); wants a plain .mp4 of the live feed. E-025, E-026.
+  (errors like no keyframe); wants a plain .mp4 of the live feed. E-027, E-028.
 - Picture: new `core/stream_decode.py` (`StreamDecoder`): the camera's H.265 packets piped to an
   `ffmpeg` process, scaled to 1280 px / 15 fps, started at a keyframe with headers, drop to the
   next keyframe when behind (pipe shrunk to 4 KB so a backlog is visible), restart at the next
@@ -1396,6 +1472,28 @@ the console against `fake_oak`, which never publishes the decoded topic, so the 
 check could not stand for the boat mode either way; check every mode the camera launch has. A
 "parameter not on this node" is not harmless when another parameter reads it.
 
+### E-025 · Full-size raw frames mostly lost between ROS processes with default DDS settings
+Observed 2026-12-11 (T-110, sandbox): a 30 Hz 1920x1200 bgr8 publisher, a plain rclpy
+subscriber received 3-7 frames/s on Fast DDS (the Jetson CLI was seen on Fast DDS, 2026-11-29),
+1.8 on Cyclone with Ubuntu's 208 KB `rmem_max` (normal user), 0.5 at 5 Hz publishing: not a
+CPU limit (deserialising a frame takes 2.2 ms). Cause: each 6.9 MB frame is hundreds of UDP
+fragments under best-effort QoS; the receive socket buffer overflows and one lost fragment
+loses the frame. Affects every process reading `/oak/rgb/image_raw` in `rgb:=raw` (viewer,
+console, recorders). Fix: D-021 (30.1 of 30 frames/s). Status: fixed in the repo; run
+`setup_dds_host.sh` on the Jetson. Lessons: the simulated camera renders only 1-2 frames/s in
+the sandbox, which hid this; test transport with a fast publisher of real-size frames. Also:
+root can exceed `rmem_max` (SO_RCVBUFFORCE), so buffer tests must run as a normal user.
+
+### E-026 · Video recording fails on the Jetson: JetPack 7.2's ffmpeg has no libx264 or swscale
+Observed 2026-12-11 21:18 (Apon: viewer video "doesn't record", errors after Record). Cause
+(NVIDIA forum threads on R39.2): the `jetson/ffmpeg r39.2` repo's `7:8.0.1-nvidia1` wins over
+Ubuntu's `7:6.1.1-3ubuntu5` through the JetPack pin (priority 600) and is configured
+`--disable-gpl --disable-swscale --disable-everything`; an earlier `7:8.0.1-nvidia` build had
+libx264 and swscale. Affects every software encode (viewer MP4, console re-encode; the Orin
+Nano has no hardware encoder). Fix: `setup_ffmpeg_host.sh --fix` + the viewer's start-up check.
+Status: fixed in the repo; run on the Jetson. Lessons: test the exact command on the target, at
+start, and say what is missing; the sandbox's ffmpeg (conda) said nothing about the Jetson's.
+
 ### E-023 · Console buttons lost clicks: panels rebuilt at 5 Hz under the mouse
 Observed 2026-12-11 on the Jetson (Apon): *Record video* "just stays there". Cause: panels that
 follow the boat rebuilt their DOM on every state frame (5 Hz); a button replaced between mouse
@@ -1418,7 +1516,7 @@ error that says whether any packet arrived. Status: fixed in the repo; recheck o
 Lesson: a topic's existence is not proof of who fills it or when; image_transport advertises
 every installed plugin.
 
-### E-025 · Console camera view black in the H.265 boat mode
+### E-027 · Console camera view black in the H.265 boat mode
 Observed 2026-12-11 on the Jetson (Apon): picture only with `rgb:=raw`. Cause: in the boat mode
 the camera sends only H.265 packets; the console needed a separate decoder node
 (`oak.launch.py viewer:=true` or `console.launch.py decoder:=true`) to have images at all.
@@ -1426,8 +1524,11 @@ Fix: the console decodes the packets itself (`core/stream_decode.py`), as its th
 source. Verified against a stand-in camera publishing real 1920x1200 H.265 like the driver.
 Status: fixed in the repo; check on the Jetson. Lesson: a view that depends on another node
 being launched with the right flag will be black the day the flag is forgotten.
+Note (P-01, 2026-12-21): the console's decoder scales with ffmpeg (swscale) and its re-encode
+uses libx264, so on the Jetson it needs the full ffmpeg from `setup_ffmpeg_host.sh --fix` (E-026)
+like the viewer; the console has no start-up check yet (P-08 shared media core).
 
-### E-026 · Camera video: broken frames and a wrong length after a camera dropout
+### E-028 · Camera video: broken frames and a wrong length after a camera dropout
 Found 2026-12-11 by the end-to-end test written for Apon's "recording still sucks" (sandbox,
 real console node). Three causes: (1) after the camera came back, packets lost while ROS
 re-discovered it left P-frames without their keyframe in the file; (2) the elementary stream
@@ -1488,9 +1589,12 @@ Learned by us or seen in other teams' code. Check new work against this list.
 28. Rebuilding UI controls on every data update: a click whose press and release land on
     different copies of a button is lost (E-023). Build controls once, update text in place.
 29. A subscription in a reentrant callback group under a multi-threaded executor: two messages
-    of the same topic can be handled at once and finish out of order (E-026). Anything that
+    of the same topic can be handled at once and finish out of order (E-028). Anything that
     needs order (video packets, a filter's input) gets its own mutually exclusive group.
 30. `ffmpeg -analyzeduration 0` does not mean "no analysis": 0 is "use the default" (5 s).
+31. Large images (raw camera frames) over DDS with default buffers: most frames silently lost
+    (E-025). And a Cyclone `SocketReceiveBufferSize min=` above the OS limit stops every node
+    from starting; set `max` only (D-021).
 
 ---
 
@@ -1536,6 +1640,10 @@ Each item is a step with an exit check in the device's integration doc.
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
   chip < 85 C after 30 min in sun; 10-minute log.
+- **Raw frames + viewer MP4 (T-110, D-021):** on the Jetson `sudo ./scripts/setup_dds_host.sh`,
+  new terminal, `ros2 daemon stop`; `oak.launch.py rgb:=raw viewer:=true`: viewer top line
+  colour ~30 Hz and no yellow note; record 1 min MP4: frames ~1800, dropped 0 (if drops:
+  `video_threads` 6, or `video_exact_colour` false), `htop` CPU while recording; extract frames.
 - **VN-200 roll sign:** not verified on the bench (Apon skipped the recheck 2026-11-29; one run
   showed roll negative for what was meant to be +Y down). Check when mounted: lower the
   starboard side, `/attitude_tf/roll_pitch` x must go positive.
@@ -1603,7 +1711,7 @@ Checked against the repo on 2026-11-27.
 | --- | --- | --- | --- | --- |
 | `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `AutopilotStatus` (T-105), `TaskStatus`, `MissionStatus`, action `RunMission` (C-017) |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, udev rules |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, `config/cyclonedds.xml` (D-021), udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
@@ -1624,11 +1732,11 @@ Checked against the repo on 2026-11-27.
 | `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
 | `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
-| `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013) |
+| `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
 | `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 54 tests; own simulator `console_sim`; camera video recording |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`setup_oak_host.sh`, `oak_probe.sh`, `setup_dds_host.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---

@@ -213,7 +213,7 @@ candidates, gives one up after 4 s of silence, retries it only when its publishe
 (never on a timer, which would black out a working picture), and moves up as soon as a better
 source appears. The reason is printed under NO CAMERA.
 
-**The console decodes the camera's H.265 itself** (`core/stream_decode.py`, E-025). In the boat
+**The console decodes the camera's H.265 itself** (`core/stream_decode.py`, E-027). In the boat
 mode the camera sends only H.265 packets; the console showed a picture only when a separate
 decoder node ran (`viewer:=true` or `decoder:=true`), and black otherwise. Alternatives: keep
 requiring the node (forgotten, black screen); decode in the console's Python with PyAV (new
@@ -230,7 +230,7 @@ gives 0.2 s. Cost measured in the sandbox (x86): ~60 % of one core for 1920 x 12
 re-encoding on the Jetson costs several CPU cores at 1920 x 1200 x 30 (the Orin Nano has no
 hardware video encoder) and loses quality twice. The camera already encodes H.265 (20 Mbit/s,
 a keyframe a second): its packets are written as they are (full resolution and rate, what the
-detector sees, D-009). How they become an `.mp4` was decided by test (E-026): writing an
+detector sees, D-009). How they become an `.mp4` was decided by test (E-028): writing an
 elementary stream and converting it at the end at one frame rate made a camera dropout vanish
 (12 s asked, 8.7 s file); instead the packets go live into `ffmpeg -c copy` with each frame's
 arrival time (`-use_wallclock_as_timestamps`), writing fragmented MP4 (plays if cut off), so a

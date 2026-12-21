@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Cyclone DDS settings for the boat (D-016 chose Cyclone; D-021 adds this file).
+  Installed to /etc/asv/cyclonedds.xml by scripts/setup_dds_host.sh, which also points
+  CYCLONEDDS_URI at it and raises the OS limit net.core.rmem_max to 32 MB.
+
+  Why: a 1920x1200 raw colour frame is 6.9 MB = hundreds of UDP fragments; with best-effort
+  QoS one lost fragment loses the frame. Measured (T-110, sandbox, normal user, 30 Hz):
+  Cyclone defaults with Ubuntu's 208 KB limit 1.8 frames/s; this file + 32 MB limit 30.1.
+
+  Only "max" is set, on purpose. With min="..." above the OS limit, Cyclone refuses to
+  create any participant, so every ROS node fails to start (tested: "error creating node").
+  With max only, nodes always start, and get the big buffer once the OS limit allows it.
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <Internal>
+      <SocketReceiveBufferSize min="default" max="32MB"/>
+    </Internal>
+  </Domain>
+</CycloneDDS>
