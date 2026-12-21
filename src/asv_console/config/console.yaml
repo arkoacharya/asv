@@ -30,9 +30,15 @@
     # Tried in order after topics.colour when it sends no frames: the camera started with
     # rgb:=raw publishes /oak/rgb/image_raw and no H.265 (core/image_source.py)
     colour_fallbacks: [/oak/rgb/image_raw]
+    # With neither (the boat mode without a decoder node) the console decodes the camera's own
+    # H.265 itself (topics.colour_encoded), only while a page shows the camera
+    decode_h265: true
+    decode_width: 1280
+    decode_fps: 15.0
     protected_param_nodes: [/actuator_gate, /supervisor, /collision_guard, /geofence]
     topics:
       colour: /oak/rgb/image_decoded      # H.265 decoded by image_transport republish (one core);
                                           # /perception/annotated once the detector publishes it (C-013)
       depth: /oak/stereo/image_raw
+      colour_encoded: /oak/rgb/image_raw/ffmpeg   # the camera's own H.265 (boat mode): picture + video
       detections: /perception/detections  # vision_msgs/Detection2DArray (T-502)

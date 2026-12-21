@@ -4,7 +4,8 @@
 // Everything that changes the boat goes through op(), which the boat checks again whatever
 // this page shows (authority.py): greyed-out buttons are a courtesy, not the safety.
 
-import { h, $, clear, fmt, fmtDur, isNum, DASH, LEVEL_TEXT } from './ui.js';
+import { h, $, clear, fmt, fmtDur, isNum, DASH, LEVEL_TEXT, held } from './ui.js';
+import { recLabel } from './widgets/videorec.js';
 import conn from './views/conn.js';
 import camera from './views/camera.js';
 import chart from './views/chart.js';
@@ -211,8 +212,18 @@ function renderHeader() {
     clock.firstChild.textContent = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
     sub.textContent = '';
   }
-  // control
-  const c = clear($('#control'));
+  // recording sign: on every view while a camera video records, and in the tab title
+  const rec = recLabel(s && s.video), sign = $('#recsign');
+  sign.hidden = !rec;
+  const time = rec.replace(/^REC /, '');
+  if (rec && sign.lastChild.textContent !== time) sign.lastChild.textContent = time;
+  if (hello) document.title = (rec ? '● REC ' : '') + hello.title;
+  // control: rebuilt only when it changes hands (a button replaced mid-click loses the click)
+  const ctl = $('#control');
+  const key = `${store.mine}|${a.holder || ''}`;
+  if (ctl.dataset.key === key || held(ctl)) return;
+  ctl.dataset.key = key;
+  const c = clear(ctl);
   if (store.mine) {
     c.append(h('button', { class: 'btn small primary', title: 'Others can watch; only you can change things. Click to release.',
       onclick: async () => { await op('lease_release'); store.setLease(''); store.emit('state'); } }, `You have control`));
@@ -237,6 +248,7 @@ function renderLink() {
 }
 
 function renderBanners(up, age) {
+  if (held($('#banners'))) return;
   const b = clear($('#banners'));
   const s = store.state;
   if (!up && store.lastEvent) {
@@ -314,6 +326,7 @@ window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 
 // ------------------------------------------------------------------ boot
 for (const b of document.querySelectorAll('#modes button')) b.onclick = () => setMode(b.dataset.mode);
+$('#recsign').onclick = () => go('record');
 setMode(document.documentElement.getAttribute('data-mode') || 'day');
 store.on(kind => { if (kind === 'state') { renderTiles(); renderHeader(); } });
 setInterval(() => { renderLink(); if (!store.state) renderHeader(); }, 500);

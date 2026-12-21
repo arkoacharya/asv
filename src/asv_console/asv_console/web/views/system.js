@@ -1,7 +1,7 @@
 // System view: what runs on the boat (start what is missing; safety layers cannot be stopped
 // from here), diagnostics, the Jetson, the console's own inputs, and the console's modes.
 
-import { h, clear, fmt, fmtDur, isNum, DASH } from '../ui.js';
+import { h, clear, fmt, fmtDur, isNum, DASH, held } from '../ui.js';
 import { Plot } from '../widgets/plot.js';
 
 let ctx, procBox, diagBox, jetBox, inBox, modeBox, simBox, plot;
@@ -21,9 +21,9 @@ function mount(root, c) {
 }
 
 function update(kind) {
-  if (['nodes', 'all'].includes(kind)) renderProcs();
+  if (['nodes', 'all'].includes(kind) && !held(procBox)) renderProcs();
   if (['diag', 'all'].includes(kind)) renderDiag();
-  if (['state', 'all'].includes(kind)) { renderJetson(); renderModes(); }
+  if (['state', 'all'].includes(kind)) { renderJetson(); if (!held(modeBox)) renderModes(); }
   if (['series', 'all', 'mode'].includes(kind)) plot.draw(ctx.store.series.sys || []);
   if (['nodes', 'all'].includes(kind)) renderInputs();
 }

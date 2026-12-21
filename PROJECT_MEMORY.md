@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-11 11:15 (Claude, console chat: T-105 branch merged into main; camera video recording)
+Last updated: 2026-12-11 22:00 (Claude, console chat: console decodes H.265 itself (E-025), recording rebuilt and verified end to end (E-026))
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -560,6 +560,65 @@ mechanism, extended from `ardupilot_link.yaml`).
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-11 · T-112: camera picture in every mode; recording rebuilt and verified (Claude, console chat)
+- Apon (Jetson, 21:15): without `rgb:=raw` the console is black; recording "still sucks"
+  (errors like no keyframe); wants a plain .mp4 of the live feed. E-025, E-026.
+- Picture: new `core/stream_decode.py` (`StreamDecoder`): the camera's H.265 packets piped to an
+  `ffmpeg` process, scaled to 1280 px / 15 fps, started at a keyframe with headers, drop to the
+  next keyframe when behind (pipe shrunk to 4 KB so a backlog is visible), restart at the next
+  keyframe if ffmpeg dies. Third colour source after decoded/raw topics, never in raw mode
+  (E-024); only while a page shows the camera. Measured: first frame 0.2 s after a keyframe
+  (`-analyzeduration 0` = 5 s default in ffmpeg: 1.7 s); ~60 % of one x86 core at 1920x1200x30.
+- Recording: packets go live into `ffmpeg -c copy -use_wallclock_as_timestamps 1` (fragmented
+  MP4, real arrival times) with a backup `.h265` used only if that ffmpeg fails; resync at the
+  next keyframe after any gap (> 0.25 s of stream time or 0.5 s of silence), gaps listed in the
+  `.json`; packet and image subscriptions in their own mutually exclusive callback groups (the
+  shared reentrant group let two packets reach the file swapped); picture and video share one
+  packet subscription. Page: length + label + one button (no "how", size or rate choices);
+  fallback messages are information.
+- Verified (sandbox, RoboStack, real console node, a stand-in camera publishing a real 1920x1200
+  H.265 stream at 30 Hz like depthai_bridge: plain publisher, flags on I-frames, no raw images,
+  no decoder node): picture 1.4 s after start; 10 s video 300-302 frames, 9.96-10.07 s, hevc
+  1920x1200, 26 MB, no decoder errors (3 runs); camera killed 4 s into a 12 s video and back at
+  ~7 s: 12.06-12.09 s, no decoder errors, gap noted (3/3 runs, after the ordering fix; 2 failed
+  before it); 60 s: 1802 frames, 60.04 s, 156 MB, no errors; switch to raw mode and back without
+  restarting the console: picture follows, raw video h264 5.07 s; first frame 0.69 s after the
+  click with the camera view open, 0.94 s without; browser with human-speed clicks against the
+  real node: REC sign, Stop, list, Play 200 video/mp4. 61 console tests (incl. 4 decoder tests,
+  dropout and writer-death tests). `check_repo.py` clean.
+- Apon's 22:51 screenshots (black view, "no camera picture to record") were the pushed version
+  (`6b695f6`), before these fixes. Added: if nothing publishes on `topics.colour_encoded`, any
+  FFMPEGPacket topic under `/oak/rgb/` is used (verified with the packets on the driver's own
+  `/oak/rgb/image_raw/compressed` name and on `/ffmpeg`: picture + clean 5 s hevc video both).
+- Not verified: the real camera (headers on every keyframe, CPU on the Jetson's cores).
+- Shared files touched: `asv_bringup/launch/console.launch.py` (comment only; console's file).
+
+### 2026-12-11 · T-112: console buttons lost clicks (E-023); recording signs (Claude, console chat)
+- Apon (Jetson): "the recording button is not working, it just stays there"; asked for a sign
+  that it is recording. Reproduced in a browser with a human-speed click (press, 150 ms,
+  release): 3 of 4 clicks lost. E-023.
+- Fix: `ui.held(panel)` (pointer held inside, or a field/dropdown focused) skips a rebuild; used
+  by the header control button (now rebuilt only when control changes hands), banners, Missions
+  run panel (Abort, Release), Record view (bag panel), System view (mode, processes), Camera
+  panels. The video widgets are built once and updated in place.
+- Recording signs: red **● REC m:ss / m:ss** badge in the header on every view (click -> Record
+  view; just ● REC on a phone), red frame + badge on the camera picture (Camera, Conn), ● REC in
+  the tab title, countdown + *Stop video* in the Camera toolbar, progress bar in Record view.
+- Verified (sandbox, Playwright, human-speed clicks): Take control, Camera *Record video*,
+  *Stop video*, Record view *Record video*, bag *Start recording* each work on the first click;
+  toolbar controls are the same DOM nodes after 1 s; signs in Day, Night, phone width; no page
+  errors; videos from those clicks 10.07 s for 10 s, shorter when stopped. 54 console tests pass.
+- Merged into main before this: the T-105 branch (`6b695f6`), as Apon's Jetson was on it.
+- Then Apon (Jetson, 11:34): *Camera H.265 only* -> "no camera keyframe within 3 s" while the
+  camera streamed. E-024: in raw mode the driver's image_transport advertises
+  `/oak/rgb/image_raw/ffmpeg` (an on-demand CPU encoder inside the camera driver), which the
+  recorder took for the camera's H.265. Fix: no subscription while `/oak/rgb/image_raw`
+  carries raw images (auto re-encodes at once, camera-only says "camera is in raw mode");
+  keyframes also found from the slices (IRAP/IDR), not only the driver's flag; the wait error
+  says "no packets" or "N packets, no keyframe". Verified through the real node: raw mode +
+  an idle ffmpeg publisher -> refused / re-encoded (h264, 3.07 s); H.265 packets -> camera path
+  (hevc, 3.03 s). 55 console tests.
 
 ### 2026-12-11 · T-112: camera video recording for a chosen length (Claude, console chat)
 - Apon asked: "record the video feed of the camera for the selected time".
@@ -1337,6 +1396,50 @@ the console against `fake_oak`, which never publishes the decoded topic, so the 
 check could not stand for the boat mode either way; check every mode the camera launch has. A
 "parameter not on this node" is not harmless when another parameter reads it.
 
+### E-023 · Console buttons lost clicks: panels rebuilt at 5 Hz under the mouse
+Observed 2026-12-11 on the Jetson (Apon): *Record video* "just stays there". Cause: panels that
+follow the boat rebuilt their DOM on every state frame (5 Hz); a button replaced between mouse
+down and up never receives the click (reproduced: 3 of 4 clicks lost at 150 ms; the length
+dropdown would close by itself). The same pattern held for *Take control*, *Abort*/*Release*,
+bag *Start recording*, the competition-mode switch and process buttons. My earlier browser
+checks used instant clicks, so they passed. Fix: `ui.held()` guard + build-once widgets (console
+README, design decisions). Status: fixed in the repo; recheck on the Jetson. Lesson: test a UI
+with the timing a person has (press-hold-release), and never rebuild controls on a data tick.
+
+### E-024 · Video "no camera keyframe within 3 s" with the camera streaming in raw mode
+Observed 2026-12-11 11:34 on the Jetson (Apon, *Camera H.265 only*). Cause (depthai-ros
+source, `img_pub.cpp`): in raw mode the driver publishes with `image_transport`, which also
+advertises `/oak/rgb/image_raw/ffmpeg` for the installed ffmpeg plugin: an encoder that runs
+inside the camera driver, on the CPU, only once someone subscribes. The recorder saw an
+FFMPEGPacket publisher and took it for the camera's own H.265 (published only in the H.265
+mode, by a plain publisher, with flags=1 on I-frames). Fix: never subscribe while
+`/oak/rgb/image_raw` carries raw images; keyframes also detected from the NAL types; a waiting
+error that says whether any packet arrived. Status: fixed in the repo; recheck on the Jetson.
+Lesson: a topic's existence is not proof of who fills it or when; image_transport advertises
+every installed plugin.
+
+### E-025 · Console camera view black in the H.265 boat mode
+Observed 2026-12-11 on the Jetson (Apon): picture only with `rgb:=raw`. Cause: in the boat mode
+the camera sends only H.265 packets; the console needed a separate decoder node
+(`oak.launch.py viewer:=true` or `console.launch.py decoder:=true`) to have images at all.
+Fix: the console decodes the packets itself (`core/stream_decode.py`), as its third colour
+source. Verified against a stand-in camera publishing real 1920x1200 H.265 like the driver.
+Status: fixed in the repo; check on the Jetson. Lesson: a view that depends on another node
+being launched with the right flag will be black the day the flag is forgotten.
+
+### E-026 · Camera video: broken frames and a wrong length after a camera dropout
+Found 2026-12-11 by the end-to-end test written for Apon's "recording still sucks" (sandbox,
+real console node). Three causes: (1) after the camera came back, packets lost while ROS
+re-discovered it left P-frames without their keyframe in the file; (2) the elementary stream
+had no timestamps, so the conversion at one frame rate made the outage vanish (12 s asked,
+8.7 s file); (3) packet callbacks in the console's reentrant callback group ran two at a time
+in the multi-threaded executor, so two frames could reach the file swapped (decoder errors at
+POC 24/25, not at the gap). Fix: resync at a keyframe after any gap; live `ffmpeg -c copy` with
+wallclock timestamps into fragmented MP4 (backup `.h265`); a mutually exclusive callback group
+per packet/image subscription. Verified: 3/3 dropout runs clean and the right length. Status:
+fixed in the repo. Lessons: test the failure (unplug) not only the happy path; in rclpy a
+reentrant callback group does not keep one subscription's messages in order.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1382,6 +1485,12 @@ Learned by us or seen in other teams' code. Check new work against this list.
     `MAV_GCS_SYSID`, `MAV(n+1)_`); scripts must pick names by firmware version.
 27. MAVROS aborts (not warns) without the GeographicLib geoid; and naming the MAVROS node in
     a launch file renames every node in its process.
+28. Rebuilding UI controls on every data update: a click whose press and release land on
+    different copies of a button is lost (E-023). Build controls once, update text in place.
+29. A subscription in a reentrant callback group under a multi-threaded executor: two messages
+    of the same topic can be handled at once and finish out of order (E-026). Anything that
+    needs order (video packets, a filter's input) gets its own mutually exclusive group.
+30. `ffmpeg -analyzeduration 0` does not mean "no analysis": 0 is "use the default" (5 s).
 
 ---
 

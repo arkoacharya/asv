@@ -2,7 +2,7 @@
 // on the boat. Missions with `record: {auto: true}` record themselves while RUNNING.
 // Below: camera video for a chosen length (widgets/videorec.js, core/video.py).
 
-import { h, clear, fmt, fmtDur, isNum, DASH } from '../ui.js';
+import { h, clear, fmt, fmtDur, isNum, DASH, held } from '../ui.js';
 import { VideoPanel } from '../widgets/videorec.js';
 
 let ctx, cur, list, timer, video;
@@ -63,11 +63,7 @@ async function loadList() {
 
 function update(kind) {
   if (kind === 'state') video && video.update();
-  if (kind === 'state') {
-    const a = document.activeElement;
-    if (a && cur.contains(a) && a.matches('input, select')) return;
-    renderCurrent();
-  }
+  if (kind === 'state' && !held(cur)) renderCurrent();
 }
 
 export default { id: 'record', title: 'Record', short: 'Record', mount, unmount, update };

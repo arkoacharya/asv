@@ -10,6 +10,7 @@ conventions section 8); it can call services and the mission action, each passin
 console's authority rules (lease, run lock) first.
 """
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -83,7 +84,11 @@ class ConsoleNode(Node):
                p('camera_start_service', 'start_driver', 'Driver service'))
         fallbacks = p('colour_fallbacks', ['/oak/rgb/image_raw'],
                       'Colour topics tried after topics.colour when it sends no frames (raw camera mode)')
-        self.backend = RosBackend(self, self.topics, srv, fallbacks)
+        decode = {'ffmpeg': shutil.which(str(self.cfg['ffmpeg'])) if p('decode_h265', True,
+                  "Show the camera's own H.265 by decoding it here when no decoded or raw images exist") else None,
+                  'width': p('decode_width', 1280, 'Width of the picture decoded from H.265'),
+                  'fps': p('decode_fps', 15.0, 'Rate of the picture decoded from H.265')}
+        self.backend = RosBackend(self, self.topics, srv, fallbacks, decode)
         web = web_dir()
         self.app = App(self.cfg, self.backend, web)
         self.server = ConsoleServer(self.app, web, self.cfg['host'], int(self.cfg['port']))

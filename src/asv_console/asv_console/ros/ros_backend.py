@@ -22,7 +22,7 @@ import rclpy
 from rcl_interfaces.msg import Log, Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import DescribeParameters, GetParameters, ListParameters, SetParameters
 from rclpy.action import ActionClient
-from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image, Imu, MagneticField, NavSatFix
@@ -32,6 +32,7 @@ from std_srvs.srv import Trigger
 
 from ..core.backend import Backend, Frame
 from ..core.image_source import SourcePicker
+from ..core.stream_decode import StreamDecoder
 from ..core.params import TYPE_NAMES, ParamRow
 from . import convert
 
@@ -89,12 +90,21 @@ class RosBackend(Backend):
     simulated = False
 
     def __init__(self, node: Node, topics: Dict[str, str], camera_services: Tuple[str, str] = ('stop_driver', 'start_driver'),
-                 colour_fallbacks: Optional[List[str]] = None):
+                 colour_fallbacks: Optional[List[str]] = None, decode: Optional[Dict] = None):
         self.node = node
         self.topics = topics
         self.cam_srv = camera_services
-        self._pick = {'colour': SourcePicker([topics['colour']] + list(colour_fallbacks or [])),
-                      'depth': SourcePicker([topics['depth']])}
+        # colour: someone else's decoded H.265, then raw images (rgb:=raw), then the camera's own
+        # H.265 decoded here (core/stream_decode.py): a picture in every camera mode, no extra node
+        self.decode = dict(decode or {})
+        self.encoded = topics.get('colour_encoded', '') if self.decode.get('ffmpeg') else ''
+        self._decoder: Optional[StreamDecoder] = None
+        # one subscription to the camera's packets, shared by the picture decoder and the video
+        # recorder: a recording joins a stream that is already flowing (no ROS matching delay)
+        self._pkt_sub = None
+        self._pkt_listeners: Dict[str, Any] = {}
+        cands = [topics['colour']] + list(colour_fallbacks or []) + ([self.encoded] if self.encoded else [])
+        self._pick = {'colour': SourcePicker(cands), 'depth': SourcePicker([topics['depth']])}
         self._sub_topic: Dict[str, Optional[str]] = {'colour': None, 'depth': None}
         self.app = None
         self.cb = ReentrantCallbackGroup()
@@ -199,13 +209,88 @@ class RosBackend(Backend):
         if kind in self._lease:
             self._lease[kind] = time.monotonic()
 
+    def _publishers(self, topic: str, msg_type: str):
+        try:
+            return [i for i in self.node.get_publishers_info_by_topic(topic) if i.topic_type == msg_type]
+        except Exception:   # noqa: BLE001  a graph query failing must not stop the timer
+            return []
+
+    def _camera_h265(self, topic: str) -> Tuple[list, str, str]:
+        """(publishers of the camera's own encoded packets, why not if none, the topic they are on).
+
+        `topic` is the expected name (/oak/rgb/image_raw/ffmpeg, renamed from the driver's
+        ".../compressed" by oak.launch.py). If nothing publishes there, any FFMPEGPacket topic
+        under the same camera stream (/oak/rgb/...) is used: a driver version or launch that
+        names it differently must not leave the console black.
+
+        In raw mode (rgb:=raw) the driver publishes through image_transport, which also
+        advertises <base>/ffmpeg: an encoder that runs inside the camera driver, on the CPU, only
+        once someone subscribes. That is not the camera's H.265: never subscribe to it (E-024)."""
+        T = 'ffmpeg_image_transport_msgs/msg/FFMPEGPacket'
+        pubs = self._publishers(topic, T)
+        if not pubs:
+            stream = topic.rsplit('/', 2)[0] + '/'                  # /oak/rgb/
+            try:
+                found = sorted(n for n, types in self.node.get_topic_names_and_types()
+                               if n.startswith(stream) and T in types)
+            except Exception:   # noqa: BLE001
+                found = []
+            for n in found:
+                pubs = self._publishers(n, T)
+                if pubs:
+                    topic = n
+                    break
+        if not pubs:
+            return [], f'no H.265 publisher on {topic} (camera in raw mode?)', topic
+        base = topic.rsplit('/', 1)[0]
+        if self._publishers(base, 'sensor_msgs/msg/Image'):
+            return [], f'the camera is in raw mode ({base} carries raw images), so it sends no H.265', topic
+        return pubs, '', topic
+
+    def _packet_sub(self, topic: str, pubs, callback):
+        """Subscribe to the camera's FFMPEGPacket stream; callback(data, keyframe, stamp_ns, encoding, w, h)."""
+        from ffmpeg_image_transport_msgs.msg import FFMPEGPacket   # noqa: PLC0415
+        # match the camera's reliability: a best-effort subscriber may drop packets, and one lost
+        # P-frame smears the picture until the next keyframe
+        rel = pubs[0].qos_profile.reliability
+        qos = QoSProfile(depth=60, reliability=rel if rel in (ReliabilityPolicy.RELIABLE, ReliabilityPolicy.BEST_EFFORT)
+                         else ReliabilityPolicy.BEST_EFFORT)
+
+        def on_packet(m):
+            callback(bytes(m.data), bool(m.flags & 1), m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec,
+                     m.encoding, m.width, m.height)
+        # its own mutually exclusive group: the shared group is reentrant, and two packets handled
+        # at once by the multi-threaded executor can reach the file or decoder out of order (a
+        # P-frame before its reference: broken frames until the next keyframe)
+        return self.node.create_subscription(FFMPEGPacket, topic, on_packet, qos,
+                                             callback_group=MutuallyExclusiveCallbackGroup())
+
+    def _listen(self, name: str, topic: Optional[str], pubs=None, callback=None) -> None:
+        """Add (callback) or remove (None) a listener of the camera's packets."""
+        with self._lock:
+            if callback is None:
+                self._pkt_listeners.pop(name, None)
+                sub = self._pkt_sub if not self._pkt_listeners else None
+                if sub is not None:
+                    self._pkt_sub = None
+            else:
+                self._pkt_listeners[name] = callback
+                sub = None
+        if sub is not None:
+            self.node.destroy_subscription(sub)
+        if callback is not None and self._pkt_sub is None:
+            def fan_out(*a):
+                for cb in list(self._pkt_listeners.values()):
+                    cb(*a)
+            self._pkt_sub = self._packet_sub(topic, pubs, fan_out)
+
     def _image_publishers(self, topics: List[str]) -> Dict[str, int]:
         out = {}
         for t in topics:
-            try:
-                out[t] = sum(1 for i in self.node.get_publishers_info_by_topic(t) if i.topic_type == 'sensor_msgs/msg/Image')
-            except Exception:   # noqa: BLE001  a graph query failing must not stop the timer
-                out[t] = 0
+            if t and t == self.encoded:
+                out[t] = len(self._camera_h265(t)[0])
+            else:
+                out[t] = len(self._publishers(t, 'sensor_msgs/msg/Image'))
         return out
 
     def _reconcile_images(self):
@@ -221,20 +306,48 @@ class RosBackend(Backend):
                     target = pick.update(now, self._image_publishers(pick.candidates))
                 if target != self._sub_topic[kind]:
                     self._unsubscribe(kind)
-                    if target:
-                        self._img_sub[kind] = self.node.create_subscription(
+                    if target and kind == 'colour' and target == self.encoded:
+                        pubs, why, actual = self._camera_h265(target)
+                        if pubs:
+                            d = self.decode
+                            self._decoder = StreamDecoder(d['ffmpeg'], int(d.get('width', 1280)), float(d.get('fps', 15)),
+                                                          on_frame=self._on_decoded)
+                            dec = self._decoder
+                            self._listen('decoder', actual, pubs, lambda data, key, st, enc, w, h: dec.feed(data, key, enc, w, h, st))
+                            self._sub_topic[kind] = target
+                    elif target:
+                        self._img_sub[kind] = self.node.create_subscription(      # in order: own group
                             Image, target, lambda m, k=kind: self._on_image(k, m), qos_profile_sensor_data,
-                            callback_group=self.cb)
+                            callback_group=MutuallyExclusiveCallbackGroup())
                         self._sub_topic[kind] = target
-                        if kind == 'colour' and target != pick.candidates[0]:
-                            self.app.log(20, 'console', f'camera view: showing {target} ({pick.candidates[0]} '
-                                                        'sends no frames)')
-            elif self._img_sub[kind] is not None:
+                    if kind == 'colour' and self._sub_topic[kind]:
+                        self.app.log(20, 'console', f'camera view: {self._source_name(target)}')
+            elif self._sub_topic[kind] is not None:          # nobody watches: stop (decoder included)
                 self._unsubscribe(kind)
                 with self._lock:
                     pick.current = None            # next time: pick again (silent ones stay given up)
 
+    def stop(self) -> None:
+        if self._decoder is not None:
+            self._decoder.close()
+            self._decoder = None
+
+    def _source_name(self, topic: Optional[str]) -> str:
+        if topic and topic == self.encoded:
+            return f"the camera's H.265 ({topic}), decoded by the console"
+        return topic or ''
+
+    def _on_decoded(self, f: Frame) -> None:
+        with self._lock:
+            self._img_seq['colour'] += 1
+            self._img['colour'] = Frame(self._img_seq['colour'], f.stamp_ns or self.now_ns(), f.bgr)
+            self._pick['colour'].received(time.monotonic())
+
     def _unsubscribe(self, kind):
+        if kind == 'colour' and self._decoder is not None:
+            self._listen('decoder', None)
+            self._decoder.close()
+            self._decoder = None
         if self._img_sub[kind] is not None:
             self.node.destroy_subscription(self._img_sub[kind])
         self._img_sub[kind] = None
@@ -244,7 +357,17 @@ class RosBackend(Backend):
 
     def image_status(self, kind: str) -> str:
         with self._lock:
-            return self._pick[kind].status(time.monotonic()) if kind in self._pick else ''
+            if kind not in self._pick:
+                return ''
+            pick = self._pick[kind]
+            st = pick.status(time.monotonic())
+        if kind == 'colour' and pick.current == self.encoded and self.encoded:
+            dec = self._decoder.status() if self._decoder else {}
+            if st.startswith('showing'):
+                return f"showing the camera's H.265, decoded by the console ({(dec.get('size') or ['?'])[0]} px)"
+            if dec.get('error'):
+                return f"the camera's H.265: {dec['error']}"
+        return st
 
     def _on_image(self, kind, m):
         with self._lock:
@@ -259,6 +382,8 @@ class RosBackend(Backend):
             cached = self._conv[kind]
         if m is None:
             return None
+        if isinstance(m, Frame):          # decoded here from the camera's H.265: already BGR
+            return m
         if cached is not None and cached.seq == seq:
             return cached
         try:
@@ -349,33 +474,16 @@ class RosBackend(Backend):
         """The camera's encoded packets for the video recorder (core/video.py)."""
         topic = self.topics.get('colour_encoded', '')
         if callback is None:
-            sub, self._video_sub = getattr(self, '_video_sub', None), None
-            if sub is not None:
-                self.node.destroy_subscription(sub)
+            self._listen('video', None)
             return True, 'stopped'
         try:
-            from ffmpeg_image_transport_msgs.msg import FFMPEGPacket   # noqa: PLC0415
+            import ffmpeg_image_transport_msgs.msg  # noqa: F401,PLC0415
         except ImportError:
             return False, 'ffmpeg_image_transport_msgs is not installed'
-        try:
-            pubs = [i for i in self.node.get_publishers_info_by_topic(topic)
-                    if i.topic_type == 'ffmpeg_image_transport_msgs/msg/FFMPEGPacket']
-        except Exception as e:   # noqa: BLE001
-            return False, f'cannot query {topic}: {e}'
+        pubs, why, topic = self._camera_h265(topic)
         if not pubs:
-            return False, f'no H.265 publisher on {topic} (camera in raw mode?)'
-        # match the camera's reliability: a best-effort subscriber may drop packets, and one lost
-        # P-frame smears the picture until the next keyframe
-        rel = pubs[0].qos_profile.reliability
-        qos = QoSProfile(depth=60, reliability=rel if rel in (ReliabilityPolicy.RELIABLE, ReliabilityPolicy.BEST_EFFORT)
-                         else ReliabilityPolicy.BEST_EFFORT)
-
-        def on_packet(m):
-            callback(bytes(m.data), bool(m.flags & 1), m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec,
-                     m.encoding)
-        if getattr(self, '_video_sub', None) is not None:
-            self.node.destroy_subscription(self._video_sub)
-        self._video_sub = self.node.create_subscription(FFMPEGPacket, topic, on_packet, qos, callback_group=self.cb)
+            return False, why
+        self._listen('video', topic, pubs, lambda data, key, st, enc, w, h: callback(data, key, st, enc))
         return True, topic
 
     def camera_restart(self, node, timeout=30.0):

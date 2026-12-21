@@ -2,10 +2,10 @@
 // dataset, display brightness for glare, and every camera control the driver exposes, with
 // named profiles per light condition.
 
-import { h, $, clear, fmt, isNum, DASH, classColour } from '../ui.js';
+import { h, $, clear, fmt, isNum, DASH, classColour, held } from '../ui.js';
 import { CamFeed } from '../widgets/camfeed.js';
 import { panelControl } from '../widgets/params.js';
-import { VideoButton } from '../widgets/videorec.js';
+import { VideoButton, recLabel } from '../widgets/videorec.js';
 
 const PANEL_IDS = ['cam_exposure', 'cam_colour', 'cam_stream', 'cam_stereo', 'horizon_ae'];
 let ctx, cam, side, detBox, statusBox, vidBtn, panels = [], profiles = {}, timer = null;
@@ -62,8 +62,7 @@ async function loadPanels(force = false) {
     const pr = await ctx.op('profiles', { group: g }, { quiet: true });
     profiles[g] = pr.ok ? pr.data.items : [];
   }
-  const a = document.activeElement;
-  if (a && side.contains(a) && a.matches('input, select') && !force) return;   // do not yank a control from under the mouse
+  if (held(side) && !force) return;   // do not yank a control from under the mouse
   renderSide();
 }
 
@@ -130,6 +129,7 @@ function update(kind) {
   if (!s || (kind !== 'state' && kind !== 'mode')) return;
   vidBtn && vidBtn.update();
   cam.drawHud(s);
+  cam.setRec(recLabel(s.video));
   const cs = s.cam;
   clear(statusBox).append(h('header', {}, h('h3', {}, 'Camera health'), cs ? h('span', { class: `pill ${['ok', 'warn', 'bad'][cs.level] || 'bad'}` }, ['OK', 'WARN', 'ERROR'][cs.level] || '?') : null));
   if (!cs) statusBox.append(h('div', { class: 'empty' }, 'No camera status (camera_monitor not running)'));

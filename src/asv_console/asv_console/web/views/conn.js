@@ -3,6 +3,7 @@
 
 import { h, $, clear, fmt, fmtDur, isNum, DASH, classColour, deg3 } from '../ui.js';
 import { CamFeed } from '../widgets/camfeed.js';
+import { recLabel } from '../widgets/videorec.js';
 import { ChartCanvas } from '../widgets/map.js';
 import { drawAttitude, drawCompass, drawSpark } from '../widgets/instruments.js';
 
@@ -53,6 +54,7 @@ function update(kind) {
   if (!s) return;
   const n = s.nav || {};
   cam.drawHud(s);
+  cam.setRec(recLabel(s.video));
   cam.note.textContent = `${(s.detections || []).length} detections`;
   const hdg = n.hdg_valid ? n.hdg : n.yaw_vn;
   drawCompass(inst.compass.cv, { heading: hdg, valid: n.hdg_valid, vn: n.yaw_vn, mag: n.mag_hdg, cog: n.cog, sog: n.sog });

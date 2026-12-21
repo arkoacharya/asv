@@ -1,7 +1,8 @@
 """The operator console (asv_console, T-112): http://<jetson-ip>:8090 in any browser.
 
     ros2 launch asv_bringup console.launch.py                    # on the boat, with the stack
-    ros2 launch asv_bringup console.launch.py decoder:=true      # + H.265 decoder for the camera view
+    ros2 launch asv_bringup console.launch.py decoder:=true      # + a decoder node for OTHER tools; the
+                                                                 # console decodes the camera's H.265 itself
     ros2 launch asv_bringup console.launch.py competition:=true  # start in competition mode
 
 It only watches the ROS graph and calls services and the mission action when the operator
@@ -27,7 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("port", default_value="8090"),
         DeclareLaunchArgument("competition", default_value="false"),
         DeclareLaunchArgument("decoder", default_value="false",
-                              description="Decode the camera's H.265 for the camera view (~1 CPU core)"),
+                              description="Also run an image_transport decoder node (for other tools; the console decodes the camera's H.265 itself)"),
         Node(package="asv_console", executable="console", name="console", output="screen",
              parameters=[LaunchConfiguration("params"),
                          {"port": ParameterValue(LaunchConfiguration("port"), value_type=int),

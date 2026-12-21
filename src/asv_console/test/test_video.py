@@ -46,6 +46,13 @@ def hevc_stream(tmp, repeat_headers: bool, frames: int = 90):
     return [(b''.join(n for _, n in au), any(16 <= t <= 21 for t, _ in au)) for au in aus]
 
 
+def decoder_errors(path):
+    """What a decoder says about the file (missing references, broken slices), nothing else."""
+    r = subprocess.run(['ffprobe', '-v', 'error', '-count_frames', '-show_entries', 'stream=nb_read_frames',
+                        '-of', 'csv=p=0', path], capture_output=True, text=True)
+    return r.stderr.strip()
+
+
 def probe(path):
     r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries',
                         'stream=codec_name,width,height,nb_read_frames:format=duration', '-of', 'json', path],
@@ -58,8 +65,9 @@ def probe(path):
 class FakeCamera:
     """Backend stand-in: encoded packets at 30 Hz (or none) and colour frames."""
 
-    def __init__(self, packets=None, start_at=0, colour=True):
+    def __init__(self, packets=None, start_at=0, colour=True, pause=None):
         self.packets, self.i = packets, start_at
+        self.pause = pause            # (from_s, to_s): camera gone; packets in between are lost
         self.cb = None
         self.colour_on = colour
         self.seq = 0
@@ -82,10 +90,12 @@ class FakeCamera:
         while not self.stop_evt.is_set():
             k += 1
             self.seq += 1
+            gone = self.pause and self.pause[0] <= time.monotonic() - t0 < self.pause[1]
             if self.cb and self.packets:
                 data, key = self.packets[self.i % len(self.packets)]
                 self.i += 1
-                self.cb(data, key, int(1e9 * (1000 + k / 30.0)), 'hevc')
+                if not gone:
+                    self.cb(data, key, int(1e9 * (1000 + k / 30.0)), 'hevc')
             time.sleep(max(0.0, t0 + k / 30.0 - time.monotonic()))
 
     def colour(self):
@@ -118,7 +128,7 @@ def test_camera_stream_written_without_reencoding_from_a_keyframe(tmp_path):
     cam = FakeCamera(pk, start_at=10)                     # joins in the middle of a GOP
     rec = VideoRecorder(str(tmp_path / 'v'), FFMPEG)
     ok, msg = rec.start(cam, 2.0, 'gate test', 'apon')
-    assert ok and 'keyframe' in msg
+    assert ok and 'full quality' in msg
     wait_idle(rec)
     cam.close()
     items = rec.videos()
@@ -151,7 +161,7 @@ def test_raw_mode_encodes_and_camera_mode_refuses(tmp_path):
     ok, msg = rec.start(cam, 1.0, 'raw', 'apon', mode='camera')
     assert not ok and 'raw mode' in msg
     ok, msg = rec.start(cam, 1.5, 'raw', 'apon')
-    assert ok and 're-encoding' in msg
+    assert ok and 're-encoded on the Jetson' in msg
     st = None
     for _ in range(40):
         rec.tick()
@@ -245,3 +255,59 @@ def test_video_over_http_against_the_simulator(tmp_path):
     finally:
         srv.stop()
         app.stop()
+
+
+def test_keyframes_found_without_the_driver_flag_and_clear_waiting_reasons(tmp_path):
+    pk = [(data, False) for data, _ in hevc_stream(tmp_path, repeat_headers=True)]   # flag never set
+    cam = FakeCamera(pk, start_at=10)
+    rec = VideoRecorder(str(tmp_path / 'v'), FFMPEG)
+    assert rec.start(cam, 1.5, 'noflag', 'a')[0]
+    wait_idle(rec)
+    it = rec.videos()[0]
+    assert it['mode'] == 'camera' and probe(rec.path(it['file']))[0] == 'hevc'
+    # a publisher but no packets at all: says so (and re-encodes in auto mode)
+    silent = FakeCamera(None)
+    silent.video_packets = lambda cb: (True, '/oak/rgb/image_raw/ffmpeg') if cb else (True, 'stopped')
+    rec2 = VideoRecorder(str(tmp_path / 'w'), FFMPEG, wait_key_s=1.0, fps=10, width=320)
+    assert rec2.start(silent, 3, '', 'a', mode='camera')[0]
+    wait_idle(rec2, 5)
+    assert 'no H.265 packets from the camera within 1 s' in rec2.status()['error']
+    cam.close()
+    silent.close()
+
+
+def test_camera_dropout_mid_recording_resumes_at_a_keyframe_and_keeps_real_time(tmp_path):
+    """The camera vanishes for 1.5 s and comes back mid-GOP (packets lost while ROS re-discovers
+    it): no broken frames, the video keeps its real length (the gap is a frozen frame)."""
+    pk = hevc_stream(tmp_path, True, frames=90)
+    cam = FakeCamera(pk, start_at=0, pause=(2.0, 3.5))
+    rec = VideoRecorder(str(tmp_path / 'v'), FFMPEG)
+    assert rec.start(cam, 5.0, 'dropout', 'a')[0]
+    wait_idle(rec)
+    cam.close()
+    it = rec.videos()[0]
+    path = rec.path(it['file'])
+    assert decoder_errors(path) == '', decoder_errors(path)
+    codec, w, h, n, dur = probe(path)
+    assert codec == 'hevc' and 4.5 <= dur <= 5.5, dur            # real time, not frames/30
+    assert 'interrupted 1x' in it['note'], it
+    meta = json.load(open(os.path.join(rec.video_dir, it['name'] + '.json')))
+    assert len(meta['gaps']) == 1 and 1.2 <= meta['gaps'][0]['len_s'] <= 1.8, meta['gaps']
+    assert not os.path.exists(path[:-4] + '.h265')                # the backup was removed
+
+
+def test_live_writer_dies_mp4_rebuilt_from_the_backup(tmp_path):
+    pk = hevc_stream(tmp_path, True, frames=90)
+    cam = FakeCamera(pk, start_at=5)
+    rec = VideoRecorder(str(tmp_path / 'v'), FFMPEG)
+    assert rec.start(cam, 3.0, 'muxdies', 'a')[0]
+    t = time.monotonic() + 5
+    while rec._mux is None and time.monotonic() < t:
+        time.sleep(0.05)
+    time.sleep(1.0)
+    rec._mux.kill()                                               # the live ffmpeg dies
+    wait_idle(rec)
+    cam.close()
+    it = rec.videos()[0]
+    assert it['file'].endswith('.mp4') and 'made from the backup stream' in it['note'], it
+    assert decoder_errors(rec.path(it['file'])) == '' and probe(rec.path(it['file']))[3] >= 60

@@ -2,7 +2,7 @@
 // preflight (automatic checks from the status tiles plus the manual checklist), start it, and
 // watch it. Mission files live in asv_bringup/config/missions/ (README there).
 
-import { h, clear, fmt, fmtDur, isNum, DASH } from '../ui.js';
+import { h, clear, fmt, fmtDur, isNum, DASH, held } from '../ui.js';
 
 let ctx, listBox, detail, selected = null, info = null, values = {}, timer = null, waitStart = null, forceReason = '';
 
@@ -46,8 +46,7 @@ async function refresh() {
   const r = await ctx.op('mission_get', { id: selected }, { quiet: true });
   if (!r.ok) { clear(detail).append(h('div', { class: 'empty' }, r.msg)); return; }
   info = r.data;
-  const a = document.activeElement;
-  if (a && detail.contains(a) && a.matches('input, select, textarea')) { renderPreflightOnly(); return; }
+  if (held(detail)) { renderPreflightOnly(); return; }
   render();
 }
 
@@ -207,7 +206,7 @@ function renderRun() {
 
 function update(kind) {
   if (kind === 'missions') renderList();
-  if (kind === 'state' && info && el.run) { renderRun(); }
+  if (kind === 'state' && info && el.run && !held(el.run)) renderRun();
 }
 
 export default { id: 'missions', title: 'Missions', short: 'Missions', mount, unmount, update };

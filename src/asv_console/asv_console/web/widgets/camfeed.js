@@ -45,6 +45,18 @@ export class CamFeed {
     this.img.style.filter = `brightness(${b}%) contrast(${c}%)`;
   }
 
+  /** Recording sign on the picture: a red frame and a badge, or nothing for ''. */
+  setRec(text) {
+    if (!this.rec) {
+      this.recText = h('span', {});
+      this.rec = h('div', { class: 'recbadge', hidden: true, style: { top: this.tape ? '40px' : '10px' } }, h('i', { class: 'recdot' }), this.recText);
+      this.wrap.append(this.rec);
+    }
+    this.rec.hidden = !text;
+    this.wrap.classList.toggle('recording', !!text);
+    if (text && this.recText.textContent !== text) this.recText.textContent = text;
+  }
+
   close() {
     this.img.src = '';
     this.img.removeAttribute('src');

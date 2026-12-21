@@ -285,5 +285,19 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1
   #top { grid-template-columns: auto 1fr; height: auto; padding: 6px 10px; }
   #topright { grid-column: 1 / -1; flex-wrap: wrap; }
   #main { padding-bottom: 80px; }
+  #runstate { flex-wrap: wrap; row-gap: 4px; }
+  .recsign .rectime { display: none; }   /* narrow header: the dot and REC; the time is on the picture */
 }
+/* recording signs (camera video): header badge, camera picture, toolbar text */
+[hidden] { display: none !important; }
+@keyframes recblink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: .15; } }
+.recdot { display: inline-block; width: .62em; height: .62em; border-radius: 50%; background: currentColor; margin-right: .45em;
+  vertical-align: .04em; animation: recblink 1s steps(1) infinite; }
+.recsign { display: inline-flex; align-items: center; background: var(--port); color: #fff; border: 0; border-radius: 99px;
+  padding: 4px 12px; font-weight: 700; font-size: 14px; letter-spacing: .02em; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+.recsign .rectime { margin-left: .45em; }
+.rectext { color: var(--port); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.camwrap.recording { box-shadow: inset 0 0 0 3px var(--port); }
+.camwrap .recbadge { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; background: var(--port); color: #fff;
+  padding: 3px 10px; border-radius: 3px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; z-index: 2; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -20,6 +20,7 @@ leaves a video; free disk is checked before and during; a maximum length; each v
 import io
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -31,6 +32,12 @@ LABEL_RE = re.compile(r'[^A-Za-z0-9_\-]+')
 VIDEO_EXT = ('.mp4', '.h265', '.h264')
 HEVC, H264 = 'hevc', 'h264'
 _HEADERS = {HEVC: {32, 33, 34}, H264: {7, 8}}         # VPS SPS PPS / SPS PPS
+_KEYS = {HEVC: set(range(16, 22)), H264: {5}}          # IRAP (BLA/IDR/CRA) / IDR slices
+
+
+def fmt_len(s: float) -> str:
+    s = int(round(s))
+    return f'{s} s' if s < 60 else f'{s // 60} min' + (f' {s % 60} s' if s % 60 else '')
 
 
 def codec_of(encoding: str) -> Optional[str]:
@@ -92,6 +99,9 @@ class VideoRecorder:
         self._stop_evt = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._proc: Optional[subprocess.Popen] = None
+        self._mux = None
+        self._mux_q = None
+        self._mux_err: List[str] = []
         self._free_t = 0.0
         self._free = None
 
@@ -135,7 +145,8 @@ class VideoRecorder:
             self.s = {'name': name, 'who': who, 'requested_s': duration_s, 'mode': None, 'requested_mode': mode,
                       'width': int(width or self.width), 'fps': float(fps or self.fps), 'meta': meta or {},
                       'asked': time.time(), 'started': None, 'frames': 0, 'bytes': 0, 'dups': 0, 'late': 0,
-                      'first_stamp': None, 'last_stamp': None, 'last_rx': None, 'note': '', 'reason': '', 'codec': None}
+                      'first_stamp': None, 'last_stamp': None, 'last_rx': None, 'note': '', 'reason': '', 'codec': None,
+                      'waited_packets': 0, 'resync': False, 'gaps': [], 'mux_error': ''}
             self.error = ''
             self._backend = backend
             self._headers = {}
@@ -146,7 +157,7 @@ class VideoRecorder:
                     self.s.update(mode='camera', source=why)
                     self.state = 'waiting'
                     self._wait_t = time.monotonic()
-                    return True, f'video {name}: waiting for a camera keyframe ({duration_s:.0f} s)'
+                    return True, f'recording {fmt_len(duration_s)} of camera video (camera H.265, full quality)'
                 if mode == 'camera':
                     self.s = None
                     return False, f'no H.265 from the camera: {why}'
@@ -163,8 +174,8 @@ class VideoRecorder:
         self._wait_t = time.monotonic()
         self._thread = threading.Thread(target=self._encode_loop, name='video-encode', daemon=True)
         self._thread.start()
-        return True, f'video {self.s["name"]}: re-encoding the colour feed ({self.s["requested_s"]:.0f} s)' + \
-            (f'; {self.s["reason"]}' if self.s['reason'] else '')
+        return True, f'recording {fmt_len(self.s["requested_s"])} of camera video (re-encoded on the Jetson: ' + \
+            (self.s['reason'] or 'asked for') + ')'
 
     def stop(self, reason: str = 'stopped by the operator') -> Tuple[bool, str]:
         with self._lock:
@@ -196,71 +207,146 @@ class VideoRecorder:
                 s['bad_codec'] = encoding
                 return
             s['codec'] = codec
-            if self.state == 'waiting':
-                if not keyframe:
-                    return
+            now = time.monotonic()
+            if self.state == 'recording' and not s['resync'] and s['last_stamp'] is not None:
+                # a gap (camera restarted, unplugged, packets lost while ROS re-discovered it): the
+                # next packets may reference frames we never got, so resume at a keyframe
+                gap = (stamp_ns - s['last_stamp']) / 1e9
+                if gap > 0.25 or now - s['last_rx'] > 0.5:
+                    s['resync'] = True
+                    s['gaps'].append({'at_s': round(now - self._t0, 2), 'len_s': round(max(gap, now - s['last_rx']), 2)})
+            if self.state == 'waiting' or s['resync']:
+                if self.state == 'waiting':
+                    s['waited_packets'] += 1
                 nals = split_nals(data)
                 types = [nal_type(data, a, b, codec) for a, b in nals]
                 for (a, b), t in zip(nals, types):
                     if t in _HEADERS[codec]:
                         self._headers[t] = data[a:b]
+                # a keyframe by the driver's flag, or by its own slices (a driver version that
+                # leaves the flag at 0 must not keep us waiting forever)
+                if not (keyframe or _KEYS[codec] & set(types)):
+                    s['last_rx'] = now
+                    s['last_stamp'] = stamp_ns if self.state == 'recording' else s['last_stamp']
+                    return
                 if not _HEADERS[codec] <= set(self._headers):
                     s['note'] = 'camera keyframes carry no stream headers yet'
                     return
-                try:
-                    os.makedirs(self.video_dir, exist_ok=True)
-                    self._file = open(self._path('.' + ('h265' if codec == HEVC else 'h264')), 'wb')
-                    missing = [self._headers[t] for t in sorted(_HEADERS[codec]) if t not in types]
-                    for hdr in missing:              # headers from an earlier keyframe
-                        self._file.write(hdr)
-                except OSError as e:
-                    self._backend.video_packets(None)
-                    self._fail(f'cannot write the video: {e}')
+                missing = [self._headers[t] for t in sorted(_HEADERS[codec]) if t not in types]
+                data = b''.join(missing) + data             # headers from an earlier keyframe
+                if self.state == 'waiting' and not self._open_camera_files(codec):
                     return
-                self.state = 'recording'
-                s.update(started=time.time(), first_stamp=stamp_ns, note='')
-                self._t0 = time.monotonic()
-            try:
-                self._file.write(data)
-            except OSError as e:
-                s['note'] = f'write failed: {e}'
-                return
+                s['resync'] = False
+                if self.state == 'waiting':
+                    self.state = 'recording'
+                    s.update(started=time.time(), first_stamp=stamp_ns, note='')
+                    self._t0 = now
+            self._write(data)
             s['frames'] += 1
             s['bytes'] += len(data)
             s['last_stamp'] = stamp_ns
-            s['last_rx'] = time.monotonic()
+            s['last_rx'] = now
+
+    def _open_camera_files(self, codec: str) -> bool:
+        """The backup elementary stream, and a live ffmpeg writing the .mp4 with the arrival time of
+        each frame (gaps stay gaps; fragmented MP4 plays when cut off; nothing re-encoded)."""
+        try:
+            os.makedirs(self.video_dir, exist_ok=True)
+            self._file = open(self._path('.' + ('h265' if codec == HEVC else 'h264')), 'wb')
+        except OSError as e:
+            self._backend.video_packets(None)
+            self._fail(f'cannot write the video: {e}')
+            return False
+        self._mux, self._mux_q, self.s['mux_error'] = None, None, ''
+        if self.ffmpeg:
+            cmd = [self.ffmpeg, '-hide_banner', '-loglevel', 'error', '-y', '-use_wallclock_as_timestamps', '1',
+                   '-probesize', '32', '-analyzeduration', '1', '-f', 'hevc' if codec == HEVC else 'h264', '-i', 'pipe:0',
+                   '-c', 'copy'] + (['-tag:v', 'hvc1'] if codec == HEVC else []) + \
+                  ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', self._path('.mp4')]
+            try:
+                self._mux = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                             start_new_session=True)
+                self._mux_q = queue.Queue(150)               # 5 s at 30 fps
+                err = self._mux_err = []
+                threading.Thread(target=self._mux_writer, args=(self._mux, self._mux_q), daemon=True).start()
+                threading.Thread(target=lambda m=self._mux: err.extend(l.decode(errors='replace').strip() for l in m.stderr),
+                                 daemon=True).start()
+            except OSError as e:
+                self.s['mux_error'] = f'cannot start ffmpeg: {e}'
+        return True
+
+    def _mux_writer(self, proc, q) -> None:
+        while True:
+            data = q.get()
+            if data is None:
+                break
+            try:
+                proc.stdin.write(data)
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                self.s['mux_error'] = 'ffmpeg stopped: ' + ('; '.join(self._mux_err)[-200:] or f'exit {proc.poll()}')
+                break
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+
+    def _write(self, data: bytes) -> None:
+        try:
+            self._file.write(data)
+        except OSError as e:
+            self.s['note'] = f'write failed: {e}'
+        if self._mux_q is not None and not self.s['mux_error']:
+            try:
+                self._mux_q.put_nowait(data)
+            except queue.Full:
+                self.s['mux_error'] = 'ffmpeg fell more than 5 s behind'
 
     def _measured_fps(self) -> Optional[float]:
         s = self.s
         if s['frames'] < 2 or not s['first_stamp'] or not s['last_stamp']:
             return None
-        span = (s['last_stamp'] - s['first_stamp']) / 1e9
+        span = (s['last_stamp'] - s['first_stamp']) / 1e9 - sum(g['len_s'] for g in s.get('gaps', []))
         return (s['frames'] - 1) / span if span > 0.2 else None
 
     def _finish_camera(self) -> None:
         with self._lock:
-            s, f = self.s, self._file
-            self._file = None
+            s, f, mux, q = self.s, self._file, self._mux, self._mux_q
+            self._file = self._mux = self._mux_q = None
         try:
             if f:
                 f.close()
         except OSError:
             pass
         raw = self._path('.' + ('h265' if s['codec'] == HEVC else 'h264'))
+        mp4 = self._path('.mp4')
         fps = self._measured_fps() or 30.0
+        s['fps_out'] = round(fps, 2)
+        live_ok = False
+        if mux is not None:
+            try:
+                q.put(None, timeout=10)
+                mux.wait(60)
+                live_ok = mux.returncode == 0 and not s['mux_error'] and os.path.getsize(mp4) > 0
+            except (queue.Full, subprocess.TimeoutExpired, OSError):
+                mux.kill()
+            if not live_ok and not s['mux_error']:
+                s['mux_error'] = 'ffmpeg: ' + ('; '.join(self._mux_err)[-200:] or f'exit {mux.returncode}')
         out = raw
-        if self.ffmpeg and s['frames'] > 0:
-            mp4 = self._path('.mp4')
+        if live_ok:
+            os.remove(raw)                                   # the backup is not needed
+            out = mp4
+        elif self.ffmpeg and s['frames'] > 0:
+            # the live file failed: make the .mp4 from the backup (constant rate: gaps are not kept)
             cmd = [self.ffmpeg, '-hide_banner', '-loglevel', 'error', '-y', '-framerate', f'{fps:.3f}',
-                   '-f', 'hevc' if s['codec'] == HEVC else 'h264', '-i', raw, '-c', 'copy']
-            if s['codec'] == HEVC:
-                cmd += ['-tag:v', 'hvc1']                    # so QuickTime and browsers accept it
-            cmd += ['-movflags', '+faststart', mp4]
+                   '-f', 'hevc' if s['codec'] == HEVC else 'h264', '-i', raw, '-c', 'copy'] + \
+                  (['-tag:v', 'hvc1'] if s['codec'] == HEVC else []) + ['-movflags', '+faststart', mp4]
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
                 if r.returncode == 0 and os.path.getsize(mp4) > 0:
                     os.remove(raw)
                     out = mp4
+                    s['note'] = (s['mux_error'] + '; ' if s['mux_error'] else '') + 'made from the backup stream'
                 else:
                     s['note'] = 'kept the .h265 (conversion to .mp4 failed: ' + (r.stderr.strip()[-200:] or str(r.returncode)) + ')'
                     if os.path.exists(mp4):
@@ -269,8 +355,11 @@ class VideoRecorder:
                 s['note'] = f'kept the .h265 (conversion to .mp4 failed: {e})'
         elif not self.ffmpeg:
             s['note'] = 'kept the .h265 (install ffmpeg for .mp4; VLC plays .h265)'
-        s['fps_out'] = round(fps, 2)
-        self._finish(out)
+        if s['gaps']:
+            lost = sum(g['len_s'] for g in s['gaps'])
+            s['note'] = (s['note'] + '; ' if s['note'] else '') + \
+                f'camera stream interrupted {len(s["gaps"])}x ({lost:.1f} s frozen in the video)'
+        self._finish(out, duration=(s['last_stamp'] - s['first_stamp']) / 1e9 + 1 / fps if s['frames'] else 0.0)
 
     # ---------------------------------------------------------------- encode (raw frames -> ffmpeg)
     def _encode_loop(self) -> None:
@@ -358,11 +447,13 @@ class VideoRecorder:
         self._finish(out)
 
     # ---------------------------------------------------------------- end states
-    def _finish(self, out: str) -> None:
+    def _finish(self, out: str, duration: Optional[float] = None) -> None:
         s = self.s
         s['stopped'] = time.time()
         s['file'] = os.path.basename(out)
-        s['duration_s'] = round(s['frames'] / s['fps_out'], 2) if s.get('fps_out') else None
+        if duration is None:
+            duration = s['frames'] / s['fps_out'] if s.get('fps_out') else None
+        s['duration_s'] = round(duration, 2) if duration is not None else None
         try:
             s['size_mb'] = round(os.path.getsize(out) / 1e6, 2)
         except OSError:
@@ -384,6 +475,9 @@ class VideoRecorder:
                 except OSError:
                     pass
                 self._file = None
+            if self._mux is not None:
+                self._mux.kill()
+                self._mux = self._mux_q = None
             if s is not None:
                 for ext in VIDEO_EXT:
                     p = self._path(ext)
@@ -413,15 +507,17 @@ class VideoRecorder:
         now = time.monotonic()
         if st == 'waiting' and s['mode'] == 'camera' and now - self._wait_t > self.wait_key_s:
             self._backend.video_packets(None)
+            n = s['waited_packets']
             why = (f'camera stream is {s["bad_codec"]!r}, not H.265/H.264' if s.get('bad_codec')
-                   else s['note'] or 'no camera keyframe within %.0f s' % self.wait_key_s)
+                   else s['note'] or (f'no H.265 packets from the camera within {self.wait_key_s:.0f} s' if n == 0
+                                      else f'{n} H.265 packets but no keyframe within {self.wait_key_s:.0f} s'))
             with self._lock:
                 self._headers = {}
                 if s['requested_mode'] == 'camera':
                     self._fail(why)
                     return
                 s['note'], s['reason'] = '', why
-            self._log(30, f'video {s["name"]}: re-encoding, {why}')
+            self._log(20, f'video {s["name"]}: re-encoding the picture instead ({why})')
             self._start_encode()
             return
         if st != 'recording':

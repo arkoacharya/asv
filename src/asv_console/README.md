@@ -13,7 +13,8 @@ preflight, every parameter of every node, processes, recordings and logs.
 ```bash
 # On the boat (with or without the rest of the stack running):
 ros2 launch asv_bringup console.launch.py                  # http://<jetson-ip>:8090
-ros2 launch asv_bringup console.launch.py decoder:=true    # + H.265 decoder for the camera view
+#   the camera view works in either camera mode: raw images, or the camera's H.265 decoded by
+#   the console itself (no decoder node needed; decoder:=true only adds one for other tools)
 ros2 launch asv_bringup console.launch.py competition:=true
 
 # Anywhere, no ROS and no hardware (a simulated boat, same page, same rules):
@@ -36,7 +37,7 @@ keeps your eyes dark-adapted.
 | 6 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
 | 7 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
 | 8 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
-| 9 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete |
+| 9 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete. While a video records: a red **● REC 0:42 / 1:00** badge in the header on every view (click: Record view), a red frame and the same badge on the camera picture, and ● REC in the browser tab title |
 
 The status rail across the top has one tile per subsystem: e-stop, autopilot, thrusters,
 GNSS, heading, IMU, camera, clock, localization, mission, recording, battery, Jetson. The
@@ -137,27 +138,28 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 3. **Sensors**: System view -> Start *All sensors* (or start them as usual) -> GNSS, IMU,
    camera and clock tiles leave *not running*; Nav view numbers move; the rates in System ->
    Console inputs: imu ~200 Hz, gnss.fix 10 Hz, cam.status 1 Hz.
-4. **Camera**: `console.launch.py decoder:=true` -> Camera view shows the picture; hover a
-   textured surface at a tape-measured distance -> depth within the C-009 table.
+4. **Camera**: camera in its normal H.265 mode (`oak.launch.py`, no `rgb:=raw`, no decoder) ->
+   Camera view shows the picture within ~2 s (decoded by the console); with `rgb:=raw` too;
+   hover a textured surface at a tape-measured distance -> depth within the C-009 table.
 5. **Parameters**: Take control; Camera view -> apply `bright_noon`, then `as_shipped` -> the
    picture darkens and returns; Tune -> `/oak` -> *changed* rows; Export changed downloads YAML.
 6. **Run lock**: System -> competition mode on; Missions -> any mission; with the executive
    not built yet the start is refused with "no mission executive (T-701)". (Full check with T-701.)
 7. **Two browsers**: phone and laptop both open; only the one with control can change things;
    closing the controlling laptop frees control within 10 s.
-8. **Video**: camera in H.265 mode (`oak.launch.py`), Camera view -> 30 s -> *Record video* ->
-   Record view says *camera H.265, not re-encoded*; the finished `.mp4` downloads and plays
-   (VLC; a browser if the laptop decodes HEVC), 1920 x 1200, ~30 s, ~75 MB. If it says
-   *re-encoding because: camera keyframes carry no stream headers*, report it (the driver would
-   need a setting). Then `rgb:=raw`: the same button re-encodes (1280 px, 15 fps); watch the
-   Jetson tile's CPU while it runs.
+8. **Video**: camera in H.265 mode, Camera view -> 30 s -> *● Record video* -> red **● REC** in
+   the header and on the picture; the Record view lists the `.mp4`: 1920 x 1200, ~30 s, ~75 MB,
+   "camera"; it plays in VLC (and in a browser where the laptop decodes HEVC). Unplug the camera
+   for a few seconds during a recording: the video keeps its length, the gap is a frozen frame,
+   the list says "camera stream interrupted". Then `rgb:=raw`: the same button records a
+   1280 px, 15 fps copy ("re-encoded"); note the Jetson tile's CPU while it runs.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
 | Page loads, *link lost* | The console stopped, or the laptop left the boat's network. The boat keeps running. |
-| Camera view says NO CAMERA | The line under it says why. *No image publisher*: the camera is not running. *`/oak/rgb/image_decoded` has a publisher but no frames*: a decoder runs but the camera is in raw mode (the console moves to `/oak/rgb/image_raw` after 4 s by itself) or H.265 is not arriving. In H.265 mode with no decoder: `decoder:=true`, or `oak.launch.py viewer:=true` (runs one). |
+| Camera view says NO CAMERA | The line under it says why. *No image publisher on ...*: the camera is not running (`ros2 topic list | grep oak`). *The camera's H.265: ...*: the console's decoder could not start (`ffmpeg` missing: `sudo apt install ffmpeg`; keyframes without stream headers). A source that stays silent is given up after 4 s and the next one tried. |
 | Tile *not running* although the driver runs | Topic name differs: set `topics.<key>`; check System -> Console inputs. |
 | Mission start refused: no mission executive | T-701 not built yet; the console only checks and prepares until then. |
 | Parameter refused | The node's own answer is shown: range, read-only (driver parameters are read at start), or type. |
@@ -166,9 +168,11 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 | Camera restart fails | The driver's services are `stop_driver` / `start_driver` (depthai_ros_driver_v3); another version: set `camera_stop_service` / `camera_start_service`. |
 | *Manual white balance* refused, or a profile says it left it | depthai declares `rgb.r_whitebalance` only when manual white balance is on at camera start; switching it on later would apply an uninitialised value. To pin white balance from the console: set `r_set_man_whitebalance: true` and `r_whitebalance` in `oak.yaml`, restart the camera. |
 | No brightness / contrast / saturation slider | depthai_ros_driver_v3 has none at runtime. Brightness of the image = exposure (Exposure panel); the display brightness slider changes only what you see. |
-| Video re-encodes although the camera runs H.265 | The reason is under the progress bar: no publisher on `topics.colour_encoded` (check `ros2 topic list | grep ffmpeg`), no keyframe within 3 s, or keyframes without stream headers. |
+| Video says "re-encoded" although the camera runs H.265 | The reason is in the list's tooltip and the `.json`: no publisher on `topics.colour_encoded` (`ros2 topic list | grep ffmpeg`), no keyframe within 3 s, or keyframes without stream headers. The video is still recorded. |
+| Video "camera stream interrupted" | The camera stopped sending (restart, unplug, USB reset); the video keeps its real length with a frozen frame there, and resumes at the next keyframe. The `.json` lists each gap. |
 | Video stays `.h265`, not `.mp4` | `ffmpeg` missing (`sudo apt install ffmpeg`, a package dependency) or the conversion failed (reason in the video's `.json`). VLC plays `.h265`; `ffmpeg -framerate 30 -i x.h265 -c copy x.mp4` converts it. |
 | *Play* shows nothing for a camera video | The browser cannot decode H.265 on that laptop: *Download* and open it in VLC. Re-encoded videos are H.264 and play anywhere. |
+| A button needs several clicks | Fixed (E-023): pull and restart the console, then reload the page (Ctrl+Shift+R). |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 
 ## Design decisions
@@ -209,17 +213,40 @@ candidates, gives one up after 4 s of silence, retries it only when its publishe
 (never on a timer, which would black out a working picture), and moves up as soon as a better
 source appears. The reason is printed under NO CAMERA.
 
-**Camera video: the camera's own H.265 written as it is; re-encode only without it**
+**The console decodes the camera's H.265 itself** (`core/stream_decode.py`, E-025). In the boat
+mode the camera sends only H.265 packets; the console showed a picture only when a separate
+decoder node ran (`viewer:=true` or `decoder:=true`), and black otherwise. Alternatives: keep
+requiring the node (forgotten, black screen); decode in the console's Python with PyAV (new
+dependency, decoding competes with the console's own threads). Chosen: an `ffmpeg` process
+fed the packets through a pipe (no GIL, its own threads, `ffmpeg` already a dependency),
+scaled to 1280 px and 15 fps inside ffmpeg, started at a keyframe with headers, only while a
+page shows the camera; a full queue drops to the next keyframe (never falls behind, never a
+smeared picture); a dead ffmpeg restarts at the next keyframe. `-analyzeduration 0` means "the
+default" (5 s) to ffmpeg: measured 1.7 s to the first frame; `-probesize 32 -analyzeduration 1`
+gives 0.2 s. Cost measured in the sandbox (x86): ~60 % of one core for 1920 x 1200 x 30.
+
+**Camera video: the camera's own H.265, timed as it arrived; re-encode only without it**
 (`core/video.py`). A rosbag of the camera topic is not a video anyone can open. Decoding and
 re-encoding on the Jetson costs several CPU cores at 1920 x 1200 x 30 (the Orin Nano has no
 hardware video encoder) and loses quality twice. The camera already encodes H.265 (20 Mbit/s,
-a keyframe a second): writing its packets to a file costs almost nothing, keeps full
-resolution and rate, and is what the detector sees (D-009). The file starts at a keyframe whose
-stream headers it checks (otherwise it would open on grey smear), is written as it arrives
-(`.h265`, playable if the console dies) and is turned into `.mp4` without re-encoding at the
-end. Without H.265 (`rgb:=raw`), or if the keyframes lack headers, the newest frame is piped at
-a fixed rate to an `ffmpeg` process (libx264, 2 threads, fragmented MP4 that plays when cut
-off), downscaled by default. A video is not a bag: no topics, no replay; for data, record a bag.
+a keyframe a second): its packets are written as they are (full resolution and rate, what the
+detector sees, D-009). How they become an `.mp4` was decided by test (E-026): writing an
+elementary stream and converting it at the end at one frame rate made a camera dropout vanish
+(12 s asked, 8.7 s file); instead the packets go live into `ffmpeg -c copy` with each frame's
+arrival time (`-use_wallclock_as_timestamps`), writing fragmented MP4 (plays if cut off), so a
+dropout stays a frozen frame and the length is right. A backup `.h265` is written beside it and
+used only if that ffmpeg fails. The file starts at a keyframe with its stream headers, and after
+any gap in the stream (camera restart, packets lost while ROS re-discovers it) the recorder
+waits for the next keyframe again: no broken frames. Packets are handled strictly in order (a
+mutually exclusive callback group: the console's shared group is reentrant, and two packets
+handled at once reached the file swapped). Picture and video share one subscription, so a
+recording joins a stream already flowing (first frame 0.7 s after the click with the camera
+view open). In raw mode the driver's image_transport also advertises `image_raw/ffmpeg`, an
+encoder inside the camera driver that starts when someone subscribes: never used (E-024).
+Without H.265 the newest frame is piped at a fixed rate to `ffmpeg` (libx264, 2 threads,
+fragmented MP4), 1280 px / 15 fps. The page has no choices beyond length and label: the method
+follows the camera's mode, and a fallback is information, not an error. A video is not a bag:
+for data, record a bag.
 
 **Missions are files.** The console reads the manifest, renders its typed parameters, runs the
 preflight, and sends one fully resolved `RunMission` goal; the executive (T-701) never parses
@@ -238,6 +265,15 @@ Inferring "device busy" from each process's node list was the alternative; it is
 unrelated starts). One line per device naming the node that holds it is exact. The registry's
 names are tested against the launch files, because the simulator was written from the same
 assumption as the registry and could not catch a wrong name (E-019).
+
+**Panels never rebuild under the operator's hand** (`ui.held`, E-023). Panels that follow the
+boat re-render on state frames (5 Hz). A button replaced between press and release never gets
+the click, and a dropdown replaced while open closes: the first video button lost 3 of 4
+human-speed clicks, and *Take control*, *Abort* and *Start recording* were built the same way.
+So a panel is not rebuilt while a pointer is held inside it or one of its fields has focus;
+controls that change every frame (video countdown, progress bar) are built once and updated
+in place; the header's control button is rebuilt only when control changes hands. Automated
+browser checks press and release with a human gap (150 ms), not an instant click.
 
 **Vanilla ES modules, no build step**: the page loads from the boat with no internet at the
 lake, nothing to compile on the Jetson, readable in five years. Local fonts only (DIN-family
@@ -265,4 +301,7 @@ detection bearings, diagnostics). `test_video.py`: both video paths against a re
 stream cut into per-frame packets like the driver's (joins mid-GOP, starts at a keyframe, 30 fps
 out; keyframes without headers -> re-encode; raw mode; refusals, cancel, no picture, file names),
 and over HTTP against the simulator (lease, one at a time, camera settings in the `.json`,
-Range requests, delete).
+Range requests, delete); a camera dropout mid-recording (resumes at a keyframe, real length,
+no decoder errors) and a live writer that dies (rebuilt from the backup).
+`test_stream_decode.py`: the console's H.265 decoder (from mid-GOP, at the asked rate; killed
+and restarted; overload drops to keyframes; no headers; wrong codec).

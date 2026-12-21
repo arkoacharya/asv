@@ -8,6 +8,24 @@ for (const name of ['append', 'prepend', 'replaceChildren']) {
   Element.prototype[name] = function (...kids) { return orig.apply(this, kids.filter(k => k !== null && k !== undefined && k !== false)); };
 }
 
+// Panels that follow the boat re-render on state frames (5 Hz). A button replaced between the
+// operator pressing and releasing it never receives the click, and a dropdown replaced while
+// open closes. So a panel is not rebuilt while a pointer is held down inside it, or while one
+// of its text fields or dropdowns has focus; it catches up on the next frame.
+let pressed = null, pressedAt = 0;
+document.addEventListener('pointerdown', e => { pressed = e.target; pressedAt = performance.now(); }, true);
+const released = () => setTimeout(() => { pressed = null; }, 0);   // after the click has been dispatched
+document.addEventListener('pointerup', released, true);
+document.addEventListener('pointercancel', released, true);
+
+export function held(el) {
+  if (!el) return false;
+  if (pressed && performance.now() - pressedAt < 5000 && el.contains(pressed)) return true;
+  const a = document.activeElement;
+  return !!(a && a !== document.body && el.contains(a) &&
+    a.matches('select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])'));
+}
+
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
