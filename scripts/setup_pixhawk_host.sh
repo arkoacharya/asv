@@ -4,7 +4,10 @@
 #   sudo ./scripts/setup_pixhawk_host.sh              # dry run: what is there, what it would change
 #   sudo ./scripts/setup_pixhawk_host.sh --install    # do it
 #   sudo ./scripts/setup_pixhawk_host.sh --remove     # remove the network profile and udev rule
-#        ./scripts/setup_pixhawk_host.sh --check      # no sudo: cable, address, ping, MAVLink on the port
+#        ./scripts/setup_pixhawk_host.sh --check      # no sudo: the link in ardupilot_link.yaml
+#                                                     (usb: device, permissions, who holds it;
+#                                                      eth: cable, address, ping, MAVLink on the port)
+#        ./scripts/setup_pixhawk_host.sh --check-eth  # the Ethernet checks, whatever the link
 #
 # --install:
 #   1. adds you to 'dialout' (USB / UART access)
@@ -21,7 +24,7 @@ set -euo pipefail
 
 MODE=${1:---dry-run}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-LINK_YAML="$REPO/src/asv_bringup/config/boat/ardupilot_link.yaml"
+LINK_YAML="${LINK_YAML:-$REPO/src/asv_bringup/config/boat/ardupilot_link.yaml}"
 TEMPLATE="$REPO/src/asv_bringup/udev/99-asv-pixhawk.rules.in"
 RULE=/etc/udev/rules.d/99-asv-pixhawk.rules
 PROFILE=asv-boat-eth
@@ -33,7 +36,14 @@ import sys, yaml
 print(yaml.safe_load(open(sys.argv[1]))['network'][sys.argv[2]])
 EOF
 }
+lnk() {  # lnk <key> <default>: a value of the link section (C-020)
+  python3 - "$LINK_YAML" "$1" "$2" <<'EOF'
+import sys, yaml
+print((yaml.safe_load(open(sys.argv[1])).get('link') or {}).get(sys.argv[2], sys.argv[3]))
+EOF
+}
 JETSON_IP=$(net jetson_ip); PIXHAWK_IP=$(net pixhawk_ip); BITS=$(net netmask_bits); PORT=$(net mavros_port)
+LINK_TYPE=$(lnk type eth); USB_DEV=$(lnk usb_device /dev/asv/pixhawk)
 TOOLS_PORT=$(net tools_port)
 
 say() { printf '%s\n' "$*"; }
@@ -48,7 +58,36 @@ wired_iface() {
   fi
 }
 
+check_usb() {
+  say "== Pixhawk USB check ($USB_DEV; boat link: $LINK_TYPE)"
+  if [[ ! -e "$USB_DEV" ]]; then
+    say "  FAIL  $USB_DEV missing. Plugged in? Data-capable cable? Then: sudo $0 --install (writes the udev rule)"
+    ls -l /dev/serial/by-id/ 2>/dev/null | sed 's/^/        /' | tail -n +2
+    return 1
+  fi
+  local real; real=$(readlink -f "$USB_DEV")
+  say "  PASS  $USB_DEV -> $real"
+  local mode; mode=$(stat -c '%A %G' "$real")
+  [[ "$mode" == *dialout* ]] && say "  PASS  $real $mode" || say "  WARN  $real $mode (expected group dialout)"
+  if [[ -r "$real" && -w "$real" ]]; then say "  PASS  $(id -un) can read and write it"
+  else say "  FAIL  $(id -un) cannot open it: in group dialout? (log out and in after --install)"; fi
+  local p; p=$(udevadm info --query=property --name="$real" 2>/dev/null || true)
+  if grep -q '^ID_MM_DEVICE_IGNORE=1' <<<"$p"; then say "  PASS  ModemManager told to leave it alone"
+  elif systemctl is-active --quiet ModemManager 2>/dev/null; then say "  WARN  ModemManager runs and may probe the port (rule not applied? --install)"
+  else say "  PASS  ModemManager not running"; fi
+  local holders="" fd pid
+  for fd in /proc/[0-9]*/fd/*; do
+    [[ "$(readlink "$fd" 2>/dev/null)" == "$real" ]] || continue
+    pid=${fd#/proc/}; pid=${pid%%/*}
+    holders+="$(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null | cut -c1-70) (pid $pid); "
+  done
+  if [[ -z "$holders" ]]; then say "  INFO  nobody holds it (MAVROS/relay not running): pixhawk_probe opens it directly"
+  elif [[ "$holders" == *pixhawk_relay* || "$holders" == *pixhawk_tools.relay* || "$holders" == *mavros* ]]; then say "  PASS  held by $holders(the one reader; the probe goes through MAVROS)"
+  else say "  WARN  held by $holders(not the relay or MAVROS: a second reader splits the bytes)"; fi
+}
+
 check() {
+  if [[ "$LINK_TYPE" == "usb" ]]; then check_usb; return; fi
   local ifc; ifc=$(wired_iface)
   say "== Pixhawk link check (Jetson $JETSON_IP/$BITS, Pixhawk $PIXHAWK_IP, MAVROS port $PORT, tools port $TOOLS_PORT)"
   if [[ -z "$ifc" ]]; then say "  FAIL  no wired interface found (ETH_IFACE=...)"; return 1; fi
@@ -90,8 +129,10 @@ EOF
 }
 
 if [[ "$MODE" == "--check" ]]; then check; exit 0; fi
+if [[ "$MODE" == "--check-eth" ]]; then LINK_TYPE=eth; check; exit 0; fi
+if [[ "$MODE" == "--check-usb" ]]; then check_usb; exit 0; fi
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo (or use --check)." >&2; exit 1; fi
-case "$MODE" in --dry-run|--install|--remove) ;; *) echo "usage: sudo $0 [--install|--remove] | $0 --check" >&2; exit 2;; esac
+case "$MODE" in --dry-run|--install|--remove) ;; *) echo "usage: sudo $0 [--install|--remove] | $0 --check|--check-usb|--check-eth" >&2; exit 2;; esac
 [[ "$MODE" == "--dry-run" ]] && say "(dry run: nothing is changed; --install to apply)"
 
 IFACE=$(wired_iface)

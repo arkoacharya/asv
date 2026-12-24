@@ -89,13 +89,13 @@ features:
     note: ros2 launch asv_bringup oak.launch.py (E-018 crash open)
   autopilot_link:
     id: T-105
-    title: Pixhawk link (MAVROS allowlist + pixhawk_monitor)
+    title: Pixhawk link (USB via pixhawk_relay, MAVROS allowlist, pixhawk_monitor; C-020)
     layer: drivers
     activation: boot
     managed: false
     nodes: [/pixhawk_monitor]
     status: sim-verified
-    note: ros2 launch asv_bringup mavros.launch.py
+    note: ros2 launch asv_bringup mavros.launch.py (link from ardupilot_link.yaml; USB bench-verified 2026-12-10 probe only)
   lidar_ring:
     id: T-505b
     title: RPLIDAR A2M12 360 deg ring at one height (bench item; X-01, X-02)

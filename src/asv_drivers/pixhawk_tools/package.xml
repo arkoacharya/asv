@@ -18,6 +18,7 @@
   <exec_depend>diagnostic_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-serial</exec_depend>  <!-- pymavlink needs pyserial for USB / UART links -->
   <!-- pymavlink (probe, simulator) is NOT declared: its rosdep key installs with pip, which
        Ubuntu 24.04 refuses (PEP 668) and would break `rosdep install` for the whole repo.
        scripts/setup_pixhawk_host.sh installs it for the user; CI installs it in its own step. -->

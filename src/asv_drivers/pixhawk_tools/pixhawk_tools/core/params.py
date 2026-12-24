@@ -24,6 +24,7 @@ RENAMED_47 = {
     'MAV_OPTIONS': 'SYSID_ENFORCE',   # bit 0 of MAV_OPTIONS == SYSID_ENFORCE 1
 }
 
+LINK_TYPES = ('usb', 'eth', 'serial')
 NET_MIN_VERSION = (4, 5)     # ArduPilot networking framework
 NEW_NAMES_VERSION = (4, 7)
 
@@ -72,6 +73,12 @@ class Baseline:
     settings: List[Setting] = field(default_factory=list)
     hazards: List[Hazard] = field(default_factory=list)
     serial_device_param: str = 'SERIAL2'
+    # The link the boat uses (section `link:` of the YAML; C-020): usb | eth | serial
+    link_type: str = 'eth'
+    usb_device: str = '/dev/asv/pixhawk'
+    serial_device: str = '/dev/ttyTHS1'
+    serial_baud: int = 921600
+    mavros_tools_port: int = 14561   # MAVROS GCS endpoint on 127.0.0.1 for the probe (usb/serial links)
 
     def for_transport(self, transport: str) -> List[Setting]:
         t = 'eth' if transport in ('eth', 'udp') else transport
@@ -91,6 +98,14 @@ def baseline_from_dict(d: Dict[str, Any]) -> Baseline:
     b = Baseline(pixhawk_ip=net['pixhawk_ip'], jetson_ip=net['jetson_ip'],
                  netmask_bits=int(net.get('netmask_bits', 24)), mavros_port=int(net['mavros_port']),
                  tools_port=int(net['tools_port']))
+    link = d.get('link', {}) or {}
+    b.link_type = str(link.get('type', 'eth'))
+    if b.link_type not in LINK_TYPES:
+        raise ValueError("link.type must be one of %s, not '%s'" % ('/'.join(LINK_TYPES), b.link_type))
+    b.usb_device = str(link.get('usb_device', b.usb_device))
+    b.serial_device = str(link.get('serial_device', b.serial_device))
+    b.serial_baud = int(link.get('serial_baud', b.serial_baud))
+    b.mavros_tools_port = int(link.get('mavros_tools_port', b.mavros_tools_port))
     if ipaddress.IPv4Network('%s/%d' % (b.pixhawk_ip, b.netmask_bits), strict=False) != \
             ipaddress.IPv4Network('%s/%d' % (b.jetson_ip, b.netmask_bits), strict=False):
         raise ValueError('pixhawk_ip %s and jetson_ip %s are not on one /%d subnet'
@@ -119,6 +134,9 @@ def baseline_from_dict(d: Dict[str, Any]) -> Baseline:
     ]
     b.settings += _ip_settings('NET_P2_IP', '0.0.0.0', 'server: listen on the Pixhawk address',
                                requires='NET_P2_TYPE')
+    b.settings += [
+        S('SERIAL0_PROTOCOL', 2, True, 'USB port speaks MAVLink2 (ArduPilot default)', transport='usb'),
+    ]
     gcs = int(ids.get('jetson_sysid', 245))
     b.settings += [
         S('MAV_SYSID', int(ids.get('vehicle_sysid', 1)), False, 'vehicle system id', transport='all'),

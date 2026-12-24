@@ -40,11 +40,14 @@ class Sim:
         self.p2 = free_port(socket.SOCK_DGRAM)
         self.state = str(tmp_path / 'sim_state.json')
         self.baseline = BASELINE
-        if linked and os.path.exists(BASELINE):
+        self.pty = str(tmp_path / 'fake_pixhawk') if '@pty' in args else None
+        if (linked or self.pty) and os.path.exists(BASELINE):
             import yaml
             with open(BASELINE) as f:
                 d = yaml.safe_load(f)
             d['network'].update(mavros_port=self.p1, tools_port=self.p2)
+            if self.pty:
+                d['link'].update(type='usb', usb_device=self.pty)
             self.baseline = str(tmp_path / 'link.yaml')
             with open(self.baseline, 'w') as f:
                 yaml.safe_dump(d, f)
@@ -52,7 +55,7 @@ class Sim:
                '--state', self.state]
         if linked:
             cmd += ['--preset', 'linked', '--param', 'NET_P1_PORT=%d' % self.p1, '--param', 'NET_P2_PORT=%d' % self.p2]
-        cmd += list(args)
+        cmd += [str(tmp_path / 'fake_pixhawk') if x == '@pty' else x for x in args]
         env = dict(os.environ, PYTHONPATH=PKG + os.pathsep + os.environ.get('PYTHONPATH', ''))
         self.proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         time.sleep(1.2)
@@ -65,12 +68,15 @@ class Sim:
             self.proc.kill()
 
 
-def run_probe(tmp_path, url, *extra, transport='usb', baseline=BASELINE):
+def run_probe(tmp_path, url, *extra, transport='usb', baseline=BASELINE, link='eth'):
     if not os.path.exists(BASELINE):
         pytest.skip('asv_bringup sources not next to pixhawk_tools')
     out = str(tmp_path / 'probe.json')
-    rc = probe.main(['--url', url, '--transport', transport, '--baseline', baseline, '--seconds', '2',
-                     '--json', out, '--timeout', '5'] + list(extra))
+    args = ['--transport', transport, '--baseline', baseline, '--seconds', '2', '--json', out, '--timeout', '5',
+            '--link', link] + list(extra)
+    if url:
+        args = ['--url', url] + args
+    rc = probe.main(args)
     with open(out) as f:
         d = json.load(f)
     checks = {c['name']: c for c in d['checks']}
@@ -178,3 +184,43 @@ def test_nothing_answers(tmp_path):
     rc = probe.main(['--url', 'udpout:127.0.0.1:%d' % free_port(socket.SOCK_DGRAM), '--baseline', BASELINE,
                      '--timeout', '1.5'])
     assert rc == 2
+
+
+# --------------------------------------------------------------------------- USB link (C-020)
+def test_usb_link_over_a_tty(tmp_path, sim_factory):
+    """The boat link as configured (link.type usb): the probe finds the device from the
+    baseline, nobody holds it, it opens it directly; USB-only settings checked."""
+    s = sim_factory('--pty', '@pty', linked=True)
+    rc, c, f = run_probe(tmp_path, None, transport='auto', baseline=s.baseline, link='usb')
+    assert rc == 0, c
+    assert f['transport'] == 'usb' and f['url'] == s.pty
+    assert c['param SERIAL0_PROTOCOL']['level'] == 'PASS' and 'param NET_ENABLE' not in c
+    assert c['override handshake']['level'] == 'PASS' and c['packet loss']['level'] == 'PASS'
+
+
+def test_usb_link_refuses_a_held_device(tmp_path, sim_factory):
+    s = sim_factory('--pty', '@pty', linked=True)
+    holder = subprocess.Popen(['sleep', '30'], stdin=open(s.pty, 'rb'))
+    try:
+        time.sleep(0.3)
+        rc = probe.main(['--baseline', s.baseline, '--link', 'usb', '--timeout', '2'])
+        assert rc == 2                                   # refused before touching the port
+    finally:
+        holder.kill()
+
+
+def test_usb_unplug_and_replug(tmp_path, sim_factory):
+    """Pulling the cable removes the device; after the replug it is back under the same name
+    (udev symlink), and a fresh connection gets heartbeats again."""
+    from pixhawk_tools.mavio import MavIO
+    s = sim_factory('--pty', '@pty', '--unplug-at', '2.5', '--replug-after', '2', linked=True)
+    io = MavIO(s.pty, 115200)
+    assert io.wait_heartbeat(3)
+    io.close()
+    time.sleep(2.0)                                       # inside the unplugged window
+    assert not os.path.exists(s.pty)
+    time.sleep(2.5)
+    assert os.path.exists(s.pty)                         # same name again (the kernel may reuse the tty)
+    io = MavIO(s.pty, 115200)
+    assert io.wait_heartbeat(3)
+    io.close()

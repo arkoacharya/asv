@@ -4,7 +4,7 @@ Pixhawk V6X link (T-105): bench probe, link monitor and simulator around MAVROS 
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| sim-verified (simulator + ArduPilot Rover 4.7.2 SITL); bench next | 1 (link), 2 (gate uses it) | T-105 | Python | monitor: own process; MAVROS: own process (respawned) |
+| USB probe bench-verified (2026-12-10); MAVROS over USB via relay sim-verified | 1 (link), 2 (gate uses it) | T-105 | Python | monitor, relay, MAVROS: one process each (relay and MAVROS respawned) |
 
 Status ladder (docs/conventions.md): planned -> skeleton -> implemented -> sim-verified ->
 bench-verified -> water-verified. Only bench-verified or better runs in the boat launch.
@@ -24,9 +24,12 @@ hardware. Bring-up, wiring, troubleshooting and the argued design: `docs/sensors
 | --- | --- | --- |
 | `core/` | ROS-free, pymavlink-free | IDs (C-018), message plan + request policy, link baseline + 4.6/4.7 names + hazard checks, rate/loss/reboot meters, override-handshake logic, monitor decisions |
 | `mavio.py` | pymavlink wrapper | one connection, meters on every packet, params with PARAM_ERROR handling, commands with retries |
-| `pixhawk_probe` | CLI | bench test; `--apply-link-params [--reboot]` writes the baseline (disarmed only) |
+| `pixhawk_probe` | CLI | bench test; `--apply-link-params [--reboot]` writes the baseline (disarmed only); on USB goes through MAVROS's tools endpoint (127.0.0.1:14561) when MAVROS holds the port |
+| `core/framing.py` | ROS-free | cuts a byte stream into whole MAVLink v1/v2 frames (resyncs on junk) |
+| `devices.py` | ROS-free | who holds a tty (`/proc/*/fd`): one tty, one reader |
+| `pixhawk_relay` | CLI, no ROS | USB/UART link (C-020): exclusive open, frames to MAVROS over UDP 127.0.0.1:14555 <-> 14556, reopens 0.2 s after the device returns (E-030) |
 | `pixhawk_monitor` | node, 1 Hz | `/pixhawk/status` (`AutopilotStatus`), `/diagnostics`; re-requests messages below 60 % of plan |
-| `pixhawk_sim` | CLI | ArduPilot-like link: USB + network ports, hidden NET_ trees, reboots, overrides, faults |
+| `pixhawk_sim` | CLI | ArduPilot-like link: USB (`--pty`, with `--unplug-at`) + network ports, hidden NET_ trees, reboots, overrides, faults |
 | `test/sitl_compare.py` | manual | the probe scenarios against real SITL |
 
 ## Interfaces
@@ -38,8 +41,9 @@ Calls: `/mavros/set_message_interval`. Publishes: `/pixhawk/status`, `/diagnosti
 
 ## Parameters and config
 
-- `asv_bringup/config/boat/ardupilot_link.yaml`: addresses, ports, IDs, override timeout,
-  hazard checks (probe, launch file and host script all read it).
+- `asv_bringup/config/boat/ardupilot_link.yaml`: link type (`link.type: usb|eth|serial`),
+  devices, relay ports, tools port, addresses, IDs, override timeout, hazard checks (probe,
+  launch file and host script all read it).
 - `asv_bringup/config/boat/pixhawk.yaml`: monitor (`low_fraction`, `stale_after_s`,
   `override_switch_channel`, warn levels).
 - `asv_bringup/config/boat/mavros.yaml`: MAVROS IDs, plugin allowlist, timesync.
@@ -49,14 +53,18 @@ Calls: `/mavros/set_message_interval`. Publishes: `/pixhawk/status`, `/diagnosti
 MAVROS from apt (rosdep). **pymavlink** for the probe and simulator is not a rosdep
 dependency (its key installs with pip, which Ubuntu 24.04 refuses, and it would break
 `rosdep install` for the whole repo): `scripts/setup_pixhawk_host.sh --install` installs it
-for the user; CI installs it in its own step. The monitor needs no pymavlink.
+for the user; CI installs it in its own step. The monitor and the relay need no pymavlink. pyserial (`python3-serial`, rosdep) for any
+serial/USB URL in pymavlink.
 
 ## Tests
 
 `test_core.py` (22): names by firmware, baseline expansion, compare (hidden trees, reboot
 pending, SITL), hazards, channel choice, packets, switch thresholds, refusal reasons, plan
 load, request backoff, meters, monitor decisions (requests, reboot, warnings, no receiver).
-`test_sim_probe.py` (11, needs pymavlink): factory board configured over USB with reboots,
+`test_relay.py` (5): frame lengths, resync on junk, passes both ways, drops strangers, reopens
+within ~0.5 s of a replug. `test_devices.py` (3): holder detection, MAVROS/relay recognised.
+`test_sim_probe.py` (14, needs pymavlink): USB over a pty (direct), refuses a held tty,
+unplug/replug; factory board configured over USB with reboots,
 linked board over the tools port, wrong GCS id, switch low, switch on the test channel, no
 receiver, `RC_OVERRIDE_TIME 0`, firmware 4.6 names, firmware 4.4 (no networking), lossy link,
 nothing answering.
@@ -65,16 +73,18 @@ nothing answering.
 
 - [x] Probe PASS against the simulator and ArduPilot Rover 4.7.2 SITL (sandbox, 2026-11-30)
 - [x] MAVROS + monitor STREAMING against SITL; FCU reboot recovered (simulator)
-- [ ] Bench: docs/sensors/pixhawk.md steps 1-7 on the real V6X
+- [x] Bench: probe over USB on our V6X, link params applied, override handshake PASS (2026-12-10)
+- [x] MAVROS over USB via the relay: 12 s unplug recovered at replug (simulator pty, 2026-12-21)
+- [ ] Bench: docs/sensors/pixhawk.md USB steps U0-U6 on the real V6X
 - [ ] Boat: link through a 10-minute run with 0 loss; RC takeover seen in `/pixhawk/status`
 
 ## Design decisions
 
-In `docs/sensors/pixhawk.md` ("Design decisions"): Ethernet/UDP with a serial fallback;
+In `docs/sensors/pixhawk.md` ("Design decisions"): USB through a relay for now (C-020, vs MAVROS on the tty, mavlink-router, a restart watchdog); Ethernet/UDP as the target (D-020);
 MAVROS with an allowlist (no param/ftp/waypoint/setpoint plugins); the Jetson as the only GCS
 id; message rates owned by the monitor; monitor off the control path; simulator vs SITL.
 
 ## Links
 
-- Plan, decisions and status: `PROJECT_MEMORY.md` (T-105, D-020, C-018, E-020, E-021)
+- Plan, decisions and status: `PROJECT_MEMORY.md` (T-105, D-020, C-018, C-020, E-020, E-021, E-030)
 - Architecture: `docs/architecture/ARCHITECTURE.md` (Pixhawk row, actuation, safety layer 2)
