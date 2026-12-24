@@ -14,3 +14,8 @@ float32 remaining             # along-path distance to the goal [m]
 float32 cross_track           # signed cross-track error, left + [m]
 float32 speed_ref             # along-track speed commanded [m/s]
 float32 position_error        # HOLD: distance to the hold point [m]
+# hold margin (T-412), HOLD with position only
+float32 margin                # radius the boat should stay inside [m]
+bool inside_margin
+bool overpowered              # outside and not closing in: the push is stronger than the thrust
+float32 max_excursion         # largest low-passed distance from the hold point since the hold began [m]

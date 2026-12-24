@@ -296,7 +296,8 @@ class DPController:
             p_lf, v_lf = p, v_w
             self.wf.reset()
         else:
-            a_lf = R @ ((tau_applied[:2] - D[:2] * (R.T @ self.v_lf) + self.d_hat[:2]) / M[:2])
+            nu_prev = R.T @ self.v_lf               # one drag model everywhere (E-033)
+            a_lf = R @ ((tau_applied[:2] - (D[:2] + Dq[:2] * np.abs(nu_prev)) * nu_prev + self.d_hat[:2]) / M[:2])
             p_lf, v_lf = self.wf.step(p, v_w, a_lf, dt)
         self.p_lf, self.v_lf = p_lf, v_lf
 
@@ -352,7 +353,12 @@ class DPController:
             self.dob.y[:2], self.dob.dy[:2] = Q @ self.dob.y[:2], Q @ self.dob.dy[:2]
             self.dob_in_world = world
         if accel_body is not None:
-            resid[:2] = M[:2] * np.asarray(accel_body)[:2] - tau_applied[:2] + D[:2] * nu
+            # same drag model as the feed-forward (linear + quadratic), on the wave-filtered velocity:
+            # with linear drag only the observer took quadratic drag for an outside push (boat 20-30 %
+            # fast); on the raw velocity the waves' orbital motion inflates |v|v (10 % slow) (E-033)
+            nu_d = R.T @ v_lf
+            resid[:2] = (M[:2] * np.asarray(accel_body)[:2] - tau_applied[:2]
+                         + (D[:2] + Dq[:2] * np.abs(nu_d)) * nu_d)
             if world:
                 resid[:2] = R @ resid[:2]
         else:                                       # degraded: no accelerometer, observer holds

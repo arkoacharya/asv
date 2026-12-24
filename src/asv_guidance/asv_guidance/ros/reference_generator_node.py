@@ -26,10 +26,14 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
-from asv_system.ros.events import WARN
-from asv_system.ros.feature_node import FAILED, OK, FeatureNode
+from asv_system.ros.events import ERROR, INFO, WARN
+from asv_system.ros.feature_node import DEGRADED, FAILED, OK, FeatureNode
 
 from ..core.reference import LOCKED, GuidanceConfig, Nav, ReferenceGenerator
+
+# hold margin events (T-412): leaving the margin is worth a look, being overpowered needs a decision
+EVENT_SEVERITY = {'hold.left_margin': WARN, 'hold.overpowered': ERROR, 'hold.regaining': WARN,
+                  'hold.reanchored': ERROR}
 
 SENSOR_QOS = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT)
 
@@ -111,8 +115,12 @@ class ReferenceGeneratorNode(FeatureNode):
             ref, st = self.gen.step(nav, t, 1.0 / self.rate)
             self.st, self.nav = st, nav
         for kind, msg in st.events:
-            self.events(kind, msg, task=self.goal_id)
-        self.report(OK, st.mode.lower() + (' locked' if st.lock == LOCKED else ''))
+            self.events(kind, msg, task=self.goal_id, severity=EVENT_SEVERITY.get(kind, INFO))
+        if st.overpowered:
+            self.report(DEGRADED, f'hold overpowered: {st.position_error:.1f} m out of a {st.margin:.1f} m margin')
+        else:
+            self.report(OK, st.mode.lower() + (' locked' if st.lock == LOCKED else '')
+                        + ('' if st.inside_margin else ' recovering'))
         if ref is not None:
             m = Reference()
             m.header.stamp = self.get_clock().now().to_msg()
@@ -131,6 +139,8 @@ class ReferenceGeneratorNode(FeatureNode):
             g.heading_lock, g.lock_heading, g.lock_reason = st.lock, st.lock_heading, st.lock_reason
             g.segment, g.progress, g.remaining = st.segment, st.progress, st.remaining
             g.cross_track, g.speed_ref, g.position_error = st.cross_track, st.speed_ref, st.position_error
+            g.margin, g.inside_margin, g.overpowered = st.margin, st.inside_margin, st.overpowered
+            g.max_excursion = st.max_excursion
             self.status_pub.publish(g)
 
     def _begin(self, kind: str) -> int:
@@ -181,7 +191,7 @@ class ReferenceGeneratorNode(FeatureNode):
                 x, y, psi = nav.x, nav.y, nav.psi
             else:
                 x, y, psi = g.pose.x, g.pose.y, g.pose.theta
-            self.gen.hold(x, y, psi, wave_filter=g.wave_filter, heading_lock=g.heading_lock,
+            self.gen.hold(x, y, psi, wave_filter=g.wave_filter, heading_lock=g.heading_lock, margin=g.margin_m,
                           hold_position=g.hold_position,
                           hold_heading=g.hold_heading)
         what = ' and '.join(w for w, on in ((f'position ({x:.2f}, {y:.2f})', g.hold_position),
@@ -193,12 +203,18 @@ class ReferenceGeneratorNode(FeatureNode):
             f.position_error, f.heading_error = st.position_error, st.heading_error
             f.heading_locked = st.lock == LOCKED
             f.elapsed_s = 0.0
+            f.inside_margin, f.overpowered = st.inside_margin, st.overpowered
+            last['st'] = st
             return f
+        last = {}
         outcome, s = self._goal_loop(gh, gen_no, fb, g.duration_s)
         res = HoldPosition.Result()
         n = max(1, s['n'])
         res.position_rms, res.heading_rms = math.sqrt(s['e2'] / n), math.sqrt(s['h2'] / n)
         res.time_locked_s = s['locked']
+        st = last.get('st')
+        if st is not None:
+            res.max_excursion, res.time_outside_s, res.excursions = st.max_excursion, st.time_outside, st.excursions
         res.message = outcome
         return self._finish(gh, outcome, res)
 

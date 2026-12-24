@@ -15,3 +15,13 @@
     speed: 0.8                    # m/s default transit speed
     lock_enabled: true            # heading lock F-41
     lock_min_s: 10.0              # lock only if the heading will hold for >= 10 s
+
+/guidance/auto_hold:
+  ros__parameters:
+    # T-412: OFF on the boat until the actuator gate (T-203) publishes /control/autonomy_engaged.
+    # It must never take the boat while the pilot holds the takeover switch.
+    enabled: false
+    engage_source: topic
+    engage_topic: /control/autonomy_engaged
+    idle_s: 1.0
+    margin: 0.0                   # 0 = the reference generator's hold_margin (1.0 m)

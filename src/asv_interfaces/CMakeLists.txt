@@ -29,6 +29,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrackedObjectArray.msg"
   "msg/ControlCommand.msg"
   "msg/GuidanceStatus.msg"
+  "msg/AutoHoldStatus.msg"
   "srv/AcquireFeatures.srv"
   "srv/RenewLease.srv"
   "srv/ReleaseFeatures.srv"

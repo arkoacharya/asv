@@ -341,3 +341,132 @@ def test_turning_state_is_only_reached_from_a_lock():
     log = run(gen, boat, 20.0)
     assert TURNING not in lock_states(log)
     assert all(r.heading_mode == HEADING_HOLD for _, r, _ in log if r is not None)
+
+
+# ---------------------------------------------------------------------------- hold margin (T-412)
+
+def _offset(profile):
+    """Disturbance that puts the ideal boat profile(t) metres east of the hold point (0, 0)."""
+    def d(b, t):
+        b.x, b.y = profile(t), 0.0
+    return d
+
+
+def test_push_out_of_the_margin_and_back_gives_both_events_and_stats():
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0)                                  # default margin 1.0 m
+
+    def prof(t):                                             # 0 -> 2 m in 1 s, back to 0 over 4 s
+        if t < 5:
+            return 0.0
+        if t < 6:
+            return 2.0 * (t - 5)
+        return max(0.0, 2.0 - 0.5 * (t - 6))
+    log = run(gen, boat, 20.0, disturb=_offset(prof))
+    kinds_ = [k for _, k, _ in events(log) if k.startswith('hold.')]
+    assert kinds_ == ['hold.left_margin', 'hold.recovered']
+    t_out = events(log, 'hold.left_margin')[0][0]
+    t_in = events(log, 'hold.recovered')[0][0]
+    assert 5.0 < t_out < 6.5 and t_in > 8.0
+    st = log[-1][2]
+    assert st.inside_margin and not st.overpowered and st.excursions == 1
+    assert 1.3 < st.max_excursion < 2.0                       # low-passed: below the 2 m raw peak
+    assert st.time_outside == pytest.approx(t_in - t_out, abs=0.05)
+    assert any(not s.inside_margin for t, _, s in log if t_out < t < t_in)
+
+
+def test_wave_orbit_inside_the_margin_is_not_an_excursion():
+    """A hull riding 0.6 m (amplitude) orbits at 1.6 s is not being pushed out of a 0.5 m margin."""
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0, margin=0.5)
+    log = run(gen, boat, 30.0, disturb=_offset(lambda t: 0.6 * math.sin(2 * math.pi * t / 1.6)))
+    assert not events(log, 'hold.left_margin')
+    assert log[-1][2].margin == 0.5 and log[-1][2].excursions == 0
+
+
+def test_a_push_stronger_than_the_thrust_is_reported_as_overpowered():
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0)
+
+    def prof(t):                                             # drifts away at 0.1 m/s from 2 s to 30 s,
+        if t < 2:                                            # then comes back at 0.3 m/s
+            return 0.0
+        if t < 30:
+            return 0.1 * (t - 2)
+        return max(0.0, 2.8 - 0.3 * (t - 30))
+    log = run(gen, boat, 45.0, disturb=_offset(prof))
+    kinds_ = [k for _, k, _ in events(log) if k.startswith('hold.')]
+    assert kinds_ == ['hold.left_margin', 'hold.overpowered', 'hold.regaining', 'hold.recovered']
+    t_out = events(log, 'hold.left_margin')[0][0]
+    t_over = events(log, 'hold.overpowered')[0][0]
+    assert t_over == pytest.approx(t_out + gen.c.overpowered_s, abs=0.1)
+    assert any(s.overpowered for _, _, s in log)
+    assert not log[-1][2].overpowered
+
+
+def test_a_slow_but_steady_recovery_is_not_overpowered():
+    """Back from 3 m at 0.05 m/s (0.5 m per 10 s): slow, but closing in, so never 'overpowered'."""
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0)
+    log = run(gen, boat, 70.0, disturb=_offset(lambda t: 3.0 if t < 3 else max(0.0, 3.0 - 0.05 * (t - 3))))
+    assert not events(log, 'hold.overpowered')
+    assert events(log, 'hold.recovered')
+
+
+def test_a_very_big_push_is_not_overpowered_while_it_comes_back():
+    """Pushed 8 m away over 4 s, then back at 0.6 m/s: more than 10 s outside, closing all the time."""
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0)
+
+    def prof(t):
+        if t < 2:
+            return 0.0
+        if t < 6:
+            return 2.0 * (t - 2)
+        return max(0.0, 8.0 - 0.6 * (t - 6))
+    log = run(gen, boat, 30.0, disturb=_offset(prof))
+    assert not events(log, 'hold.overpowered')
+    rec = events(log, 'hold.recovered')
+    assert rec and 'farthest 7.' in rec[0][2]
+
+
+def test_margin_only_applies_to_a_position_hold():
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0, hold_position=False)
+    log = run(gen, boat, 10.0, disturb=_offset(lambda t: 0.5 * t))   # drifts 5 m: allowed
+    assert not [k for _, k, _ in events(log) if k.startswith('hold.')]
+    assert log[-1][2].inside_margin
+
+
+def test_position_only_hold_has_a_margin_too():
+    gen, boat = ReferenceGenerator(), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0, hold_heading=False, margin=0.4)
+    log = run(gen, boat, 10.0, disturb=_offset(lambda t: 0.0 if t < 3 else 0.8))
+    assert events(log, 'hold.left_margin')
+
+
+def test_pushed_beyond_the_return_limit_holds_where_the_push_ended():
+    gen, boat = ReferenceGenerator(GuidanceConfig(hold_return_limit=5.0)), IdealBoat()
+    gen.hold(0.0, 0.0, 0.0)
+
+    def prof(t):                                             # carried 8 m, drifts back 1 m, stops there
+        if t < 2:
+            return 0.0
+        if t < 10:
+            return t - 2
+        return max(7.0, 8.0 - 0.5 * (t - 10))
+    log = run(gen, boat, 20.0, disturb=_offset(prof))
+    re = events(log, 'hold.reanchored')
+    assert len(re) == 1 and 14.5 < re[0][0] < 16.5   # 1 s after the low-passed peak, then 4 s braking
+    t_re = re[0][0]
+    after = [r for t, r, _ in log if t > t_re + 0.1]
+    assert after and all(r.x == pytest.approx(after[0].x) for r in after)   # one new anchor
+    assert 6.5 < after[0].x <= 8.0
+    assert log[-1][2].inside_margin and log[-1][2].excursions == 1
+
+
+def test_hold_reference_carries_the_return_speed_limit():
+    gen = ReferenceGenerator()
+    gen.hold(0.0, 0.0, 0.0)
+    ref, _ = gen.step(Nav(3.0, 0.0, 0.0), 0.0, DT)
+    assert ref.max_speed == pytest.approx(gen.c.hold_return_speed)

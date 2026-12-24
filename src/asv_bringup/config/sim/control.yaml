@@ -22,3 +22,10 @@
     sea.yaw_moment: 3.0           # steady yaw moment [N m] (windage)
     sea.wind_force: 6.0
     start_pose: [0.0, 0.0, 0.0]
+
+/guidance/auto_hold:
+  ros__parameters:
+    enabled: true                 # T-412: hold station whenever no task moves the boat
+    engage_source: always         # sim: no actuator gate, the boat may always move
+    idle_s: 1.0
+    margin: 0.0

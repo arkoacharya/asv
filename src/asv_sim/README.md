@@ -46,11 +46,14 @@ table; one test checks each command axis moves the hull the right way.
 
 ## Tests
 
-`test/test_closed_loop.py` (12): each axis moves the hull the right way; free drift follows the
+`test/test_closed_loop.py` (18): each axis moves the hull the right way; free drift follows the
 current; hold in waves meets 0.3 m / 3 deg and locks at 10 s; 40 N push recovered; a yaw push
 breaks and relocks the lock; each hold alone; an odometry jump moves the boat gently; a heading
-hand-over ramp keeps the lock; a 20 m square gives the exact lock sequence within 0.3 m; the lock
-steadies the heading under re-planning. Margins: over 6 seeds hold 0.11-0.15 m and 0.5-0.8 deg,
+hand-over ramp keeps the lock; a 150 N shove leaves the 1 m margin and is back in ~5 s; a push
+stronger than the thrust is reported overpowered and re-anchored, or with no return limit comes
+back at the return speed; transit speed equals the commanded speed with a mismatched hull (E-033);
+a 20 m square gives the exact lock sequence within 0.3 m; the lock steadies the heading under
+re-planning. Pushes take an optional duration: `pushes=[(t, fx, fy, n, duration_s)]`. Margins: over 6 seeds hold 0.11-0.15 m and 0.5-0.8 deg,
 square 0.11-0.14 m.
 
 ## Exit criteria

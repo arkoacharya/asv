@@ -216,6 +216,18 @@ features:
     status: sim-verified           # 2026-12-24: unit, closed loop and sim_e2e.py (asv_guidance/README.md)
     resources: {cpu_cores: 0.1}
     note: heading lock (F-41) is automatic inside it; parameter lock_enabled, or per goal
+  auto_hold:
+    id: T-412
+    title: auto-hold - holds station whenever the boat should be still and no task moves it
+    layer: guidance
+    activation: boot               # always deciding; it leases station_keep itself, as holder auto_hold
+    nodes: [/guidance/auto_hold]
+    requires: []
+    motion: false                  # moves the boat only through its station_keep lease
+    status: sim-verified           # 2026-12-24: test_auto_hold.py + sim_e2e.py (asv_guidance/README.md)
+    resources: {cpu_cores: 0.02}
+    note: yields to any task holding a motion feature and resumes after; enable service and task auto-hold;
+      off on the boat until the actuator gate (T-203) publishes /control/autonomy_engaged
   setpoint_bridge:
     id: T-408
     title: rate-limited map -> odom conversion of goals (GNSS jumps never kick the boat)

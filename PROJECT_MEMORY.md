@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-24 (Claude, feature-integration chat: position hold + heading lock sim-verified on branch `feat/F-01-hold-heading-lock`, not merged (F-01, F-41, T-403..T-407, D-023..D-025, C-021)); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-24 evening (Claude, feature-integration chat: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,6 +121,13 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Auto-hold and hold margin (T-412, 2026-12-24 evening, same branch, not merged).** The boat now
+  holds station by itself whenever it should be still and no task moves it (`/guidance/auto_hold`,
+  boot feature; yields to any task with a motion feature, resumes after; `task auto-hold on|off`).
+  Every position hold has a margin (1 m default) with events for leaving, coming back, being
+  overpowered and re-anchoring beyond 10 m (D-026). Found and fixed a controller bug: transits
+  ran 20-30 % fast (E-033). Sim: guidance 41 tests, sim 18, control 15; `sim_e2e.py` 24 checks
+  pass. On the boat auto-hold is off until the actuator gate (T-203) says "engaged".
 - **Position hold and heading lock (F-01, F-41, 2026-12-24, feature-integration chat), branch
   `feat/F-01-hold-heading-lock`, not merged (Apon merges).** `asv_control` (DP controller, Python,
   D-023), `asv_guidance` (reference generator, hold and path actions, heading lock, `task` CLI) and
@@ -302,6 +309,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | T-408 | Setpoint bridge (rate-limited map -> odom) | `asv_guidance` | todo | |
 | T-409 | Landmark-relative pose | `asv_guidance` | todo | |
 | T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
+| T-412 | Auto-hold: station keeping whenever the boat should be still; hold margin, overpowered and re-anchor reports | `asv_guidance` (`/guidance/auto_hold`, reference generator) | doing: sim-verified 2026-12-24 (branch `feat/F-01-hold-heading-lock`); boat needs T-203 | D-026, E-033, Q-028 |
 | T-411 | `sysid` tool | `asv_tools` | todo | |
 
 ### Phase 5: see
@@ -528,8 +536,26 @@ tight band throughout (measured: wave spikes reset the history; the ROS run miss
 3; with hysteresis 16/16 seeds lock at 10.0 s). Heading gains kpsi 1.5 -> 2.4, kr 4 -> 5; the
 lock profile equals the normal one (lock_*_scale 1.0, lock_ki 0): the study found no gain from
 stiffer locked gains and a worse worst case with an integral. The lock's value is the frozen
-reference under re-planning (yaw-rate RMS -25 to -50 %). Study: `tools/studies/heading_lock/`;
+reference under re-planning (yaw-rate RMS -45 to -50 %, after E-033). Study: `tools/studies/heading_lock/`;
 design: `src/asv_guidance/README.md`.
+
+### D-026 · Auto-hold and the hold margin (T-412)
+2026-12-24 (feature-integration chat; Apon: hold "autonomously (and also manually) selected whenever
+this feature can help, specifically during station-keeping ... stay within the margin and recover
+position if pushed a lot"). Auto-hold is a boot feature (`/guidance/auto_hold`) that leases
+station_keep as holder `auto_hold` when it is enabled, autonomy is engaged, odometry is fresh and
+no other holder has a motion feature for 1 s, and steps aside (cancel, release) the moment one does,
+or a goal runs that is not its own. Alternatives: only the BT executive decides (T-701: does not
+exist; every tree would have to cover every pause), the feature manager leases a default skill
+(policy inside the mechanism; cannot tell "no task" from "a task that does not move"). Chosen: the
+boot feature as a safety net under the executive. Margin: radius per hold (1.0 m default, TEAM),
+decided on a 1 s low-passed distance (wave orbits are not pushes) with 0.2 m hysteresis; overpowered
+= outside and not closing in by 0.2 m for 10 s (window follows the peak); way back limited to
+0.8 m/s (the observer still cancels the push in full); beyond 10 m the hold re-anchors where the
+push ended instead of crossing a course blind (no collision guard yet, T-205), after braking 4 s
+so the observer forgets the ended push (re-anchoring earlier fired repeatedly or overshot 1.8 m;
+tested). On the boat: `enabled: false`, engage from `/control/autonomy_engaged` (the gate, T-203),
+so a takeover always wins. Design: `src/asv_guidance/README.md`.
 
 ## 8. Plan changes
 
@@ -716,6 +742,28 @@ the gate (T-203), the Pixhawk simulator (conflict 1, not yet changed: `pixhawk_t
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-24 (evening) · T-412: auto-hold and hold margin; E-033 controller speed bug (Claude, feature-integration chat)
+- Apon: hold "autonomously (and also manually) selected whenever this feature can help,
+  specifically during station-keeping ... stay within the margin and recover position if pushed a
+  lot"; tell what to do, whether it is ready, and do what is needed.
+- Verdict given first: holding and recovery worked in sim (150 N shove, 3.4 m, back in ~8 s), but
+  nothing selected it by itself, there was no margin, and manual selection was the terminal only.
+- Built: hold margin in the reference generator (events left_margin / recovered / overpowered /
+  regaining / reanchored; action and status fields; `task hold --margin`), return speed limit
+  0.8 m/s, return limit 10 m with brake-then-anchor (D-026); auto-hold policy (ROS-free) + boot
+  feature `/guidance/auto_hold` + `AutoHoldStatus` + `~/enable` + `task auto-hold on|off|status`;
+  registry row `auto_hold` (T-412); configs (sim on, boat off until T-203); launch arg
+  `auto_hold:=`.
+- Found: E-033 (transits 20-30 % fast; fixed, regression test under hull mismatch); re-anchoring
+  rules failed twice before the current one (see D-026); orphaned sim stacks in the sandbox
+  (pitfall 35) failed a run for no code reason.
+- Verified (sandbox): control 15, guidance 41, sim 18 tests; asv_system 26; `sim_e2e.py` 24 checks, 2 runs in a row,
+  PASS (auto-hold at start, shove out of the margin and back, yields to a task and resumes, off/on,
+  then all earlier checks with auto-hold off); seed sweeps (margin events 8/8, speed exact under
+  mismatch); heading-lock study rerun (tables updated, conclusions unchanged).
+- Left: auto-hold on the boat needs T-203 (section 13); Q-028 (manual switch on the transmitter or
+  console); planned obstacle-aware return from a re-anchor (planner + collision guard T-205).
 
 ### 2026-12-24 · F-01, F-41, T-403..T-407: position hold and heading lock sim-verified (Claude, feature-integration chat)
 - Apon: resume the hold and heading-lock work; push the unpushed branch first, merge `main`, read
@@ -1839,6 +1887,21 @@ passed. After the fix the same run measured 0.36 m (the observer lag behind D-02
 computed first; unit test that an offset shows up. Status: fixed. Lesson: for every metric a test
 gates on, also test that the metric moves when the thing it measures does.
 
+### E-033 · Transits ran 20-30 % faster than commanded: two drag models in one controller
+Found 2026-12-24 (feature-integration chat) while measuring the hold's return speed (1.1 m/s against
+a 0.8 m/s limit). The feed-forward used linear + quadratic drag; the disturbance observer and the
+wave filter's motion model linear only. The observer took the quadratic drag for an outside push
+(~38 N at 1 m/s) and the controller paid it twice: 0.8 -> 0.97 m/s, 1.2 -> 1.58 m/s. The hull model
+in the closed loop had the same numbers, so every earlier test passed; the path guidance never
+corrects along-track speed (its reference is the boat's projection), so nothing showed it. A first
+fix (observer only) made it 10 % slow: the wave filter then believed the boat accelerated at
+cruise. Fix: (D + Dq|v|) v in all three, on the wave-filtered velocity; regression test with a
+hull 0.6x / 1.5x draggier and 25 % weaker than the controller believes: 0.80 and 1.18-1.19 m/s.
+Heading-lock study rerun (`tools/studies/heading_lock/README.md`): same conclusions, the lock's
+benefit under re-planning larger. Status: fixed (branch `feat/F-01-hold-heading-lock`). Lesson: one
+physical model per controller, used by every block that predicts; test the speed you command,
+not only the path you follow.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1903,6 +1966,11 @@ Learned by us or seen in other teams' code. Check new work against this list.
     silently: both see broken packets. Only `pixhawk_relay` opens the Pixhawk port; the probe
     goes through MAVROS's tools endpoint (C-020). MAVROS on a tty alone retries only every
     30 s after an unplug or Pixhawk reboot (E-030).
+35. Killing `ros2 launch` started in the background with `pkill -f "ros2 launch"` leaves its nodes
+    running (they are its children, not its process group): in the sandbox three sim stacks ran at
+    once, load 23 on 2 cores, controller at 20 Hz instead of 50, and tests failed for no code
+    reason. Start launches with `start_new_session` and kill the group (as `sim_e2e.py` does), or
+    `pkill -f /home/claude/asv/install/` before a run; check `uptime` when timings look wrong.
 
 ---
 
@@ -1937,6 +2005,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-025 | The synthetic-data kit (render_sprites.py, composite.py, ...; 2026-12-19/20 chat, delivered as zips) is not in the repo: add it under `tools/synthetic_data/` (Apon uploads the zip, or a chat re-exports it)? | F-18 reproducible, versioned with the class list | Apon | Phase 5 | open |
 | Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open; meanwhile USB is the link (C-020, 2026-12-21), so this no longer blocks T-105 |
 | Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
+| Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | open; today: `task hold`, `task auto-hold on|off` |
 
 ---
 
@@ -1947,6 +2016,10 @@ Each item is a step with an exit check in the device's integration doc.
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
   `pixhawk_probe` (step 2) and a transmitter-off test (T-207).
+- **Auto-hold on the boat (T-412)**, once the gate (T-203) publishes `/control/autonomy_engaged`:
+  `enabled: true` in `config/boat/control.yaml`; on the bench with thruster power off check that a
+  transmitter takeover makes auto-hold `not_engaged` at once and that it never re-takes the boat
+  until engaged again; then shadow mode on the water, margin events against a real shove.
 - **Hold and heading lock on the Jetson (D-023), after merging `feat/F-01-hold-heading-lock`:**
   `colcon build`, then `ros2 launch asv_bringup sim.launch.py console:=false` and
   `python3 src/asv_bringup/test/sim_e2e.py` on the Jetson; record `/control/command` stamps for
@@ -2059,13 +2132,13 @@ Checked against the repo on 2026-11-27.
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
 | `src/asv_world_model` | `asv_world_model` | skeleton | 5 | |
 | `src/asv_control` | `asv_control` | sim-verified (DP controller, branch `feat/F-01-hold-heading-lock`); gate planned | 2, 4 | Python (D-023); `core/dp.py`, `core/omnix.py` (C-021), `/control/dp_controller`; 15 tests |
-| `src/asv_guidance` | `asv_guidance` | sim-verified (reference generator, same branch) | 4 | hold + path actions, heading lock F-41, `task` CLI; 23 tests |
+| `src/asv_guidance` | `asv_guidance` | sim-verified (reference generator, auto-hold; same branch) | 4 | hold (margin) + path actions, heading lock F-41, auto-hold T-412, `task` CLI; 41 tests |
 | `src/asv_planning` | `asv_planning` | skeleton | 6 | |
 | `src/asv_safety` | `asv_safety` | skeleton | 2 | |
 | `src/asv_skills` | `asv_skills` | skeleton | 6 | Python |
 | `src/asv_mission` | `asv_mission` | skeleton | 7 | |
 | `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
-| `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop, `/sim/boat`; 12 closed-loop tests |
+| `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop, `/sim/boat`; 18 closed-loop tests |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
 | `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 61 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028) |

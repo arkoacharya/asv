@@ -86,6 +86,14 @@ Modelling that error away would need hull numbers we do not have, so `auto` uses
 it measured better; at a fixed heading the frames are identical. A frame change rotates the
 filter state, so the estimate does not jump.
 
+**One drag model everywhere (E-033).** The feed-forward used linear + quadratic drag, the
+disturbance observer and the wave filter's motion model linear only. The observer took quadratic
+drag for an outside push and the feed-forward added it again: the boat ran 20-30 % fast
+(0.8 -> 0.97 m/s, 1.2 -> 1.58 m/s). All three now use (D + Dq|v|) v, the observer and the wave
+filter on the wave-filtered velocity. Measured: 0.80 and 1.18-1.19 m/s in calm water, current,
+waves, and with the hull's drag 0.6x / 1.5x or its thrust -25 % against what the controller
+believes (the observer absorbs the difference). Holds were unaffected (the boat barely moves).
+
 **Heading-lock profile (D-025).** The lock gets the normal gains (`lock_*_scale 1.0`, `lock_ki 0`):
 the study (`tools/studies/heading_lock/`) found that extra stiffness and an integral buy nothing
 and the integral worsens the worst case. The lock's value is a frozen reference (guidance).
@@ -95,7 +103,7 @@ and the integral worsens the worst case. The lock's value is a frozen reference 
 - `test/test_dp.py` (15): allocator budget and priority, slew, wave filter, loops converge, observer
   removes a push and a yaw moment, pull-back cap, gravity removal, each free axis, observer frame,
   the OmniX table and one sign test per axis.
-- Closed loop with the hull and waves: `asv_sim/test/test_closed_loop.py`. Through ROS and the
+- Closed loop with the hull and waves: `asv_sim/test/test_closed_loop.py` (incl. transit speed under hull mismatch). Through ROS and the
   feature manager: `asv_bringup/test/sim_e2e.py` (CI).
 
 ## Troubleshooting

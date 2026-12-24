@@ -5,9 +5,10 @@ the feature manager activate them (controller, reference generator and what they
 the goal, prints progress and every heading-lock change, and releases everything at the end or
 on Ctrl+C, after which the features go idle again.
 
-    task hold [--duration 60] [--stiff] [--no-lock] [--position-only | --heading-only]   skill station_keep
+    task hold [--duration 60] [--margin 1.0] [--stiff] [--no-lock] [--position-only | --heading-only]
     task path --square 20 [--laps 1] [--speed 0.8] [--no-lock] [--hold-at-end]   skill transit
     task path --waypoints "10,0;10,10" [--absolute]                         (odom frame; default relative to the boat)
+    task auto-hold status | on | off      hold station by itself whenever no task moves the boat (T-412)
 """
 import argparse
 import math
@@ -42,6 +43,40 @@ def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
+def _auto_hold(node, action: str) -> int:
+    """task auto-hold status | on | off: the manual switch of /guidance/auto_hold (T-412)."""
+    from asv_interfaces.msg import AutoHoldStatus
+    from std_srvs.srv import SetBool
+    if action in ('on', 'off'):
+        cli = node.create_client(SetBool, '/guidance/auto_hold/enable')
+        if not cli.wait_for_service(timeout_sec=5.0):
+            print('[task] /guidance/auto_hold not running (control.launch.py starts it)')
+            return 2
+        fut = cli.call_async(SetBool.Request(data=action == 'on'))
+        t0 = time.monotonic()
+        while not fut.done() and time.monotonic() - t0 < 5:
+            time.sleep(0.05)
+        if not fut.done() or not fut.result().success:
+            print('[task] auto-hold did not answer')
+            return 1
+        print(f'[task] {fut.result().message}')
+        node.destroy_client(cli)
+        time.sleep(1.0)                                   # let it decide once before showing the state
+    got = {}
+    sub = node.create_subscription(AutoHoldStatus, '/guidance/auto_hold/status', lambda m: got.__setitem__('s', m), 10)
+    t0 = time.monotonic()
+    while 's' not in got and time.monotonic() - t0 < 5:
+        time.sleep(0.05)
+    node.destroy_subscription(sub)                        # before the executor shuts down (no stray futures)
+    if 's' not in got:
+        print('[task] no /guidance/auto_hold/status (is it running and active?)')
+        return 2
+    m = got['s']
+    print(f'[task] auto-hold {"enabled" if m.enabled else "disabled"}, '
+          f'{"engaged" if m.engaged else "not engaged"}: {m.state} ({m.reason})')
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='task', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -49,9 +84,12 @@ def main(argv=None):
     h.add_argument('--duration', type=float, default=0.0, help='seconds, 0 = until Ctrl+C')
     h.add_argument('--stiff', action='store_true', help='wave filter bypassed (precision)')
     h.add_argument('--no-lock', action='store_true')
+    h.add_argument('--margin', type=float, default=0.0, help='radius to stay inside [m], 0 = default (1.0)')
     only = h.add_mutually_exclusive_group()
     only.add_argument('--position-only', action='store_true', help='hold position, let the bow swing')
     only.add_argument('--heading-only', action='store_true', help='hold heading, let the boat drift')
+    ah = sub.add_parser('auto-hold', help='hold station whenever no task moves the boat (T-412)')
+    ah.add_argument('action', choices=['status', 'on', 'off'])
     p = sub.add_parser('path')
     p.add_argument('--square', type=float, default=0.0, help='side [m], first leg along the current heading')
     p.add_argument('--laps', type=int, default=1)
@@ -77,6 +115,14 @@ def main(argv=None):
     rc = 0
     lease = None
     goal = None
+    if a.cmd == 'auto-hold':
+        try:
+            return _auto_hold(node, a.action)
+        finally:
+            ex.shutdown(timeout_sec=1.0)
+            th.join(timeout=2.0)
+            node.destroy_node()
+            rclpy.try_shutdown()
     try:
         t0 = time.monotonic()
         while 'profile' not in got and time.monotonic() - t0 < 5:
@@ -99,7 +145,7 @@ def main(argv=None):
                 ac = ActionClient(node, HoldPosition, '/guidance/hold')
                 g = HoldPosition.Goal(use_current=True, hold_position=not a.heading_only,
                                       hold_heading=not a.position_only, heading_lock=not a.no_lock,
-                                      duration_s=a.duration, wave_filter=1 if a.stiff else 0)
+                                      duration_s=a.duration, wave_filter=1 if a.stiff else 0, margin_m=a.margin)
             else:
                 ac = ActionClient(node, FollowPath, '/guidance/follow_path')
                 if a.square > 0:
@@ -118,7 +164,7 @@ def main(argv=None):
             if not ac.wait_for_server(timeout_sec=5.0):
                 print('[task] guidance action server not available')
                 return 2
-            last = {'lock': None}
+            last = {'lock': None, 'margin': None}
 
             def fb(msg):
                 f = msg.feedback
@@ -128,6 +174,12 @@ def main(argv=None):
                 if lk != last['lock']:
                     last['lock'] = lk
                     print(f'[task] heading {LOCK[lk]}', flush=True)
+                if hasattr(f, 'inside_margin'):
+                    m = 'overpowered' if f.overpowered else ('inside' if f.inside_margin else 'outside, recovering')
+                    if m != last['margin']:
+                        if last['margin'] is not None or m != 'inside':
+                            print(f'[task] margin: {m} ({f.position_error:.2f} m)', flush=True)
+                        last['margin'] = m
             fut = ac.send_goal_async(g, feedback_callback=fb)
             while not fut.done():
                 time.sleep(0.05)
@@ -147,7 +199,8 @@ def main(argv=None):
                 r = res_fut.result().result
                 print(f'[task] result: {r.message}; ' + (
                     f'position RMS {r.position_rms:.2f} m, heading RMS {math.degrees(r.heading_rms):.1f} deg, '
-                    f'locked {r.time_locked_s:.0f} s' if a.cmd == 'hold' else
+                    f'locked {r.time_locked_s:.0f} s, farthest {r.max_excursion:.2f} m, '
+                    f'{r.excursions} excursion(s), {r.time_outside_s:.0f} s outside' if a.cmd == 'hold' else
                     f'cross-track RMS {r.cross_track_rms:.2f} m, heading RMS {math.degrees(r.heading_rms):.1f} deg, '
                     f'{r.time_s:.0f} s, locked {r.time_locked_s:.0f} s in {r.locks} lock(s)'))
                 if r.message != 'done':

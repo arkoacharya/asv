@@ -123,7 +123,70 @@ def test_a_heading_source_handover_ramp_keeps_the_lock():
     assert rms(r.xt[r.t > 10]) < 0.3
 
 
+# ---------------------------------------------------------------------------- hold margin (T-412)
+
+def test_a_big_shove_leaves_the_margin_and_the_boat_comes_back():
+    """150 N for 2 s (a hard hand shove or a wake) pushes the boat ~3.4 m: out of the 1 m margin,
+    back inside within ~5 s, never 'overpowered', heading kept."""
+    r = simulate(hold_here(), 60, sea=Sea(hs=0.3, yaw_moment=3.0, seed=2), seed=3, pushes=[(20.0, 150.0, 0.0, 0.0)])
+    hold = [(t, k) for t, k, _ in r.events if k.startswith('hold.')]
+    assert [k for _, k in hold] == ['hold.left_margin', 'hold.recovered']
+    t_out, t_in = hold[0][0], hold[1][0]
+    assert 20.0 < t_out < 21.5
+    assert t_in - t_out < 12.0
+    msg = next(m for _, k, m in r.events if k == 'hold.recovered')
+    assert 2.4 < float(msg.split('farthest ')[1].split(' m')[0]) < 3.6   # low-passed peak (raw ~3.4 m)
+    assert math.degrees(np.max(np.abs(lf(r.heading_err(), 0.02)[r.t > 15]))) < 5.0
+    assert rms(r.xt[r.t > 40]) < 0.3                             # settled again
+
+
+def test_a_push_stronger_than_the_thrust_is_reported_and_the_boat_is_not_driven_back_blind():
+    """200 N for 25 s against reverse surge (~113 N of thrust, GUESS) carries the boat ~50 m:
+    'overpowered' 10 s after leaving the margin, while the push still acts; when the push ends
+    the way back is beyond the 10 m return limit, so it holds where it is ('reanchored')."""
+    r = simulate(hold_here(), 70, sea=Sea(hs=0.2, seed=4), seed=5, pushes=[(10.0, 200.0, 0.0, 0.0, 25.0)])
+    seq = [k for _, k, _ in r.events if k.startswith('hold.')]
+    assert seq == ['hold.left_margin', 'hold.overpowered', 'hold.regaining', 'hold.reanchored'], seq
+    t_over = next(t for t, k, _ in r.events if k == 'hold.overpowered')
+    t_re = next(t for t, k, _ in r.events if k == 'hold.reanchored')
+    assert t_over < 35.0 < t_re < 43.0                           # reported during the push; anchor after it
+    assert r.sat[(r.t > 15) & (r.t < 34)].mean() > 0.5           # thrust at its limit meanwhile
+    i = int(np.searchsorted(r.t, t_re))
+    late = r.t > t_re + 10
+    drift = np.hypot(np.mean(r.x[late]) - r.x[i], np.mean(r.y[late]) - r.y[i])
+    assert drift < 1.0                                           # stayed at the new anchor
+    assert np.hypot(np.mean(r.x[late]), np.mean(r.y[late])) > 20.0   # did not cross back to the old one
+
+
+def test_with_no_return_limit_the_boat_comes_all_the_way_back_at_the_return_speed():
+    from asv_guidance.core.reference import GuidanceConfig
+    r = simulate(hold_here(), 120, sea=Sea(hs=0.2, seed=4), seed=5, pushes=[(10.0, 200.0, 0.0, 0.0, 25.0)],
+                 gd_cfg=GuidanceConfig(hold_return_limit=0.0))
+    seq = [k for _, k, _ in r.events if k.startswith('hold.')]
+    assert seq == ['hold.left_margin', 'hold.overpowered', 'hold.regaining', 'hold.recovered'], seq
+    d = lf(np.hypot(r.x, r.y), 0.02)
+    v = -np.diff(d) / 0.02
+    m = (r.t[1:] > 45) & (r.t[1:] < 80)
+    assert 0.6 < v[m].mean() < 0.85                              # hold_return_speed 0.8 m/s
+
+
 # ---------------------------------------------------------------------------- paths
+
+@pytest.mark.parametrize('hull', [Hull(), Hull(d_lin=(12, 30, 4.5), d_quad=(30, 90, 4.5)), Hull(f_fwd=38.0, f_rev=30.0)],
+                         ids=['nominal', 'drag x1.5', 'thrust -25%'])
+def test_transit_speed_is_the_commanded_speed(hull):
+    """E-033: the observer and the wave filter used linear drag only while the feed-forward used
+    linear + quadratic, so the boat ran 20-30 % fast (0.8 -> 0.97 m/s). One drag model everywhere,
+    and the observer absorbs whatever the model gets wrong (here the hull differs on purpose)."""
+    for speed in (0.8, 1.2):
+        def goal(gen, boat):
+            gen.follow([(80.0, 0.0)], start=tuple(boat.p), speed=speed)
+        r = simulate(goal, 80, sea=Sea(hs=0.2, seed=1), seed=2, hull=hull)
+        m = (r.x[1:] > 15) & (r.x[1:] < 60)
+        v = (np.diff(r.x) / 0.02)[m].mean()
+        assert v == pytest.approx(speed, rel=0.05), (speed, v)
+
+
 
 def test_square_locks_every_long_leg_and_turns_before_each_corner():
     # 20 m legs: 25 s each, so a lock is certain once the turn has settled. A 15 m leg is marginal

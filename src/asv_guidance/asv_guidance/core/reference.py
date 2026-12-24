@@ -62,6 +62,21 @@ class GuidanceConfig:
     lock_min_s: float = 10.0          # lock only if the heading will stay for at least this long
     settle_err: float = math.radians(5)
     settle_rate: float = math.radians(4)
+    # hold margin (T-412): the radius the boat should stay inside while holding position
+    hold_margin: float = 1.0          # m, default when a goal gives none (TEAM choice, not a boat number)
+    margin_hysteresis: float = 0.2    # m: back inside only below margin - this (no flicker at the edge)
+    margin_tau: float = 1.0           # s, low-pass of the distance: a wave's orbit is not a push
+    overpowered_s: float = 10.0       # outside and not closing in by overpowered_gain for this long ...
+    overpowered_gain: float = 0.2     # ... m -> 'hold.overpowered': the push is stronger than our thrust
+    hold_return_speed: float = 0.8    # m/s, speed limit of a hold's way back (the observer still cancels
+                                      # the push in full: this limits the return, not the fight)
+    hold_return_limit: float = 10.0   # m: farther than this, hold where the boat is now and report
+                                      # 'hold.reanchored' instead of driving back blind (0 = always return)
+    reanchor_settle_s: float = 1.0    # s the farthest distance must stop growing first (the push is over)
+    reanchor_brake_s: float = 4.0     # s: re-anchoring first brakes the boat where it is (the hold point
+                                      # follows it, zero velocity), then fixes the point. 4 s lets the
+                                      # velocity loop settle (0.55 s time constant) and the disturbance
+                                      # observer forget most of the ended push (wc 0.8 rad/s: 83 %)
     history_err: float = math.radians(8)      # hold history survives excursions inside this band ...
     history_rate: float = math.radians(8)     # ... and restarts only outside it (hysteresis)
     settle_s: float = 1.0
@@ -109,6 +124,12 @@ class Status:
     speed_ref: float = 0.0
     position_error: float = 0.0
     heading_error: float = 0.0
+    margin: float = 0.0               # HOLD with position: the radius [m]
+    inside_margin: bool = True
+    overpowered: bool = False         # outside the margin and not getting back
+    max_excursion: float = 0.0        # m, largest low-passed distance since the hold began
+    time_outside: float = 0.0         # s, total since the hold began
+    excursions: int = 0               # times the boat left the margin
     done: bool = False
     events: List[Tuple[str, str]] = dataclasses.field(default_factory=list)   # (kind, message) this step
 
@@ -136,7 +157,8 @@ class ReferenceGenerator:
         self.r_f: Optional[float] = None
 
     def hold(self, x: float, y: float, psi: float, wave_filter: int = FILTER_SMOOTH,
-             heading_lock: bool = True, hold_position: bool = True, hold_heading: bool = True) -> None:
+             heading_lock: bool = True, hold_position: bool = True, hold_heading: bool = True,
+             margin: float = 0.0) -> None:
         """Hold position and/or heading (PLAN.md feature 4: the two are independent). Heading alone
         lets the boat drift; position alone lets the bow swing. The lock needs hold_heading."""
         if not (hold_position or hold_heading):
@@ -147,6 +169,20 @@ class ReferenceGenerator:
         self.hold_pose = (x, y, psi)
         self.hold_axes = (hold_position, hold_heading)
         self.wave_filter = wave_filter
+        self.margin = margin if margin > 0 else self.c.hold_margin
+        self.m_dist: Optional[float] = None     # low-passed distance to the hold point
+        self.m_inside = True
+        self.m_out_since: Optional[float] = None
+        self.m_ref_dist = 0.0                   # distance when the current overpowered window began
+        self.m_ref_t = 0.0
+        self.m_overpowered = False
+        self.m_max = 0.0
+        self.m_outside_total = 0.0
+        self.m_excursions = 0
+        self.m_peak = 0.0                       # largest distance of the current excursion
+        self.m_peak_t = 0.0
+        self.m_reanchor = False
+        self.m_stopping_until = -1.0           # re-anchoring: the hold point follows the boat until then
 
     def follow(self, waypoints: Sequence[Tuple[float, float]], start: Tuple[float, float], speed: float = 0.0,
                heading_lock: bool = True, final_heading: Optional[float] = None, hold_at_end: bool = False,
@@ -275,10 +311,26 @@ class ReferenceGenerator:
         hold_pos, hold_hdg = self.hold_axes
         if hold_pos:
             st.position_error = math.hypot(x - nav.x, y - nav.y)
+            self._margin(st.position_error, t, st)
+            if self.m_reanchor:                   # the push is over and the way back is too long
+                self.m_reanchor = False
+                self.m_stopping_until = t + self.c.reanchor_brake_s
+                self.m_inside, self.m_overpowered, self.m_out_since = True, False, None
+            if t < self.m_stopping_until:         # brake where it is: the hold point follows the boat
+                self.hold_pose = (nav.x, nav.y, psi)
+                x, y = nav.x, nav.y
+                st.position_error, self.m_dist = 0.0, None
+                if t + self.dt >= self.m_stopping_until:
+                    self.m_stopping_until = -1.0
+                    st.events.append(('hold.reanchored', f'pushed {self.m_peak:.1f} m away (return limit '
+                                      f'{self.c.hold_return_limit:.0f} m): holding here instead of driving back '
+                                      f'blind; the mission must bring it back'))
+                self._margin_out(st)
         else:
             x, y = nav.x, nav.y
         if not hold_hdg:
-            return Reference(x, y, nav.psi, heading_mode=HEADING_FREE, wave_filter=self.wave_filter)
+            return Reference(x, y, nav.psi, heading_mode=HEADING_FREE, wave_filter=self.wave_filter,
+                             max_speed=self.c.hold_return_speed)
         self._filter(nav, self.lock_heading if self.lock == LOCKED else psi, self.dt)
         if self.lock == LOCKED:
             if self._broken(nav, t):
@@ -291,7 +343,51 @@ class ReferenceGenerator:
             if abs(self.e_f) >= self.c.history_err or abs(self.r_f) >= self.c.history_rate:
                 self.const_since = t            # history restarts when the boat is clearly off its heading
         return Reference(x, y, psi, heading_mode=HEADING_LOCKED if self.lock == LOCKED else HEADING_HOLD,
-                         wave_filter=self.wave_filter, position_mode=POSITION_HOLD if hold_pos else POSITION_FREE)
+                         wave_filter=self.wave_filter, max_speed=self.c.hold_return_speed,
+                         position_mode=POSITION_HOLD if hold_pos else POSITION_FREE)
+
+    def _margin(self, d: float, t: float, st: Status) -> None:
+        """Margin bookkeeping for a position hold (T-412). Decisions use a low-passed distance,
+        so the hull riding a wave's orbit does not count as being pushed out."""
+        c = self.c
+        k = min(1.0, self.dt / c.margin_tau)
+        self.m_dist = d if self.m_dist is None else self.m_dist + k * (d - self.m_dist)
+        df = self.m_dist
+        self.m_max = max(self.m_max, df)
+        if self.m_inside and df > self.margin:
+            self.m_inside, self.m_out_since = False, t
+            self.m_ref_dist, self.m_ref_t, self.m_peak, self.m_peak_t = df, t, df, t
+            self.m_excursions += 1
+            st.events.append(('hold.left_margin', f'outside the {self.margin:.1f} m margin: {df:.2f} m '
+                              f'from the hold point, recovering'))
+        elif not self.m_inside:
+            self.m_outside_total += self.dt
+            if df < self.margin - c.margin_hysteresis:
+                st.events.append(('hold.recovered', f'back inside the margin after {t - self.m_out_since:.1f} s, '
+                                  f'farthest {self.m_peak:.2f} m'))
+                self.m_inside, self.m_overpowered, self.m_out_since = True, False, None
+                return self._margin_out(st)
+            if df > self.m_ref_dist:                              # still being pushed away
+                self.m_ref_dist = df
+            if df > self.m_peak:
+                self.m_peak, self.m_peak_t = df, t
+            elif 0 < c.hold_return_limit < self.m_peak and t - self.m_peak_t >= c.reanchor_settle_s:
+                self.m_reanchor = True                            # the push is over and the way back is
+                return self._margin_out(st)                       # too long: anchor near the farthest point
+            if df < self.m_ref_dist - c.overpowered_gain:         # closing in: restart the window
+                self.m_ref_dist, self.m_ref_t = df, t
+                if self.m_overpowered:
+                    self.m_overpowered = False
+                    st.events.append(('hold.regaining', f'closing in again: {df:.2f} m out'))
+            elif t - self.m_ref_t >= c.overpowered_s and not self.m_overpowered:
+                self.m_overpowered = True
+                st.events.append(('hold.overpowered', f'cannot hold: {df:.2f} m out, not closing in for '
+                                  f'{c.overpowered_s:.0f} s (push stronger than the thrust?)'))
+        self._margin_out(st)
+
+    def _margin_out(self, st: Status) -> None:
+        st.margin, st.inside_margin, st.overpowered = self.margin, self.m_inside, self.m_overpowered
+        st.max_excursion, st.time_outside, st.excursions = self.m_max, self.m_outside_total, self.m_excursions
 
     def _project(self, nav: Nav) -> Tuple[int, float, float]:
         """(segment, along-path s, signed cross-track) with monotone windowed progress."""
