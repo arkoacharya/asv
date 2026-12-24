@@ -712,6 +712,8 @@ candidate parameter names. Missions are YAML manifests with typed parameters, re
 simulator inside the package runs the same page and rules on any laptop. Affects T-701 (must
 serve that action), T-107 (always-on recorder is separate), every future node (declare
 parameters with ranges; publish status the console can read, or JSON on `/console/telemetry`).
+Amended 2026-12-24 by C-022: the console may ask the boat to hold where it is (a station_keep
+lease and one hold goal); it still has no thruster, setpoint or joystick operation.
 
 ### C-018 · ArduPilot parameters over the tools port, not through MAVROS
 2026-11-30 (T-105, from E-020). MAVROS's param plugin is not loaded: it downloads all ~1300
