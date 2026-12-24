@@ -35,7 +35,7 @@
     decode_h265: true
     decode_width: 1280
     decode_fps: 15.0
-    protected_param_nodes: [/actuator_gate, /supervisor, /collision_guard, /geofence]
+    protected_param_nodes: [/control/actuator_gate, /safety/supervisor, /safety/collision_guard, /safety/geofence]
     # Hold view (T-413, C-022): a hold started from the console ends after this at the latest,
     # even with the laptop gone (link loss does not stop it; the RC takeover and e-stop do)
     hold_max_s: 900.0

@@ -16,8 +16,10 @@ with `ros2 run asv_guidance task ...`, and checks:
      90 deg corner at 0.8 m/s a leg needs about 14 m to leave 10 s once settled, more in a yaw moment)
   5. a push mid-hold through /sim/push: still done, position RMS < 0.5 m
   6. after the last task, within linger + 5 s, hold_fast and guidance are no longer ACTIVE
-  7. `task auto-hold on`: holding again
-  8. the console's Hold buttons (T-413), through its HTTP API as the page calls it: Hold here with
+  7. a takeover (/control/autonomy_engaged true -> false, what the actuator gate publishes) ends a
+     running hold within 5 s, and its features are released
+  8. `task auto-hold on`: holding again
+  9. the console's Hold buttons (T-413), through its HTTP API as the page calls it: Hold here with
      a 1 m margin takes guidance as holder console and auto-hold yields; a 150 N push from the
      console leaves the margin and comes back; a mission start is refused while it holds;
      Release ends it with its statistics and auto-hold takes over again
@@ -275,11 +277,29 @@ def main() -> int:
         check(active not in (feats.state('hold_fast'), feats.state('guidance')),
               'after the tasks hold_fast and guidance are released (not ACTIVE)')
 
-        # ---- 7. auto-hold back on
+        # ---- 7. the pilot takes over in the middle of a hold
+        from std_msgs.msg import Bool
+        pub = feats.node.create_publisher(Bool, '/control/autonomy_engaged', 10)
+
+        def takeover():
+            for v in (True,) * 5 + (False,) * 5:
+                pub.publish(Bool(data=v))
+                time.sleep(0.1)
+        timer = threading.Timer(12.0, takeover)
+        timer.start()
+        t_task = time.time()
+        rc, out = task('hold', '--duration', '60', timeout=90)
+        took = time.time() - t_task
+        timer.join()
+        check(rc == 1 and 'autonomy ended' in out and took < 30, f'takeover: the running hold ended by itself after {took:.0f} s')
+        feats.wait(lambda: feats.state('hold_fast') in idle and feats.state('guidance') in idle, 8.0)
+        check(feats.state('hold_fast') in idle and feats.state('guidance') in idle, 'takeover: hold_fast and guidance released')
+
+        # ---- 8. auto-hold back on
         rc, out = task('auto-hold', 'on', timeout=30)
         check(rc == 0 and feats.wait(holding, 10.0), 'task auto-hold on: holding again')
 
-        # ---- 8. the console's Hold buttons (T-413), started only now: it costs CPU the timed
+        # ---- 9. the console's Hold buttons (T-413), started only now: it costs CPU the timed
         # sections above should not share
         console = subprocess.Popen(['ros2', 'run', 'asv_console', 'console', '--ros-args', '-p', f'port:={a.console_port}',
                                     '-p', 'data_dir:=/tmp/sim_e2e_console', '-p', 'bag_dir:=/tmp/sim_e2e_console/bags'],

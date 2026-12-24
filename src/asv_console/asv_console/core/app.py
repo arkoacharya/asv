@@ -74,7 +74,7 @@ DEFAULTS: Dict[str, Any] = {
     'profiles_file': '',
     'processes_file': '',
     'record_presets_file': '',
-    'protected_param_nodes': ['/actuator_gate', '/supervisor', '/collision_guard', '/geofence'],
+    'protected_param_nodes': ['/control/actuator_gate', '/safety/supervisor', '/safety/collision_guard', '/safety/geofence'],
     'camera_node': '/oak',
     'thresholds': {},
     'max_age_s': {},
@@ -927,7 +927,10 @@ class App:
                 'competition': self.authority.competition_mode, 'holding': self.hold.active,
                 'movers': hld.movers(T.fresh('features', now), self.motion),
                 'mission_state': (T.fresh('mission', now) or {}).get('state', 'IDLE'),
-                'gate_active': bool(gate.get('active'))}
+                # ENGAGING counts too: the gate is then waiting for the boat to be armed (T-203), and a
+                # spin test arms it
+                'gate_active': bool(gate.get('active')) or gate.get('state') in ('ENGAGING', 'ENGAGED'),
+                'gate_state': gate.get('state', '')}
 
     def _op_vehicle_watch(self, a, c):
         if self.vehicle is None:

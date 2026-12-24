@@ -5,7 +5,7 @@ Holds position and/or heading (F-01) and tracks the guidance reference on paths.
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| **sim-verified** (`dp_controller`); actuator gate planned | 4 (gate: 2) | T-403..T-406, F-01; gate T-203 | Python (D-023) | Control |
+| **sim-verified** (`dp_controller`, `actuator_gate`) | 4 (gate: 2) | T-403..T-406, F-01; gate T-203 | Python (D-023) | Control |
 
 Status ladder (docs/conventions.md): planned -> skeleton -> implemented -> sim-verified ->
 bench-verified -> water-verified. Only bench-verified or better runs in the boat launch.
@@ -27,7 +27,9 @@ holds a lease on it (D-022).
 | `core/dp.py` `Allocator` | core | Wrench -> normalized surge/sway/yaw with \|s\|+\|w\|+\|y\| <= 1 so ArduPilot's OmniX mixer never rescales; heading first (yaw up to 0.6); slew limit |
 | `core/omnix.py` | core | **The** OmniX table: corner -> ArduPilot motor number and signs, and our -> ArduPilot sign conversion (PLAN.md conflicts 2-3, C-021). The gate (T-203), simulators and setup panel use it |
 | `ros/dp_controller_node.py` | lifecycle node `/control/dp_controller`, 50 Hz | Runs the chain on `/control/reference`; publishes command and status; `shadow` parameter |
-| actuator gate | node (T-203, planned) | The only writer of `/mavros/rc/override` (PLAN.md feature 2) |
+| `core/gate.py` | core | Gate state machine, RC scaling, everything that ends autonomy (T-203) |
+| `ros/actuator_gate_node.py` | boot feature `/control/actuator_gate`, 50 Hz | The only writer of `/mavros/rc/override` |
+| `ros/gate_cli.py` | `ros2 run asv_control gate` | status, engage, disengage, nudge (one direction, at most 0.3 for 3 s) |
 | wave estimator | (T-402, planned) | Wave peak frequency from the IMU spectrum |
 
 ## Interfaces
@@ -50,7 +52,32 @@ Publishes:
 `Reference.position_mode` (HOLD / TRACK / FREE) and `heading_mode` (HOLD / LOCKED / FREE ...)
 are independent: FREE on an axis means no thrust on it and no disturbance compensation there.
 
+### Actuator gate (T-203)
+
+| Topic | Type | Notes |
+| --- | --- | --- |
+| in `/control/command` | ControlCommand | fresh (< 0.2 s), finite, not `shadow`, from one source; otherwise neutral |
+| in `/mavros/state`, `/mavros/rc/in` | mavros_msgs | armed, mode, takeover switch |
+| in `/mavros/debug_value/named_value_float` | DebugValue `SWITCH` | who the Pixhawk lets drive (`control_switch.lua`); needs `mavros_extras` |
+| in `/system/health/summary` | SystemHealth | mode STOP ends autonomy (T-204) |
+| service `/control/actuator_gate/engage` | std_srvs/SetBool | operator |
+| out `/mavros/rc/override` | OverrideRCIn | steering, throttle, sideways; everything else untouched; nothing while IDLE |
+| out `/control/gate/status`, `/control/autonomy_engaged` | GateStatus, Bool | 10 Hz; true -> false makes the feature manager end every task that moves the boat |
+
+| State | Sends | Leaves it when |
+| --- | --- | --- |
+| IDLE | nothing | channel 6 goes low -> high, or the service is called, and nothing forbids it |
+| ENGAGING | neutral | the Pixhawk accepts the Jetson, mode MANUAL, armed, and nobody commands motion yet -> ENGAGED; 30 s -> IDLE |
+| ENGAGED | the command, or neutral | channel 6 low, disarmed, mode change, HOLD > 1.5 s, link, RC data or switch script lost, supervisor STOP, a second writer of the override topic, operator -> IDLE |
+
+IDLE is a latch: whatever ended it, nothing starts again until somebody engages.
+
 ## Parameters and config
+
+- Gate: RC channels, stick reversal and calibration from the vehicle mapping (T-414, D-027): the file the
+  console's Vehicle view applied (`~/asv_data/vehicle/active.yaml`), else the design default
+  `config/boat/vehicle.yaml` (a warning says so); `vehicle_file` forces a file. A newly applied mapping is
+  taken while IDLE, never under a driven boat (event `gate.vehicle`). Timeouts in `config/boat/control.yaml`.
 
 - Every field of `core/dp.py` `Config` is a ROS parameter of the same name. Gains: `kp_pos 0.7,
   kv 1.8, kpsi 2.4, kr 5.0, dob_wc 0.8, wf_sig_lf 0.4` (heading gains raised from the C-008 study's
@@ -58,6 +85,46 @@ are independent: FREE on an axis means no thrust on it and no disturbance compen
 - `dob_frame: auto` (D-024). `shadow: true` in `config/boat/control.yaml`, `false` in `config/sim/`.
 
 ## Design decisions
+
+**Two layers: a script on the Pixhawk and this gate (T-203).** Alternatives: the gate alone (a crashed or
+frozen Jetson decides nothing, and ArduPilot then gives the sticks back after 0.5 s: the bench showed the
+boat driving from the stick with the switch on the Jetson side); the script alone (cannot see who commands,
+or whether a task is stale). Conclusion: the script decides *who* and stops the motors when the Jetson is
+silent, the gate decides *what* and *when again*. Either one alone is enough to stop the boat.
+
+**Moving channel 6 from low to high engages.** C-002 asked for a separate operator action after a takeover.
+Alternative: only the service. That needs a laptop at every handover, at the start line too, and the
+handbook forbids control traffic to the boat in autonomy. The switch is itself a deliberate act by the
+person holding the boat, and the danger C-002 guards against, an old task resuming, is closed twice: the
+feature manager ends every motion task at a takeover, and the gate does not engage while anyone still
+commands. `engage_on_switch: false` gives the strict version.
+
+**Steering in reverse.** ArduPilot's default (`PILOT_STEER_TYPE 0`) turns the steering round when the
+throttle is negative, so the heading loop would push the wrong way whenever the hold backs up. Alternative:
+flip the sign here; rejected, it breaks silently when the parameter changes. The parameter is set to 3 by
+the vehicle mapping (console Vehicle view, Apply; the only writer since 2026-12-25), checked by the probe and
+`control_switch`, and the script refuses the Jetson without it.
+
+**The channels come from the vehicle mapping, not from a file of the gate's own.** The gate first read its
+own `rc:` block in `config/boat/vehicle.yaml`; the console's Vehicle view (T-414) writes the mapping to the
+Pixhawk and to `~/asv_data/vehicle/active.yaml`. Two copies are how the numbering got mixed up before (Apon:
+"this panel must be the only place this mapping is set"). Alternatives: keep the gate's block and make the
+panel write it too (two layouts for one fact, and the gate would read a file the panel had not yet applied to
+the Pixhawk); read the Pixhawk's parameters at start (nodes have no parameter access, C-018). Chosen: the
+applied file through `asv_common.vehicle.load_active()`, with the calibration the Pixhawk reported at Apply.
+A reversed stick (`RCn_REVERSED`) is sent reversed (`Axis.reversed`): ArduPilot turns overrides round too.
+`Axis.pwm` and the panel's `stick_pwm` are checked to give the same numbers (`test_gate.py`). Still open: refuse
+to engage when the Pixhawk no longer matches the applied mapping (param_guard T-202).
+
+**Nothing left in a queue may move the boat.** When MAVROS was killed while driving and restarted, it was
+sometimes handed old overrides, and the thrusters ran again for 0.5 s although the gate had let go (seen on a
+second, direct link to the firmware; Fast DDS, not seen with Cyclone DDS). Alternative: a best effort publisher;
+MAVROS then does not connect at all. Two rules instead: the gate sends neutral 0.3 s after the Pixhawk's data
+stops, and the script releases the motors after a silence only once it has seen neutral for 0.1 s. 8 kills, 4 with
+each DDS: at rest every time.
+
+**The dead zone is inverted.** RC values are computed as the exact inverse of ArduPilot's scaling, so a 2 %
+command is not swallowed by the 30 us dead zone.
 
 **Python, not C++ (D-023).** The skeleton was C++. Proposal: Python with numpy, like the rest of
 the feature code. Alternative: C++ for real-time determinism. Robustness criteria: (1) one
@@ -103,6 +170,9 @@ and the integral worsens the worst case. The lock's value is a frozen reference 
 - `test/test_dp.py` (15): allocator budget and priority, slew, wave filter, loops converge, observer
   removes a push and a yaw moment, pull-back cap, gravity removal, each free axis, observer frame,
   the OmniX table and one sign test per axis.
+- `test/test_gate.py`: scaling against ArduPilot's own formula, signs, engaging, every reason that ends it, latch,
+  no old task after a takeover.
+- `asv_bringup/test/sitl_gate.py`: real Rover firmware + `control_switch.lua` + MAVROS + feature manager + gate (by hand).
 - Closed loop with the hull and waves: `asv_sim/test/test_closed_loop.py` (incl. transit speed under hull mismatch). Through ROS and the
   feature manager: `asv_bringup/test/sim_e2e.py` (CI).
 
@@ -111,7 +181,9 @@ and the integral worsens the worst case. The lock's value is a frozen reference 
 | Symptom | Check |
 | --- | --- |
 | Health FAILED "no odometry" | `/odometry/local` publishing? In sim the boat simulator provides it |
-| Thrusters never move on the boat | `shadow: true` (by design until T-203): commands are computed and published with `shadow` set, and consumers ignore them |
+| Thrusters never move on the boat | `ros2 run asv_control gate status` says why. The controller itself is in shadow (`config/boat/control.yaml`) until water tests: the gate sends neutral for it |
+| Gate says "switch script is silent" | `ros-jazzy-mavros-extras` installed? `ros2 run pixhawk_tools control_switch status` (stop MAVROS first) |
+| Gate waits for "X is already commanding" | stop that task; it is what prevents an old one from resuming |
 | Boat holds an old pose after a skill ends | the reference went stale (> 0.5 s): the controller holds the last pose until the lease ends and it stops |
 | Boat wanders 0.5 m right after a task starts | the observer starts from zero and needs ~3 s to learn the wind and current |
 | Position hold poor while the bow spins | position-only hold in a strong yaw moment: check `dob_frame: auto` |
@@ -120,6 +192,8 @@ and the integral worsens the worst case. The lock's value is a frozen reference 
 
 - [x] Sim: station keeping <= 0.3 m and <= 3 deg RMS in Hs 0.3 m; 40 N push recovered; square within 0.3 m (2026-12-24)
 - [ ] Jetson timing check (D-023)
+- [x] Gate: firmware in the loop, `asv_bringup/test/sitl_gate.py` (takeover with the stick at full reverse, gate and MAVROS killed while driving, disarm, practice mode; 2026-12-24)
+- [ ] Gate on the bench: `gate nudge` on each axis with the thrusters (T-208), then takeover and a Jetson kill on the water
 - [ ] Firmware in the loop: SITL with our hull over JSON, through the gate (PLAN.md feature 4)
 - [ ] Shadow mode on water: output logged and sane while the gate sends nothing
 - [ ] Phase 4 on water: the same targets in the roughest water available

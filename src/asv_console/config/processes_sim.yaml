@@ -17,6 +17,6 @@ processes:
   - {name: detector, title: Detector (TensorRT), group: perception, command: "sleep 100000",
      nodes: [/detector]}
   - {name: actuator_gate, title: Actuator gate, group: safety, protected: true,
-     command: "echo '[sim] gate up'; sleep 100000", nodes: [/actuator_gate]}
+     command: "echo '[sim] gate up'; sleep 100000", nodes: [/control/actuator_gate]}
   - {name: mission, title: Mission executive + skills, group: autonomy, command: "sleep 100000",
      planned: T-701}

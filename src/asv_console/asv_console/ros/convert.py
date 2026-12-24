@@ -234,6 +234,14 @@ def control_command(m) -> Dict[str, Any]:
             'shadow': bool(m.shadow), 'source': m.source}
 
 
+def gate_status(m) -> Dict[str, Any]:
+    """asv_interfaces/GateStatus (/control/gate/status, T-203). `active` (engaged) locks the console
+    in competition mode; the reason says why it is not, or why it is sending neutral."""
+    return {'active': int(m.state) == 2, 'state': ('IDLE', 'ENGAGING', 'ENGAGED')[int(m.state)], 'reason': m.reason,
+            'source': m.source or ('neutral' if m.neutral else ''), 'latched': False, 'practice': bool(m.practice),
+            'switch': int(m.switch_state)}
+
+
 def auto_hold_status(m) -> Dict[str, Any]:
     return {'enabled': bool(m.enabled), 'engaged': bool(m.engaged), 'state': m.state, 'reason': m.reason,
             'holding': bool(m.holding), 'yielded_to': list(m.yielded_to)}

@@ -99,7 +99,11 @@ def sim_factory(tmp_path):
 def test_factory_board_configured_over_usb(tmp_path, sim_factory):
     s = sim_factory()
     rc, c, f = run_probe(tmp_path, 'tcp:127.0.0.1:%d' % s.usb, '--apply-link-params', '--reboot', '--no-override')
-    assert rc == 0, c
+    # The link is set up; PILOT_STEER_TYPE stays 0 until the vehicle mapping is applied (console
+    # Vehicle view, T-414: its only writer), so that is the one FAIL left.
+    fails = [k for k, v in c.items() if v['level'] == 'FAIL']
+    assert rc == 1 and fails == ['hazard PILOT_STEER_TYPE'], fails
+    assert 'Vehicle view' in c['hazard PILOT_STEER_TYPE']['detail']
     for n in ('NET_ENABLE', 'NET_P1_TYPE', 'NET_P1_PORT', 'NET_P1_IP3', 'NET_P2_PORT', 'MAV_GCS_SYSID', 'RC_OVERRIDE_TIME'):
         assert c['param ' + n]['level'] == 'PASS', (n, c['param ' + n])
     assert c['set NET_ENABLE']['level'] == 'PASS' and c['set NET_P1_PORT']['level'] == 'PASS'

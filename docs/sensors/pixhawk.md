@@ -21,6 +21,8 @@ PASS on the Jetson); Ethernet sim- and SITL-verified, no link on the bench yet (
 | `pixhawk_probe` | `pixhawk_tools` (pymavlink, no ROS) | Bench test; `--apply-link-params` writes the link baseline |
 | `pixhawk_monitor` | `pixhawk_tools` (rclpy) | `/pixhawk/status`, `/diagnostics`; re-requests any message below plan |
 | `pixhawk_relay` | `pixhawk_tools` (no ROS) | USB/UART link: the one reader of the tty (exclusive), MAVLink frames to MAVROS over UDP on 127.0.0.1, reopens the port 0.2 s after it comes back |
+| `control_switch.lua` | `pixhawk_tools`, runs on the Pixhawk | Who may drive (channel 6), motors stopped while the Jetson is silent, throttle centred before the pilot gets control (T-203) |
+| `control_switch` | `pixhawk_tools` (no ROS) | Installs it over USB: `ros2 run pixhawk_tools control_switch competition \| practice \| status` (stop MAVROS first) |
 | `pixhawk_sim` | `pixhawk_tools` | ArduPilot-like link: ports (incl. a pty standing in for USB), parameters, overrides, reboots, unplugs, faults |
 | MAVROS config | `src/asv_bringup/config/boat/mavros.yaml` | IDs, plugin allowlist, timesync |
 | Launch | `src/asv_bringup/launch/mavros.launch.py` | link from the YAML (or `link:=`), relay for USB/serial, tools endpoint, `sim:=true` |
@@ -298,7 +300,7 @@ MAVROS publishes no TF (`tf.send: false`): our EKFs own `map` and `odom` (D-007)
     (acks, timesync replies) only to itself, so a tool on the GCS endpoint sees gaps.
 16. **Rover reverses the turn while the throttle is negative** (`PILOT_STEER_TYPE` 0 or 2,
     `Mode::get_pilot_input`), for RC overrides too: a Jetson command "astern while turning
-    right" turns left [SITL, Rover 4.7.3]. The vehicle mapping sets `PILOT_STEER_TYPE 3` (E-035).
+    right" turns left [SITL, Rover 4.7.3]. The vehicle mapping sets `PILOT_STEER_TYPE 3` (E-036).
 17. **In MANUAL an OmniX boat counts as skid steering**: when |steering| + |throttle| > 1 both
     are scaled down together before the mix (lateral is not); then the mix scales all four
     motors by the largest. `asv_common.vehicle.predict_outputs` models both, within 1 us of SITL.

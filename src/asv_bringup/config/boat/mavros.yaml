@@ -30,6 +30,7 @@
       - rc_io           # /mavros/rc/in, /mavros/rc/out, /mavros/rc/override
       - imu             # ATTITUDE -> /mavros/imu/data (Pixhawk EKF cross-check)
       - global_position # GPS_RAW_INT, GLOBAL_POSITION_INT (cross-check, Phase 3)
+      - debug_value     # NAMED_VALUE_FLOAT "SWITCH" from control_switch.lua -> the actuator gate; moves nothing
       - home_position   # needed by global_position for relative altitude; read-only
 
 /**/sys:

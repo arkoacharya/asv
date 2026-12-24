@@ -304,7 +304,8 @@ class VehicleSetup:
         if ctx.get('mission_state') in ('RUNNING', 'WAITING_RUN_START'):
             return 'a mission is %s' % ctx['mission_state'].lower().replace('_', ' ')
         if ctx.get('gate_active'):
-            return 'the actuator gate is driving: stop autonomy first'
+            return ('the actuator gate is %s: disengage it first (channel 6 low, or `ros2 run asv_control gate '
+                    'disengage`)' % (ctx.get('gate_state') or 'engaged').lower())
         if self.spin:
             return 'a spin is running'
         st = self._link()

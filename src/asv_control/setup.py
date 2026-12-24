@@ -18,7 +18,11 @@ setup(
     zip_safe=True,
     maintainer='Apon',
     maintainer_email='arkoach01@gmail.com',
-    description='Hold-Fast DP controller (F-01) with the heading-lock profile; feature node /control/dp_controller.',
+    description='DP controller (F-01, /control/dp_controller) and actuator gate (T-203, /control/actuator_gate).',
     license='TBD',
-    entry_points={'console_scripts': ['dp_controller = asv_control.ros.dp_controller_node:main']},
+    entry_points={'console_scripts': [
+        'dp_controller = asv_control.ros.dp_controller_node:main',
+        'actuator_gate = asv_control.ros.actuator_gate_node:main',
+        'gate = asv_control.ros.gate_cli:main',
+    ]},
 )

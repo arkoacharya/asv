@@ -122,8 +122,10 @@ wrongly, so this view is **the only place the mapping is set**. Everything else 
 active mapping is `~/asv_data/vehicle/active.yaml`, written only after a successful Apply; the
 repo's `asv_bringup/config/boat/vehicle.yaml` is the design default (*Reset*). `pixhawk_monitor`
 takes the takeover channel from it, `pixhawk_probe` reports whether the Pixhawk still matches
-it, `mavros.launch.py sim:=true` gives it to the simulated Pixhawk, and the gate (T-203) will
-take its channels and stick reversal from it (`asv_common.vehicle.stick_pwm`).
+it, `mavros.launch.py sim:=true` gives it to the simulated Pixhawk, and the actuator gate
+(T-203) takes its channels, stick reversal and calibration from it (re-read while the gate is
+idle). `PILOT_STEER_TYPE` is written only here; the probe and `control_switch` check it. Spins
+and Apply are refused while the gate is engaging or engaged (channel 6 low first).
 
 **On the boat, the first time** (MAVROS running, so the panel reaches the Pixhawk through
 MAVROS's tools endpoint; the probe must not run at the same time):
@@ -134,7 +136,7 @@ MAVROS's tools endpoint; the probe must not run at the same time):
    is the one you believe in, **Take the Pixhawk's**.
 3. **Apply to Pixhawk…**: tick *thruster power is OFF*, Apply. It writes the differences, reboots
    the Pixhawk (about 10 s; MAVROS reconnects) and reads everything back. It also sets
-   `PILOT_STEER_TYPE 3` (E-035: with the default 0, Rover reverses the turn whenever the
+   `PILOT_STEER_TYPE 3` (E-036: with the default 0, Rover reverses the turn whenever the
    throttle is negative, so a Jetson command "astern while turning right" turns left).
 4. Power the thrusters, boat on its stand or tied in the water, nothing near the propellers.
    Tick **Thrusters clear**. Press **Spin** on each row (10 %, 2 s). After each: click the
@@ -282,6 +284,7 @@ log, audit, ping 1 Hz); `POST /api/op`
 | Video stays `.h265`, not `.mp4` | `ffmpeg` missing (`sudo apt install ffmpeg`, a package dependency) or the conversion failed (reason in the video's `.json`). VLC plays `.h265`; `ffmpeg -framerate 30 -i x.h265 -c copy x.mp4` converts it. |
 | *Play* shows nothing for a camera video | The browser cannot decode H.265 on that laptop: *Download* and open it in VLC. Re-encoded videos are H.264 and play anywhere. |
 | A button needs several clicks | Fixed (E-023): pull and restart the console, then reload the page (Ctrl+Shift+R). |
+| The rail ends before Vehicle (or Logs, Record) on a laptop | Fixed (E-039): pull, reload (Ctrl+Shift+R). On a short window the rail compacts, then scrolls (a shade at its edge says more is there). Keys `1`-`9`, `0`, `-` always work, and so does `#vehicle` in the address. |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 | Vehicle view: *no autopilot: udpout:127.0.0.1:14561: no heartbeat* | MAVROS is not running (`ros2 launch asv_bringup mavros.launch.py`), or `pixhawk_probe` is using the tools endpoint at the same time (it answers whoever sent last): stop the probe. With MAVROS stopped the panel opens the USB port itself if nobody holds it (`practice_mode.py` does). |
 | Spin refused: *the Pixhawk is ARMED* | Disarm with the arm switch. A motor test would take over a driven boat, so the panel never starts one on an armed Pixhawk. |

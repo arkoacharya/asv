@@ -90,7 +90,7 @@ def test_read_apply_reboot_read_back(sim):
     plan = V.plan(cfg, values)
     names = set(plan.changed())
     # this factory-like Pixhawk: Motor1-4 on nothing, GroundSteering on output 1, frame type 0
-    assert {'SERVO3_FUNCTION', 'SERVO6_FUNCTION', 'SERVO1_FUNCTION', 'FRAME_TYPE', 'PILOT_STEER_TYPE'} <= names
+    assert {'SERVO3_FUNCTION', 'SERVO6_FUNCTION', 'SERVO1_FUNCTION', 'PILOT_STEER_TYPE'} <= names   # FRAME_TYPE: the simulator's factory has 2 since T-203
     results = link.write_params([(w.name, w.new) for w in plan.writes])
     assert all(got is not None and abs(got - want) < 1e-3 for _, want, got in results), results
     ok, msg = link.reboot(wait_s=20)

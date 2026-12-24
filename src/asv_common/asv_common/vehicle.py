@@ -190,7 +190,15 @@ def builtin_default() -> VehicleConfig:
         rc={'steering': Channel(1), 'throttle': Channel(3), 'lateral': Channel(4),
             'mode': Channel(8), 'takeover': Channel(6), 'arm': Channel(5)},
         pwm=PwmRange(1100, 1500, 1900, 'GUESS', 'T200 thrusters (D-003); Blue Robotics Basic ESC range if those are the ESCs'),
-        name='default')
+        # MEASURED: the Pixhawk's radio calibration in the parameter file of 2026-12-12, throttle trim
+        # corrected to 1500 on 2026-12-24 (it was 1064, the bottom of the stick: the Jetson's "stop"
+        # drove forward at 46 %). Every Apply replaces these with what the Pixhawk reads back.
+        rc_calibration={1: Calibration(1049, 1499, 1951, 30), 3: Calibration(1064, 1500, 1958, 30),
+                        4: Calibration(1053, 1500, 1974, 30)},
+        name='default',
+        note='Design default: the saved Pixhawk parameters of 24 December (PLAN.md 1.4); RC calibration MEASURED '
+             '(parameter file of 12 December, throttle trim 1500 since 24 December). Hull wiring NOT verified: '
+             'spin-test each thruster in the console Vehicle view.')
 
 
 def to_dict(cfg: VehicleConfig) -> Dict[str, Any]:

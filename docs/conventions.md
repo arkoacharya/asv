@@ -142,7 +142,9 @@ not sent (the actuator gate ignores it), and is compared with what the boat actu
   hard-codes a channel or an output number.
 - The gate sends neutral on a stale command, a supervisor stop, a wrong ArduPilot mode or the
   override switch off (RCx_OPTION=46), and latches after an RC takeover until the operator
-  re-enables autonomy (C-002).
+  re-enables autonomy: channel 6 from low to high, or the engage service (C-002).
+- `control_switch.lua` on the Pixhawk decides who drives: channel 6 low = only the sticks, high =
+  only the Jetson, motors stopped while the Jetson is silent (T-203).
 - The hardware e-stop never depends on software.
 
 ## 9. Testing

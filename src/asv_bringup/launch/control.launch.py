@@ -3,10 +3,11 @@
     ros2 launch asv_bringup control.launch.py               # boat: shadow mode (config/boat/control.yaml)
     ros2 launch asv_bringup control.launch.py sim:=true     # + the boat simulator (config/sim/control.yaml)
 
+On the boat `/control/actuator_gate` (T-203) starts too: the only writer of /mavros/rc/override.
 The nodes come up unconfigured; the feature manager configures them at boot and activates
 them only while a task holds `hold_fast` / `guidance` (D-022). `/guidance/auto_hold` (T-412) is
 a boot feature that takes station_keep itself whenever the boat should be still and no task moves
-it (on in sim, off on the boat until the actuator gate exists). Try it:
+it (on in sim, off on the boat while the controller is in shadow). Try it:
     ros2 run asv_guidance task hold --duration 30
     ros2 run asv_guidance task path --square 20
     ros2 run asv_guidance task auto-hold status | on | off
@@ -35,6 +36,9 @@ def _nodes(context):
              output="screen", respawn=True, respawn_delay=2.0,
              parameters=[cfg] + ([{"enabled": auto in ("1", "true", "yes")}] if auto in ("1", "true", "yes", "0", "false", "no") else [])),
     ]
+    if not sim:      # in sim the boat simulator takes /control/command itself
+        out.append(Node(package="asv_control", executable="actuator_gate", name="actuator_gate", namespace="control",
+                        output="screen", parameters=[cfg], respawn=True, respawn_delay=1.0))
     if sim:
         out.append(Node(package="asv_sim", executable="boat_sim", name="boat", namespace="sim", output="screen",
                         parameters=[cfg]))

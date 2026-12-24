@@ -65,7 +65,7 @@ function connect() {
     try { data = JSON.parse(ev.data); } catch (e) { return; }
     fn(data);
   });
-  on('hello', d => { store.hello = d; store.emit('hello'); renderRail(); renderHeader(); });
+  on('hello', d => { store.hello = d; store.emit('hello'); markRail(); renderHeader(); });
   on('state', d => {
     const mineBefore = store.mine;
     store.state = d;
@@ -303,13 +303,42 @@ const ICONS = {
 
 let current = null, currentEl = null, unsub = null;
 
-function renderRail() {
+// The rail is built once; switching views only moves the highlight. Rebuilding it reset a
+// scrolled rail to its start, so the view just clicked vanished from it (E-039).
+function buildRail() {
   const rail = clear($('#rail'));
   VIEWS.forEach((v, i) => {
-    rail.append(h('button', { class: current === v ? 'on' : '', title: `${v.title} (key ${KEYS[i] || ''})`, onclick: () => go(v.id) },
-      h('span', { html: `<svg viewBox="0 0 24 24">${ICONS[v.id] || ''}</svg>` }), h('span', {}, v.short || v.title)));
+    const b = h('button', { title: `${v.title} (key ${KEYS[i] || ''})`, onclick: () => go(v.id) },
+      h('span', { html: `<svg viewBox="0 0 24 24">${ICONS[v.id] || ''}</svg>` }), h('span', {}, v.short || v.title));
+    b.dataset.view = v.id;
+    rail.append(b);
   });
   rail.append(h('div', { class: 'sp' }), h('div', { class: 'key', style: { textAlign: 'center' } }, 'keys 1-9, 0, -'));
+}
+
+function markRail() {
+  const rail = $('#rail');
+  let on = null;
+  for (const b of rail.querySelectorAll('button')) {
+    const is = !!current && b.dataset.view === current.id;
+    b.classList.toggle('on', is);
+    if (is) { on = b; b.setAttribute('aria-current', 'page'); } else b.removeAttribute('aria-current');
+  }
+  if (on) keepInView(rail, on);
+}
+
+// Scroll the rail only (never the page) so that a button is fully visible.
+function keepInView(box, el, pad = 6) {
+  if (box.scrollHeight > box.clientHeight + 1) {
+    const top = el.offsetTop, bottom = top + el.offsetHeight;
+    if (top < box.scrollTop + pad) box.scrollTop = Math.max(0, top - pad);
+    else if (bottom > box.scrollTop + box.clientHeight - pad) box.scrollTop = bottom - box.clientHeight + pad;
+  }
+  if (box.scrollWidth > box.clientWidth + 1) {
+    const left = el.offsetLeft, right = left + el.offsetWidth;
+    if (left < box.scrollLeft + pad) box.scrollLeft = Math.max(0, left - pad);
+    else if (right > box.scrollLeft + box.clientWidth - pad) box.scrollLeft = right - box.clientWidth + pad;
+  }
 }
 
 function go(id) {
@@ -320,7 +349,7 @@ function go(id) {
   currentEl = clear($('#view'));
   v.mount(currentEl, { store, op, toast, confirmDialog, promptText });
   unsub = store.on(kind => { if (v.update) v.update(kind); });
-  renderRail();
+  markRail();
   if (location.hash !== '#' + v.id) history.replaceState(null, '', '#' + v.id);
 }
 
@@ -330,6 +359,7 @@ document.addEventListener('keydown', e => {
   if (n >= 0 && n < VIEWS.length) go(VIEWS[n].id);
 });
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
+window.addEventListener('resize', () => { const on = $('#rail button.on'); if (on) keepInView($('#rail'), on); });
 
 // ------------------------------------------------------------------ boot
 for (const b of document.querySelectorAll('#modes button')) b.onclick = () => setMode(b.dataset.mode);
@@ -338,6 +368,6 @@ setMode(document.documentElement.getAttribute('data-mode') || 'day');
 store.on(kind => { if (kind === 'state') { renderTiles(); renderHeader(); } });
 setInterval(() => { renderLink(); if (!store.state) renderHeader(); }, 500);
 renderTiles();
-renderRail();
+buildRail();
 connect();
 go(location.hash.slice(1) || 'conn');

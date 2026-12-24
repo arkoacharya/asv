@@ -120,15 +120,16 @@ features:
   # ---------------------------------------------------------------- safety (boot, always on)
   actuator_gate:
     id: T-203
-    title: the only writer of /mavros/rc/override; neutral on stale, takeover latch, shadow mode
+    title: actuator gate - the only writer of /mavros/rc/override; neutral on stale, takeover latch, shadow mode
     layer: safety
     activation: boot
     nodes: [/control/actuator_gate]
     sim_nodes: [/sim/boat]
     sim_status: implemented
     requires: [autopilot_link]
-    status: planned
-    note: profile sim - the boat simulator takes /control/command like the gate + ArduPilot will
+    status: sim-verified           # 2026-12-24: test_gate.py + firmware in the loop, sitl_gate.py (asv_control/README.md)
+    note: engages when channel 6 goes low -> high or on ~/engage; needs control_switch.lua on the Pixhawk;
+      profile sim - the boat simulator takes /control/command like the gate + ArduPilot do
   supervisor:
     id: T-204
     title: health aggregation, degraded modes, failsafe behaviours (F-34)
@@ -227,7 +228,7 @@ features:
     status: sim-verified           # 2026-12-24: test_auto_hold.py + sim_e2e.py (asv_guidance/README.md)
     resources: {cpu_cores: 0.02}
     note: yields to any task holding a motion feature and resumes after; enable service and task auto-hold;
-      off on the boat until the actuator gate (T-203) publishes /control/autonomy_engaged
+      off on the boat while the controller is in shadow mode
   setpoint_bridge:
     id: T-408
     title: rate-limited map -> odom conversion of goals (GNSS jumps never kick the boat)

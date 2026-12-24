@@ -151,7 +151,7 @@ def sim_nodes() -> Dict[str, Dict[str, ParamRow]]:
     ]
     mk = lambda rows: {r.name: r for r in rows}  # noqa: E731
     return {'/oak': mk(oak), '/vn200/vn200': mk(vn), '/um982/um982': mk(um), '/oak_horizon_ae': mk(ae),
-            '/detector': mk(det), '/dp_controller': mk(dp), '/tracker': mk(trk), '/actuator_gate': mk(gate)}
+            '/detector': mk(det), '/control/dp_controller': mk(dp), '/tracker': mk(trk), '/control/actuator_gate': mk(gate)}
 
 
 class Mark:

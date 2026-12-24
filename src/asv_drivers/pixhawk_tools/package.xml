@@ -10,6 +10,7 @@
   <!-- The MAVLink bridge is MAVROS (D-002, D-020); rosdep installs it from the Jazzy apt repo.
        It also needs the GeographicLib geoid dataset: scripts/setup_pixhawk_host.sh installs it. -->
   <exec_depend>mavros</exec_depend>
+  <exec_depend>mavros_extras</exec_depend>  <!-- debug_value plugin: SWITCH from control_switch.lua -->
   <exec_depend>mavros_msgs</exec_depend>
 
   <exec_depend>rclpy</exec_depend>

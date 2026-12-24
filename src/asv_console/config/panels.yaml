@@ -112,7 +112,7 @@ panels:
 
   - id: dp
     title: Station keeping and path following
-    node: /dp_controller
+    node: /control/dp_controller
     profiles: dp_gains
     note: >
       C-008 controller (T-404). Starting gains are from a GUESS model: tune on the water in
