@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-# The table itself lives in asv_common.vehicle (T-414, D-027) next to the wiring it explains,
+# The table itself lives in asv_common.vehicle (T-414, D-028) next to the wiring it explains,
 # because the vehicle panel, the Pixhawk simulator and the gate read it there; these names stay
 # so existing imports keep working. One table, as C-021 decided.
 from asv_common.vehicle import CORNERS, OMNIX_MOTORS, motor_function, omni_mix

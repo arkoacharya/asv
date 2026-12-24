@@ -1,4 +1,4 @@
-"""Vehicle panel (T-414, D-027, C-023): the console's motor and controller configuration. ROS-free.
+"""Vehicle panel (T-414, D-028, C-023): the console's motor and controller configuration. ROS-free.
 
 Apon, 2026-12-25: "the numbering and channel mixing have been mixed up before and the boat
 navigated wrongly, so this panel must be the only place this mapping is set". It lets the

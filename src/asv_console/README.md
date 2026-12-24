@@ -284,7 +284,7 @@ log, audit, ping 1 Hz); `POST /api/op`
 | Video stays `.h265`, not `.mp4` | `ffmpeg` missing (`sudo apt install ffmpeg`, a package dependency) or the conversion failed (reason in the video's `.json`). VLC plays `.h265`; `ffmpeg -framerate 30 -i x.h265 -c copy x.mp4` converts it. |
 | *Play* shows nothing for a camera video | The browser cannot decode H.265 on that laptop: *Download* and open it in VLC. Re-encoded videos are H.264 and play anywhere. |
 | A button needs several clicks | Fixed (E-023): pull and restart the console, then reload the page (Ctrl+Shift+R). |
-| The rail ends before Vehicle (or Logs, Record) on a laptop | Fixed (E-039): pull, reload (Ctrl+Shift+R). On a short window the rail compacts, then scrolls (a shade at its edge says more is there). Keys `1`-`9`, `0`, `-` always work, and so does `#vehicle` in the address. |
+| The rail ends before Vehicle (or Logs, Record) on a laptop | Fixed (E-040): pull, reload (Ctrl+Shift+R). On a short window the rail compacts, then scrolls (a shade at its edge says more is there). Keys `1`-`9`, `0`, `-` always work, and so does `#vehicle` in the address. |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
 | Vehicle view: *no autopilot: udpout:127.0.0.1:14561: no heartbeat* | MAVROS is not running (`ros2 launch asv_bringup mavros.launch.py`), or `pixhawk_probe` is using the tools endpoint at the same time (it answers whoever sent last): stop the probe. With MAVROS stopped the panel opens the USB port itself if nobody holds it (`practice_mode.py` does). |
 | Spin refused: *the Pixhawk is ARMED* | Disarm with the arm switch. A motor test would take over a driven boat, so the panel never starts one on an armed Pixhawk. |
@@ -415,7 +415,7 @@ the operator to stop from the console. `hold_stop` is an abort-class operation.
 ROS nodes use, and the real auto-hold policy. A toy model would have shown margin events that
 the boat never makes. Without the cores, hold and push are refused with the reason.
 
-**The vehicle mapping: one file, one writer, compared with the Pixhawk** (D-027, T-414).
+**The vehicle mapping: one file, one writer, compared with the Pixhawk** (D-028, T-414).
 
 | | Pixhawk parameters only (Mission Planner screens) | A file only (nodes trust it) | **A file written only by this view + the Pixhawk's parameters written from it and compared** |
 | --- | --- | --- | --- |

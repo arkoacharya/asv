@@ -1,4 +1,4 @@
-"""The vehicle mapping (T-414, D-027): which Pixhawk output drives each thruster and which RC
+"""The vehicle mapping (T-414, D-028): which Pixhawk output drives each thruster and which RC
 channel is which control. One file, written only by the console's Vehicle panel.
 
 Why: the motor numbering and channel mixing were mixed up before and the boat navigated
@@ -303,7 +303,7 @@ def from_dict(d: Dict[str, Any]) -> Tuple[Optional[VehicleConfig], List[str]]:
 
 
 HEADER = """\
-# Vehicle mapping (T-414, D-027): which Pixhawk output drives each thruster, which RC channel
+# Vehicle mapping (T-414, D-028): which Pixhawk output drives each thruster, which RC channel
 # is which control. Written ONLY by the console's Vehicle panel (Apply writes the same mapping
 # to the Pixhawk's parameters and reads it back); every other program reads it.
 # In OmniX the motor number is the corner (front right 1, rear right 2, rear left 3, front left

@@ -74,7 +74,7 @@ IDLE is a latch: whatever ended it, nothing starts again until somebody engages.
 
 ## Parameters and config
 
-- Gate: RC channels, stick reversal and calibration from the vehicle mapping (T-414, D-027): the file the
+- Gate: RC channels, stick reversal and calibration from the vehicle mapping (T-414, D-028): the file the
   console's Vehicle view applied (`~/asv_data/vehicle/active.yaml`), else the design default
   `config/boat/vehicle.yaml` (a warning says so); `vehicle_file` forces a file. A newly applied mapping is
   taken while IDLE, never under a driven boat (event `gate.vehicle`). Timeouts in `config/boat/control.yaml`.

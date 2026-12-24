@@ -304,7 +304,7 @@ const ICONS = {
 let current = null, currentEl = null, unsub = null;
 
 // The rail is built once; switching views only moves the highlight. Rebuilding it reset a
-// scrolled rail to its start, so the view just clicked vanished from it (E-039).
+// scrolled rail to its start, so the view just clicked vanished from it (E-040).
 function buildRail() {
   const rail = clear($('#rail'));
   VIEWS.forEach((v, i) => {

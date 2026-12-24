@@ -137,7 +137,7 @@ not sent (the actuator gate ignores it), and is compared with what the boat actu
   Test for one thruster at low throttle, timed by the Pixhawk, on a disarmed boat in practice
   mode.
 - **The vehicle mapping** (thruster outputs and directions, RC channels, frame) is set only in
-  the console's Vehicle view (T-414, D-027): it writes `~/asv_data/vehicle/active.yaml` and the
+  the console's Vehicle view (T-414, D-028): it writes `~/asv_data/vehicle/active.yaml` and the
   Pixhawk's parameters (read back). Code reads it through `asv_common.vehicle`; nothing else
   hard-codes a channel or an output number.
 - The gate sends neutral on a stale command, a supervisor stop, a wrong ArduPilot mode or the

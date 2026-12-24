@@ -1,4 +1,4 @@
-// Vehicle view (T-414, D-027, C-023): the motor and controller configuration panel, the only
+// Vehicle view (T-414, D-028, C-023): the motor and controller configuration panel, the only
 // place the thruster and RC mapping is set. The OmniX top view shows where each thruster sits;
 // for each one: which Pixhawk output drives it, its direction, the team's label, a spin test.
 // The transmitter table maps turn, forward, sideways, mode, takeover and arm to channels with

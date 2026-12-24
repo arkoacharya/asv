@@ -87,7 +87,7 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 #link { font-size: 12.5px; padding: 4px 8px; border-radius: var(--r); white-space: nowrap; }
 #link.ok { color: var(--stbd); } #link.bad { background: var(--port); color: #fff; font-weight: 600; }
 
-/* The view rail (E-039): every view reachable at any window height. It compacts on short windows
+/* The view rail (E-040): every view reachable at any window height. It compacts on short windows
    (two steps below), scrolls when still too short, and a shade at an edge says more is that way
    (the gradients scroll with the buttons and uncover the shade). */
 #rail { position: fixed; top: 52px; left: 0; bottom: 0; width: var(--rail); background: var(--panel);
@@ -110,7 +110,7 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 
 #main { margin-left: var(--rail); padding: 10px 14px 40px; }
 
-/* short windows: a 1080p laptop at 150 % leaves ~550 px under the header (E-039) */
+/* short windows: a 1080p laptop at 150 % leaves ~550 px under the header (E-040) */
 @media (min-width: 641px) and (max-height: 760px) {
   #rail { padding: 4px 0; gap: 1px; }
   #rail button { padding: 5px 2px 4px; gap: 2px; font-size: 10.5px; line-height: 1.15; }

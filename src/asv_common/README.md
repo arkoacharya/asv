@@ -26,7 +26,7 @@ each node would re-invent them slightly differently:
 | `geo.hpp` | `geo` | WGS-84 geodetic <-> ECEF, `LocalTangentPlane` (east-north-up at the datum) |
 | `stream_cache.hpp` | `stream_cache` | Latest sample by stamp; `fresh(now)` empty when older than max age or too far in the future; counts out-of-order and stale reads; thread-safe |
 | — | `tagged` | `{value, source, note}` hull numbers: `load_tagged`, `guesses`, `untag`, `summary` |
-| — | `vehicle` | The vehicle mapping (T-414, D-027): OmniX frame facts (corner = motor number, mixer factors), the configuration file (thrusters by corner: output, direction, label, spin-check; RC functions; PWM range; RC calibration read from the Pixhawk), validation, fingerprint, the ArduPilot parameters it means (`plan`, `from_params`), stick and servo arithmetic as RC_Channel / SRV_Channel (`stick_norm`, `stick_pwm` for the gate, `servo_pwm`), `predict_outputs` (Rover OmniX in MANUAL, within 1 us of SITL), the spin-test solver and the RC channel detector; `load_active()` for every reader |
+| — | `vehicle` | The vehicle mapping (T-414, D-028): OmniX frame facts (corner = motor number, mixer factors), the configuration file (thrusters by corner: output, direction, label, spin-check; RC functions; PWM range; RC calibration read from the Pixhawk), validation, fingerprint, the ArduPilot parameters it means (`plan`, `from_params`), stick and servo arithmetic as RC_Channel / SRV_Channel (`stick_norm`, `stick_pwm` for the gate, `servo_pwm`), `predict_outputs` (Rover OmniX in MANUAL, within 1 us of SITL), the spin-test solver and the RC channel detector; `load_active()` for every reader |
 
 ## Use
 

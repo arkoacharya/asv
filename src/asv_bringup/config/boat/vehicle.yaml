@@ -1,4 +1,4 @@
-# Vehicle mapping (T-414, D-027): which Pixhawk output drives each thruster, which RC channel
+# Vehicle mapping (T-414, D-028): which Pixhawk output drives each thruster, which RC channel
 # is which control. Written ONLY by the console's Vehicle panel (Apply writes the same mapping
 # to the Pixhawk's parameters and reads it back); every other program reads it.
 # In OmniX the motor number is the corner (front right 1, rear right 2, rear left 3, front left
