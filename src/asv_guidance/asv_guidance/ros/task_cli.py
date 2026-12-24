@@ -5,7 +5,7 @@ the feature manager activate them (controller, reference generator and what they
 the goal, prints progress and every heading-lock change, and releases everything at the end or
 on Ctrl+C, after which the features go idle again.
 
-    task hold [--duration 60] [--stiff] [--no-lock]                       skill station_keep
+    task hold [--duration 60] [--stiff] [--no-lock] [--position-only | --heading-only]   skill station_keep
     task path --square 20 [--laps 1] [--speed 0.8] [--no-lock] [--hold-at-end]   skill transit
     task path --waypoints "10,0;10,10" [--absolute]                         (odom frame; default relative to the boat)
 """
@@ -49,6 +49,9 @@ def main(argv=None):
     h.add_argument('--duration', type=float, default=0.0, help='seconds, 0 = until Ctrl+C')
     h.add_argument('--stiff', action='store_true', help='wave filter bypassed (precision)')
     h.add_argument('--no-lock', action='store_true')
+    only = h.add_mutually_exclusive_group()
+    only.add_argument('--position-only', action='store_true', help='hold position, let the bow swing')
+    only.add_argument('--heading-only', action='store_true', help='hold heading, let the boat drift')
     p = sub.add_parser('path')
     p.add_argument('--square', type=float, default=0.0, help='side [m], first leg along the current heading')
     p.add_argument('--laps', type=int, default=1)
@@ -94,8 +97,9 @@ def main(argv=None):
             x0, y0, psi0 = od.pose.pose.position.x, od.pose.pose.position.y, yaw_of(od.pose.pose.orientation)
             if a.cmd == 'hold':
                 ac = ActionClient(node, HoldPosition, '/guidance/hold')
-                g = HoldPosition.Goal(use_current=True, keep_heading=True, duration_s=a.duration,
-                                      wave_filter=1 if a.stiff else 0)
+                g = HoldPosition.Goal(use_current=True, hold_position=not a.heading_only,
+                                      hold_heading=not a.position_only, heading_lock=not a.no_lock,
+                                      duration_s=a.duration, wave_filter=1 if a.stiff else 0)
             else:
                 ac = ActionClient(node, FollowPath, '/guidance/follow_path')
                 if a.square > 0:
@@ -136,6 +140,7 @@ def main(argv=None):
             while not res_fut.done():
                 if lease.lost:
                     print(f'[task] lease lost: {lease.lost}')
+                    rc = 1
                     break
                 time.sleep(0.1)
             if res_fut.done():
@@ -145,6 +150,8 @@ def main(argv=None):
                     f'locked {r.time_locked_s:.0f} s' if a.cmd == 'hold' else
                     f'cross-track RMS {r.cross_track_rms:.2f} m, heading RMS {math.degrees(r.heading_rms):.1f} deg, '
                     f'{r.time_s:.0f} s, locked {r.time_locked_s:.0f} s in {r.locks} lock(s)'))
+                if r.message != 'done':
+                    rc = 1
     except FeatureUnavailable as e:
         print(f'[task] refused: {e}')
         rc = 1

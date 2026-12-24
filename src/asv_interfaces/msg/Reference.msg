@@ -16,6 +16,12 @@ uint8 HEADING_LOCKED = 4      # hold pose.theta with the lock profile (stiff + i
 uint8 heading_mode
 geometry_msgs/Point look_at   # odom frame, for HEADING_AT_POINT
 
+uint8 POSITION_HOLD = 0       # pull to pose.x/y (velocity feed-forward allowed): hold or track
+uint8 POSITION_TRACK = 1      # same law, set while following a path (status and logs tell them apart)
+uint8 POSITION_FREE = 2       # no translation control: zero surge/sway thrust, the boat drifts
+                              # (hold heading alone); the heading loop then has the whole budget
+uint8 position_mode           # added 2026-12-24 (F-01); 0 = HOLD keeps older senders unchanged
+
 uint8 FILTER_SMOOTH = 0       # wave filter on: ride the jiggle, hold the mean (F-01)
 uint8 FILTER_STIFF = 1        # filter bypassed: precise moves (last metre of docking)
 uint8 wave_filter

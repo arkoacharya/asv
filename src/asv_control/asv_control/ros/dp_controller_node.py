@@ -128,7 +128,7 @@ class DPControllerNode(FeatureNode):
         if rm is not None:
             self.last_ref = rm
             ref = Ref(rm.pose.x, rm.pose.y, rm.pose.theta, rm.velocity.linear.x, rm.velocity.linear.y,
-                      rm.velocity.angular.z, rm.heading_mode, rm.wave_filter, rm.max_speed)
+                      rm.velocity.angular.z, rm.heading_mode, rm.wave_filter, rm.max_speed, rm.position_mode)
         elif self.last_ref is not None:          # hold the last reference pose, still, unlocked
             rm = self.last_ref
             stale = True

@@ -102,3 +102,108 @@ def test_level_accel_removes_gravity_from_a_tilted_imu():
     m = N(orientation=q, linear_acceleration=N(x=g_body[0], y=g_body[1], z=g_body[2]))
     a = level_accel(m)
     assert np.allclose(a, [0.0, 0.0], atol=1e-6)
+
+
+# ---------------------------------------------------------------------------- separate holds
+
+def test_heading_only_hold_gives_no_translation_thrust_even_with_a_push():
+    from asv_control.core.dp import POSITION_FREE
+    ctl = DPController(Config())
+    ref = Ref(0.0, 0.0, 0.0, position_mode=POSITION_FREE, wave_filter=FILTER_STIFF)
+    # far from (0, 0), heading 20 deg off, accelerometer reporting a push
+    for _ in range(200):
+        out = ctl.step(State(8.0, -3.0, math.radians(20), 0.2, 0.0, 0.0), np.array([0.5, 0.3]), ref, 0.02)
+        assert out.surge == 0.0 and out.sway == 0.0
+        assert out.wrench[0] == 0.0 and out.wrench[1] == 0.0
+    assert out.yaw < 0.0                                   # turns back toward 0 (clockwise)
+    assert out.position_error == 0.0
+
+
+def test_position_only_hold_gives_no_yaw_thrust():
+    from asv_control.core.dp import HEADING_FREE
+    ctl = DPController(Config())
+    ref = Ref(0.0, 0.0, 0.0, heading_mode=HEADING_FREE, wave_filter=FILTER_STIFF)
+    for _ in range(200):
+        out = ctl.step(State(1.0, 0.0, math.radians(60), 0.0, 0.0, 0.3), np.zeros(2), ref, 0.02)
+        assert out.yaw == 0.0 and out.wrench[2] == 0.0
+    assert out.heading_error == 0.0 and not out.heading_locked
+    # the position loop works in the world frame whatever the bow does: pulls toward -x
+    c, s = math.cos(math.radians(60)), math.sin(math.radians(60))
+    fx_world = c * out.wrench[0] - s * out.wrench[1]
+    assert fx_world < 0.0
+
+
+def test_position_only_hold_holds_while_the_bow_swings():
+    from asv_control.core.dp import HEADING_FREE
+    ctl = DPController(Config())
+    # a 0.5 N.m yaw moment spins the free bow at ~9 deg/s for the whole run
+    x, psi, _ = _settle(ctl, Ref(0.0, 0.0, 0.0, heading_mode=HEADING_FREE, wave_filter=FILTER_STIFF), 3000,
+                        force=(10.0, 5.0, 0.5))
+    assert abs(psi) > math.radians(300)                    # the bow went round ...
+    assert np.hypot(*x) < 0.1                              # ... and the position held against the push
+    # D-024: spinning at ~37 deg/s. A body-frame observer sees the world-fixed push as a rotating
+    # input and lags it (0.2 m); dob_frame 'auto' filters it in the world frame while the heading is free
+    errs = {}
+    for frame in ('body', 'auto'):
+        ctl = DPController(Config(dob_frame=frame))
+        x, _, _ = _settle(ctl, Ref(0.0, 0.0, 0.0, heading_mode=HEADING_FREE, wave_filter=FILTER_STIFF), 3000,
+                          force=(10.0, 5.0, 2.0))
+        errs[frame] = float(np.hypot(*x))
+    assert errs['body'] > 0.1
+    assert errs['auto'] < 0.05
+
+
+def test_observer_frame_change_does_not_jump():
+    """auto switches frames when the heading mode changes: the estimate must carry over."""
+    from asv_control.core.dp import HEADING_FREE
+    ctl = DPController(Config())
+    _settle(ctl, Ref(0.0, 0.0, 0.0, wave_filter=FILTER_STIFF), 2000, force=(12.0, -6.0, 0.0))
+    s = State(0.0, 0.0, math.radians(40), 0.0, 0.0, 0.0)
+    a = ctl.step(s, np.zeros(2), Ref(0.0, 0.0, math.radians(40), wave_filter=FILTER_STIFF), 0.02).disturbance
+    b = ctl.step(s, np.zeros(2), Ref(0.0, 0.0, 0.0, heading_mode=HEADING_FREE, wave_filter=FILTER_STIFF),
+                 0.02).disturbance
+    assert np.allclose(a[:2], b[:2], atol=0.5)               # N; one 20 ms step of filter motion only
+    assert ctl.dob_in_world
+
+
+def test_bad_observer_frame_is_refused():
+    with pytest.raises(ValueError):
+        DPController(Config(dob_frame='earth'))
+
+
+# ---------------------------------------------------------------------------- OmniX table (PLAN conflicts 2, 3)
+
+def test_omnix_table_matches_the_firmware_pattern():
+    from asv_control.core.omnix import OMNIX_MOTORS, SERVO_FUNCTION, ardupilot_mix
+    assert {c: m[0] for c, m in OMNIX_MOTORS.items()} == {'front_right': 1, 'rear_right': 2, 'rear_left': 3,
+                                                          'front_left': 4}
+    assert SERVO_FUNCTION == {'front_right': 33, 'rear_right': 34, 'rear_left': 35, 'front_left': 36}
+    # PLAN.md feature 3 table [SITL]: forward, turn right, go right
+    assert ardupilot_mix(1, 0, 0) == {c: 1 for c in OMNIX_MOTORS}
+    assert ardupilot_mix(0, 1, 0) == {'front_right': -1, 'rear_right': -1, 'rear_left': 1, 'front_left': 1}
+    assert ardupilot_mix(0, 0, 1) == {'front_right': -1, 'rear_right': 1, 'rear_left': -1, 'front_left': 1}
+    # normalisation: all motors scaled by the same factor when one exceeds 1
+    out = ardupilot_mix(1, 1, 0)
+    assert max(abs(v) for v in out.values()) == pytest.approx(1.0)
+    assert out['front_left'] == pytest.approx(1.0) and out['front_right'] == pytest.approx(0.0)
+
+
+def test_sign_conversion_one_test_per_axis():
+    from asv_control.core.omnix import to_ardupilot
+    assert to_ardupilot(0.5, 0, 0) == (0.5, 0, 0)          # forward is forward
+    assert to_ardupilot(0, 0.5, 0) == (0, 0, -0.5)          # our left = ArduPilot lateral -
+    assert to_ardupilot(0, 0, 0.5) == (0, -0.5, 0)          # our CCW = ArduPilot steering -
+
+
+def test_allocator_budget_keeps_the_firmware_mixer_linear():
+    """The allocator's |surge|+|sway|+|yaw| <= 1 is what stops ardupilot_mix from rescaling, so the
+    wrench the controller asked for is the wrench the thrusters give."""
+    from asv_control.core.omnix import OMNIX_MOTORS, ardupilot_mix, to_ardupilot
+    rng = np.random.default_rng(3)
+    alloc = Allocator(Config())
+    for _ in range(300):
+        inp, _ = alloc.step(rng.uniform(-200, 200, 3), 10.0)     # big dt: no slew limit
+        thr, steer, lat = to_ardupilot(*inp)
+        raw = {c: t * thr + st * steer + lt * lat for c, (_, t, st, lt) in OMNIX_MOTORS.items()}
+        assert max(abs(v) for v in raw.values()) <= 1.0 + 1e-9
+        assert ardupilot_mix(thr, steer, lat) == pytest.approx(raw)

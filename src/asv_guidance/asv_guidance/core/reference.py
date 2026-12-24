@@ -15,10 +15,14 @@ Heading lock (F-41), what it does and when:
     - following: the rest of the current leg takes >= lock_min_s at the planned speed (decided
       from the plan, so the lock starts at the beginning of the leg, not 10 s into it), and the
       boat has settled on the bearing (|error| < settle_err, |yaw rate| < settle_rate for settle_s);
-    - holding (or any constant reference): after the reference has been constant and the boat
-      settled for lock_min_s (history: there is no plan to look ahead in).
-  While LOCKED the reference heading is frozen and marked HEADING_LOCKED: the controller uses the
-  lock profile (stiffer, integral, faster yaw observer). Cross-track corrections stay in sway.
+    - holding (or any constant reference): after the reference has been constant for lock_min_s
+      with the boat inside the history band (|error| < history_err, |yaw rate| < history_rate)
+      and settled at the end (history: there is no plan to look ahead in). The wider history band
+      is hysteresis: a wave spike past the settle band must not restart 10 s of history.
+  While LOCKED the reference heading is frozen and marked HEADING_LOCKED: no slewing, no yaw-rate
+  feed-forward. The controller's lock profile is the normal one today (lock_*_scale 1.0, lock_ki
+  0: the study found no gain from more), so the lock's value is the frozen reference itself.
+  Cross-track corrections stay in sway.
   UNLOCK (-> TURNING or UNLOCKED):
     - before a corner: when the time to the corner is shorter than the time the turn needs
       (turn angle / turn rate) plus `unlock_margin_s`; the heading then slews at `turn_rate`
@@ -34,6 +38,7 @@ import math
 from typing import List, Optional, Sequence, Tuple
 
 HEADING_HOLD, HEADING_ALONG_PATH, HEADING_AT_POINT, HEADING_FREE, HEADING_LOCKED = range(5)
+POSITION_HOLD, POSITION_TRACK, POSITION_FREE = 0, 1, 2
 FILTER_SMOOTH, FILTER_STIFF = 0, 1
 UNLOCKED, LOCKED, TURNING = 0, 1, 2
 LOCK_NAMES = ('UNLOCKED', 'LOCKED', 'TURNING')
@@ -57,6 +62,8 @@ class GuidanceConfig:
     lock_min_s: float = 10.0          # lock only if the heading will stay for at least this long
     settle_err: float = math.radians(5)
     settle_rate: float = math.radians(4)
+    history_err: float = math.radians(8)      # hold history survives excursions inside this band ...
+    history_rate: float = math.radians(8)     # ... and restarts only outside it (hysteresis)
     settle_s: float = 1.0
     settle_tau: float = 1.0           # s, low-pass of heading error and yaw rate for settle/break
     unlock_margin_s: float = 1.0      # unlock this much earlier than the turn needs
@@ -86,6 +93,7 @@ class Reference:
     heading_mode: int = HEADING_HOLD
     wave_filter: int = FILTER_SMOOTH
     max_speed: float = 0.0
+    position_mode: int = POSITION_HOLD
 
 
 @dataclasses.dataclass
@@ -128,11 +136,16 @@ class ReferenceGenerator:
         self.r_f: Optional[float] = None
 
     def hold(self, x: float, y: float, psi: float, wave_filter: int = FILTER_SMOOTH,
-             heading_lock: bool = True) -> None:
+             heading_lock: bool = True, hold_position: bool = True, hold_heading: bool = True) -> None:
+        """Hold position and/or heading (PLAN.md feature 4: the two are independent). Heading alone
+        lets the boat drift; position alone lets the bow swing. The lock needs hold_heading."""
+        if not (hold_position or hold_heading):
+            raise ValueError('hold needs hold_position or hold_heading')
         self._reset_lock()
-        self.allow_lock = self.c.lock_enabled and heading_lock
+        self.allow_lock = self.c.lock_enabled and heading_lock and hold_heading
         self.mode = 'HOLD'
         self.hold_pose = (x, y, psi)
+        self.hold_axes = (hold_position, hold_heading)
         self.wave_filter = wave_filter
 
     def follow(self, waypoints: Sequence[Tuple[float, float]], start: Tuple[float, float], speed: float = 0.0,
@@ -259,7 +272,13 @@ class ReferenceGenerator:
 
     def _step_hold(self, nav: Nav, t: float, st: Status) -> Reference:
         x, y, psi = self.hold_pose
-        st.position_error = math.hypot(x - nav.x, y - nav.y)
+        hold_pos, hold_hdg = self.hold_axes
+        if hold_pos:
+            st.position_error = math.hypot(x - nav.x, y - nav.y)
+        else:
+            x, y = nav.x, nav.y
+        if not hold_hdg:
+            return Reference(x, y, nav.psi, heading_mode=HEADING_FREE, wave_filter=self.wave_filter)
         self._filter(nav, self.lock_heading if self.lock == LOCKED else psi, self.dt)
         if self.lock == LOCKED:
             if self._broken(nav, t):
@@ -269,10 +288,10 @@ class ReferenceGenerator:
                 self.const_since = t
             if self._settled(nav, psi, t) and t - self.const_since >= self.c.lock_min_s:
                 self._set_lock(LOCKED, f'hold settled for {self.c.lock_min_s:.0f} s', st, heading=psi)
-            if self.settled_since is None:
-                self.const_since = t            # history restarts whenever the boat is off its heading
+            if abs(self.e_f) >= self.c.history_err or abs(self.r_f) >= self.c.history_rate:
+                self.const_since = t            # history restarts when the boat is clearly off its heading
         return Reference(x, y, psi, heading_mode=HEADING_LOCKED if self.lock == LOCKED else HEADING_HOLD,
-                         wave_filter=self.wave_filter)
+                         wave_filter=self.wave_filter, position_mode=POSITION_HOLD if hold_pos else POSITION_FREE)
 
     def _project(self, nav: Nav) -> Tuple[int, float, float]:
         """(segment, along-path s, signed cross-track) with monotone windowed progress."""
@@ -289,7 +308,9 @@ class ReferenceGenerator:
             s = min(max(a0 + along, lo, a0), hi, a1)
             px, py = x0 + (s - a0) * tx, y0 + (s - a0) * ty
             d = math.hypot(nav.x - px, nav.y - py)
-            if best is None or d < best[0] - 1e-9:
+            # ties go to the later segment: at a corner both legs are equally close, and keeping
+            # the earlier one points the velocity feed-forward past the corner (progress stalls)
+            if best is None or d <= best[0] + 1e-9:
                 xt = -(nav.x - px) * ty + (nav.y - py) * tx
                 best = (d, i, s, xt)
         _, i, s, xt = best
@@ -383,4 +404,4 @@ class ReferenceGenerator:
             self.mode = 'DONE'
             return None
         mode = HEADING_LOCKED if self.lock == LOCKED else HEADING_HOLD
-        return Reference(px, py, self.psi_ref, vx, vy, r_ff, mode, self.wave_filter)
+        return Reference(px, py, self.psi_ref, vx, vy, r_ff, mode, self.wave_filter, position_mode=POSITION_TRACK)

@@ -12,7 +12,14 @@ Messages so far: `InertialStatus` (VN-200), `CameraStatus` + `StreamStatus` (OAK
 `SystemHealth`, `Event`, and the services `AcquireFeatures`, `RenewLease`, `ReleaseFeatures`
 (the feature framework, D-022, `docs/architecture/FEATURES.md`). Layers: `Reference` (guidance
 -> control, odom frame, heading and wave-filter modes), `ControlStatus`, `TrackedObject` and
-`TrackedObjectArray` (tracker, odom frame, class belief, light state). Rule: once on `main`,
+`TrackedObjectArray` (tracker, odom frame, class belief, light state).
+
+**Hold and path (F-01, F-41, branch `feat/F-01-hold-heading-lock`, 2026-12-24).** `ControlCommand`
+(controller -> gate: normalized surge/sway/yaw in our signs, sway left +, yaw CCW +; only
+`asv_control/core/omnix.py` converts to ArduPilot's, C-021), `GuidanceStatus`, actions
+`HoldPosition` (independent `hold_position` / `hold_heading`) and `FollowPath`; `Reference` gains
+`position_mode` (HOLD / TRACK / FREE) and `HEADING_LOCKED`; `ControlStatus` gains lock, observer
+and shadow fields. Rule: once on `main`,
 fields are only added, never renamed or retyped; a breaking change is a new message with a new
 name. Still to define with their features: detections, gates, channel, marina, skill actions,
 `SetDatum`. New ones are added here, never in a feature package (conventions section 1); each skeleton README lists the messages it will need.

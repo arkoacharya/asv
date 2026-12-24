@@ -1,7 +1,7 @@
 """FeatureClient: how a task asks for features (D-022).
 
     features = FeatureClient(node)                   # once, in the skill's node
-    with features.use(['path_following', 'tracker'], holder='pass_gates') as lease:
+    with features.use(['guidance', 'tracker'], holder='pass_gates') as lease:
         ...                                           # the features run only inside this block
     # left the block (done, failed or raised): released; the manager stops them after linger_s
 

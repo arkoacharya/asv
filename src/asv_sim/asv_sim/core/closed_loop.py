@@ -43,7 +43,10 @@ def lf(x: np.ndarray, dt: float, window_s: float = 2.0) -> np.ndarray:
 def simulate(goal: Callable[[ReferenceGenerator, Boat], None], T: float, sea: Optional[Sea] = None,
              hull: Optional[Hull] = None, ctl_cfg: Optional[Config] = None,
              gd_cfg: Optional[GuidanceConfig] = None, start=(0.0, 0.0, 0.0),
-             force_lock_profile: bool = False, pushes=(), seed: int = 11, replan=None) -> Run:
+             force_lock_profile: bool = False, pushes=(), seed: int = 11, replan=None,
+             odom_error: Optional[Callable[[float], tuple]] = None) -> Run:
+    """odom_error(t) -> (dx, dy, dpsi) added to the odometry the controller and guidance see:
+    a GNSS jump that reached odom, or a heading source hand-over (PLAN.md feature 1)."""
     boat = Boat(hull, sea, *start, seed=seed)
     ctl = DPController(ctl_cfg or Config())
     gen = ReferenceGenerator(gd_cfg or GuidanceConfig())
@@ -61,6 +64,9 @@ def simulate(goal: Callable[[ReferenceGenerator, Boat], None], T: float, sea: Op
                 boat.push(*p[1:])
         if k % 2 == 0:
             x, y, psi, u, v, r = boat.odometry()
+            if odom_error is not None:
+                ex, ey, epsi = odom_error(t)
+                x, y, psi = x + ex, y + ey, wrap(psi + epsi)
             ax, ay, rr = boat.imu()
             if replan is not None:
                 replan(gen, boat, t)
@@ -76,7 +82,7 @@ def simulate(goal: Callable[[ReferenceGenerator, Boat], None], T: float, sea: Op
                 mode = 4 if force_lock_profile else ref.heading_mode
                 out = ctl.step(State(x, y, psi, u, v, r), np.array([ax, ay]),
                                Ref(ref.x, ref.y, ref.psi, ref.vx, ref.vy, ref.r, mode, ref.wave_filter,
-                                   ref.max_speed), dt_c)
+                                   ref.max_speed, ref.position_mode), dt_c)
                 pr = ref.psi
             boat.command(out.surge, out.sway, out.yaw)
             for key, val in (('t', t), ('x', boat.p[0]), ('y', boat.p[1]), ('psi', boat.psi), ('psi_ref', pr),
@@ -95,7 +101,8 @@ def square(side: float, speed: float, heading_lock: bool = True, laps: int = 1):
     return goal
 
 
-def hold_here(heading_lock: bool = True):
+def hold_here(heading_lock: bool = True, hold_position: bool = True, hold_heading: bool = True):
     def goal(gen: ReferenceGenerator, boat: Boat):
-        gen.hold(boat.p[0], boat.p[1], boat.psi, heading_lock=heading_lock)
+        gen.hold(boat.p[0], boat.p[1], boat.psi, heading_lock=heading_lock, hold_position=hold_position,
+                 hold_heading=hold_heading)
     return goal

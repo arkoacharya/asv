@@ -1,49 +1,66 @@
 # asv_sim
 
-Gazebo Harmonic worlds (VRX-based), boat model, course generator, simulation referees.
+Boat simulation: a 3-DOF OmniX hull in waves (logic and wiring of control, not final gains).
+Later: VRX worlds, course generator and referees.
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| skeleton (builds, no code) | 1+ (grows every phase) | T-108, T-410, T-609 | Gazebo Harmonic worlds, Python tools | Simulation only |
+| **implemented** (hull model, closed loop, `/sim/boat`); worlds planned | 4 (worlds: 6) | T-410 (model from T-401), T-108, T-609 | Python | Sim |
 
 Status ladder (docs/conventions.md): planned -> skeleton -> implemented -> sim-verified ->
 bench-verified -> water-verified. Only bench-verified or better runs in the boat launch.
 
 ## Purpose
 
-Full-stack simulation for logic and control structure (final gains come from water). The
-per-sensor simulators (`vn200_sim.py`, `fake_oak`) stay in their driver packages; this
-package holds the worlds, the boat model and the course generator.
+Test the controller, guidance and the feature framework without the boat. The per-sensor
+simulators (`vn200_sim.py`, `fake_oak`, the Pixhawk simulator) stay in their driver packages.
+**Every hull and thrust number is a GUESS until T-401**: the model proves signs, wiring and logic.
 
-## Planned nodes and modules
+## Nodes and modules
 
 | Name | Kind | Job |
 | --- | --- | --- |
-| `worlds/` | SDF | VRX wave, wind and buoyancy models; RoboBoat-like courses |
-| `course_generator` | tool | Randomized buoy positions, beacon colours, slip states |
-| `referees` | nodes | Score a run automatically: gates passed on the right side, collisions, time (rx26 rule, C-007) |
+| `core/boat_model.py` | core | Hull (mass, added mass, linear + quadratic drag), T200 thrust curve (fwd 51 N, rev 40 N, deadband, expo), OmniX layout by corner, waves (the hull rides the orbital motion), current, wind, gusts, yaw moment, hand pushes; noisy odometry and IMU |
+| `core/closed_loop.py` | core | `simulate()`: boat + guidance core + controller core at the nodes' rates (plant 100 Hz, control 50 Hz), with pushes, re-plans and odometry errors (GNSS jump, heading hand-over) |
+| `ros/boat_sim_node.py` | node `/sim/boat` | Subscribes `/control/command` (neutral if stale > 0.5 s or shadow) and `/sim/push`; publishes `/odometry/local`, `/sim/boat/imu`, `/sim/truth` |
 
-## Interfaces (planned)
+Under profile `sim` the registry lets `/sim/boat` stand in for `localization`, `actuator_gate`
+and `autopilot_link` (`sim_nodes`, `sim_status`). The mixer goes through
+`asv_control/core/omnix.py`: the firmware's OmniX table and the one sign conversion (C-021).
 
-Subscribes:
+```bash
+ros2 launch asv_bringup sim.launch.py console:=false
+ros2 topic pub --once /sim/push geometry_msgs/msg/Vector3 "{x: 40.0, y: 0.0, z: 0.0}"   # N, N, N.m for 2 s
+```
 
-_None yet._
+## Design decisions
 
-Publishes:
+**Own 3-DOF model now, VRX later.** VRX/Gazebo gives better waves and sensors but is a heavy
+dependency that the sandbox and CI cannot install (E-001), and its default hull has no OmniX.
+A 3-DOF model in numpy runs a 60 s case in under a second, so every test runs in CI. VRX stays
+the plan for perception and course tests (T-108).
 
-_None yet._
+**Thrusters by corner.** The study, this model and the Pixhawk simulator used three motor orders
+(PLAN.md conflicts 1-3). The model now names thrusters by corner and mixes through the firmware
+table; one test checks each command axis moves the hull the right way.
 
-## Parameters and config
-- Boat model numbers come from system identification (tagged values).
+## Tests
+
+`test/test_closed_loop.py` (12): each axis moves the hull the right way; free drift follows the
+current; hold in waves meets 0.3 m / 3 deg and locks at 10 s; 40 N push recovered; a yaw push
+breaks and relocks the lock; each hold alone; an odometry jump moves the boat gently; a heading
+hand-over ramp keeps the lock; a 20 m square gives the exact lock sequence within 0.3 m; the lock
+steadies the heading under re-planning. Margins: over 6 seeds hold 0.11-0.15 m and 0.5-0.8 deg,
+square 0.11-0.14 m.
 
 ## Exit criteria
 
-- [ ] `sim:=true` runs the full stack on a generated course; referee scores Task 1
-
-## Notes
-_None._
+- [x] Closed loop with the controller and guidance cores (2026-12-24)
+- [ ] Hull numbers from system identification (T-401 -> T-410)
+- [ ] ArduPilot SITL with this hull over JSON (firmware in the loop, PLAN.md feature 4)
+- [ ] `sim:=true` runs the full stack on a generated course; a referee scores Task 1
 
 ## Links
 
 - Architecture: `docs/architecture/ARCHITECTURE.md`
-- Plan, decisions and status: `PROJECT_MEMORY.md` (tasks T-108, T-410, T-609)
+- Plan, decisions and status: `PROJECT_MEMORY.md` (T-108, T-410, T-609, C-021)

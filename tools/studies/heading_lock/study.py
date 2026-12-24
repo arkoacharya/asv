@@ -17,7 +17,6 @@ All numbers come from a GUESS model: the comparison is the result, not the value
 
 Run: python3 tools/studies/heading_lock/study.py   (about 2 min)
 """
-import math
 import os
 import sys
 

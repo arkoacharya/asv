@@ -3,7 +3,7 @@
 # The caller must hold a lease on path_following (D-022).
 geometry_msgs/Point[] waypoints   # odom frame [m]; the path starts at the boat's position
 float32 speed                     # along-track speed [m/s], 0 = default
-bool heading_lock                 # allow automatic heading lock (default true)
+bool heading_lock                 # allow automatic heading lock (callers set it; task CLI: on unless --no-lock)
 float32 final_heading             # ENU yaw at the goal [rad], NaN = last leg's bearing
 bool hold_at_end                  # true: hold at the last waypoint until cancelled; false: succeed there
 uint8 wave_filter                 # Reference.FILTER_SMOOTH (default) or FILTER_STIFF

@@ -16,6 +16,8 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from asv_control.core.omnix import CORNERS, ardupilot_mix, to_ardupilot
+
 G = 9.81
 
 
@@ -35,7 +37,10 @@ class Hull:
     m_a: Tuple[float, float, float] = (3.0, 15.0, 1.0)          # added mass
     d_lin: Tuple[float, float, float] = (8.0, 20.0, 3.0)
     d_quad: Tuple[float, float, float] = (20.0, 60.0, 3.0)
-    thruster_xy: Tuple[Tuple[float, float], ...] = ((0.35, 0.25), (0.35, -0.25), (-0.35, 0.25), (-0.35, -0.25))
+    # thruster position per corner [m, body FLU] (GUESS until measured); the OmniX layout: forward
+    # thrust of the front-left thruster pushes the bow to the right (PLAN.md feature 3: check on the hull)
+    corner_xy: Tuple[Tuple[str, float, float], ...] = (('front_right', 0.35, -0.25), ('rear_right', -0.35, -0.25),
+                                                       ('rear_left', -0.35, 0.25), ('front_left', 0.35, 0.25))
     f_fwd: float = 51.0           # N per T200 forward at 16 V (SPEC-ish), GUESS for our props
     f_rev: float = 40.0           # N reverse
     deadband: float = 0.05        # fraction of full input with no thrust (ESC deadband)
@@ -48,28 +53,28 @@ class Hull:
         return np.array(self.m_rb) + np.array(self.m_a)
 
 
-def omnix_geometry(h: Hull) -> Tuple[np.ndarray, np.ndarray]:
-    """(B 3x4 force/moment per thruster unit thrust, mixer factors 3x4 in {-1, +1})."""
+# vectored X: front-left and rear-right push forward-right, the other two forward-left
+_DIRS = {'front_left': (1, -1), 'rear_right': (1, -1), 'front_right': (1, 1), 'rear_left': (1, 1)}
+
+
+def omnix_geometry(h: Hull) -> np.ndarray:
+    """B (3 x 4, columns in CORNERS order): surge force, sway force, yaw moment per newton of
+    each thruster's thrust, in our convention (FLU, CCW +)."""
     c = math.sqrt(0.5)
-    pos = np.array(h.thruster_xy)
-    # vectored X: front-left and rear-right push forward-right, the others forward-left
-    dirs = np.array([[c, -c], [c, c], [c, c], [c, -c]])
+    xy = {name: (x, y) for name, x, y in h.corner_xy}
     B = np.zeros((3, 4))
-    B[0] = dirs[:, 0]
-    B[1] = dirs[:, 1]
-    B[2] = pos[:, 0] * dirs[:, 1] - pos[:, 1] * dirs[:, 0]
-    mix = np.sign(B)
-    return B, mix
+    for k, corner in enumerate(CORNERS):
+        dx, dy = (c * _DIRS[corner][0], c * _DIRS[corner][1])
+        x, y = xy[corner]
+        B[:, k] = (dx, dy, x * dy - y * dx)
+    return B
 
 
-def mixer(surge: float, sway: float, yaw: float, mix: np.ndarray) -> np.ndarray:
-    """ArduPilot-style omni mixing: motor = sum of axis inputs x factor (+-1); if any motor
-    exceeds 1, all are scaled down together (AP_MotorsUGV::output_omni does the same)."""
-    m = mix[0] * surge + mix[1] * sway + mix[2] * yaw
-    peak = float(np.max(np.abs(m)))
-    if peak > 1.0:
-        m = m / peak
-    return m
+def mixer(surge: float, sway: float, yaw: float) -> np.ndarray:
+    """Our command -> what the four thrusters get (CORNERS order), the way the gate and ArduPilot
+    will do it: convert signs once (to_ardupilot), then the firmware's OmniX mixer."""
+    out = ardupilot_mix(*to_ardupilot(surge, sway, yaw))
+    return np.array([out[c] for c in CORNERS])
 
 
 def thrust_curve(u: np.ndarray, h: Hull) -> np.ndarray:
@@ -141,7 +146,7 @@ class Boat:
                  x: float = 0.0, y: float = 0.0, psi: float = 0.0, seed: int = 11):
         self.h = hull or Hull()
         self.env = Environment(sea or Sea())
-        self.B, self.mix = omnix_geometry(self.h)
+        self.B = omnix_geometry(self.h)
         self.M = self.h.M
         self.p = np.array([x, y], float)
         self.psi = float(psi)
@@ -166,7 +171,7 @@ class Boat:
 
     def step(self, dt: float) -> None:
         h = self.h
-        motors = mixer(*self.cmd, self.mix)
+        motors = mixer(*self.cmd)
         self._pipe.append((self.t + h.delay_s, thrust_curve(motors, h)))
         while self._pipe and self._pipe[0][0] <= self.t:
             self._target = self._pipe.pop(0)[1]

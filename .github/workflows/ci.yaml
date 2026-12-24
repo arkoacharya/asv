@@ -48,6 +48,14 @@ jobs:
           colcon test --event-handlers console_cohesion+
           colcon test-result --verbose
 
+      # Hold, heading-only and position-only holds, a 20 m square and a push, as tasks through the
+      # feature manager (D-022); also checks the features are idle before and released after.
+      - name: Position hold and heading lock end to end (sim)
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          python3 src/asv_bringup/test/sim_e2e.py --domain 61
+
       # As a normal user: the container runs as root, and root bypasses tty exclusive mode,
       # which hid E-012 (probe could not reopen its port after a reset on the Jetson).
       - name: VN-200 simulator integration (non-root, like the Jetson)
@@ -75,4 +83,5 @@ jobs:
           name: colcon-logs
           path: |
             log/
+            /tmp/sim_e2e_launch.log
             build/*/test_results/

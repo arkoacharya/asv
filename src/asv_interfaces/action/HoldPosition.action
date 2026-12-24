@@ -1,9 +1,13 @@
 # Hold position and heading (F-01 Hold-Fast) until cancelled or for duration_s.
 # Served by /guidance/reference_generator as /guidance/hold. The caller must hold a lease on
 # the hold_fast feature (D-022); a new hold or path goal replaces this one.
-bool use_current              # hold where the boat is now (pose ignored)
+# hold_position and hold_heading are independent (PLAN.md feature 4); at least one must be true.
+# Holding heading alone lets the boat drift; holding position alone lets the bow swing freely.
+bool hold_position
+bool hold_heading
+bool use_current              # hold the boat's current position and heading (pose ignored)
 geometry_msgs/Pose2D pose     # odom frame: x, y [m], theta ENU yaw [rad]
-bool keep_heading             # true: hold pose.theta (or the current heading if use_current)
+bool heading_lock             # allow the automatic heading lock once settled (needs hold_heading)
 uint8 wave_filter             # Reference.FILTER_SMOOTH (default) or FILTER_STIFF
 float32 duration_s            # 0 = until cancelled
 ---

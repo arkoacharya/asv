@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-24 (Claude, Pixhawk chat: Pixhawk-Jetson MAVLink over USB bench-verified, U0-U4 (T-105, C-020, E-030))
+Last updated: 2026-12-24 (Claude, feature-integration chat: position hold + heading lock sim-verified on branch `feat/F-01-hold-heading-lock`, not merged (F-01, F-41, T-403..T-407, D-023..D-025, C-021)); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,6 +121,17 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Position hold and heading lock (F-01, F-41, 2026-12-24, feature-integration chat), branch
+  `feat/F-01-hold-heading-lock`, not merged (Apon merges).** `asv_control` (DP controller, Python,
+  D-023), `asv_guidance` (reference generator, hold and path actions, heading lock, `task` CLI) and
+  `asv_sim` (3-DOF OmniX hull in waves, closed loop, `/sim/boat`). Position and heading holds are
+  independent per goal (PLAN.md feature 4); one OmniX table `asv_control/core/omnix.py` (C-021).
+  Registry `hold_fast` and `guidance` **sim-verified**: 50 unit / closed-loop tests
+  (control 15, guidance 23, sim 12; asv_system 26 still green) and `asv_bringup/test/sim_e2e.py`
+  through the feature manager (new CI step), 3 runs in a row: hold 0.16-0.18 m RMS with the lock
+  at 13-14 s, each hold alone, 20 m square 0.08-0.10 m cross-track with 4 locks, push recovered, features
+  idle before and released after. Not covered: real localization (feature 1), firmware in the loop
+  (feature 2), gains (hull numbers GUESS, T-401). On the boat it runs in shadow until T-203.
 - **2026-12-21 (feature-integration chat):** repo brought in sync with every chat (T-007): the
   console chat's unpushed 2026-12-11 work recovered from its transcript (E-029) and the viewer
   branch merged, IDs renumbered. New package **`asv_system`** (D-022): feature registry
@@ -283,11 +294,11 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | --- | --- | --- | --- | --- |
 | T-401 | System ID on water: bollard, coast-down, steps -> M, D, thrust maps (tagged) | water + `asv_tools` | todo | replaces GUESS in the study |
 | T-402 | Wave estimator | `asv_control` | todo | |
-| T-403 | Wave filter (SMOOTH / STIFF) + disturbance observer | `asv_control` | todo | C-008 |
-| T-404 | Cascade DP controller | `asv_control` | todo | C-008 |
-| T-405 | Allocator (heading priority, deadband, slew) | `asv_control` | todo | |
-| T-406 | `dp_control_node`; shadow mode on water, then live | `asv_control` | todo | |
-| T-407 | Reference generator (hold, path, orbit, loop) | `asv_guidance` | todo | |
+| T-403 | Wave filter (SMOOTH / STIFF) + disturbance observer | `asv_control` | doing: sim-verified 2026-12-24 (branch `feat/F-01-hold-heading-lock`); water next | C-008, D-024 |
+| T-404 | Cascade DP controller | `asv_control` | doing: sim-verified 2026-12-24 (same branch); position and heading holds independent | C-008, D-023, D-025 |
+| T-405 | Allocator (heading priority, deadband, slew) | `asv_control` | doing: sim-verified 2026-12-24 (heading priority, slew; deadband compensation not yet) | C-021 |
+| T-406 | `dp_control_node`; shadow mode on water, then live | `asv_control` | doing: node sim-verified 2026-12-24 (`/control/dp_controller`, feature `hold_fast`); Jetson timing check and shadow on water next | D-023 |
+| T-407 | Reference generator (hold, path, orbit, loop) | `asv_guidance` | doing: hold + path + heading lock (F-41) sim-verified 2026-12-24 (same branch); orbit, loop todo | D-025, E-031, Q-027 |
 | T-408 | Setpoint bridge (rate-limited map -> odom) | `asv_guidance` | todo | |
 | T-409 | Landmark-relative pose | `asv_guidance` | todo | |
 | T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
@@ -486,6 +497,40 @@ on (CPU/GPU contention on the Orin Nano, heat, idle failure sources), processes 
 proof), the BT driving lifecycles itself (every tree re-implements order, sharing and expiry).
 Doc: `docs/architecture/FEATURES.md`; package `asv_system`.
 
+### D-023 · Control and guidance in Python (numpy), not C++
+2026-12-24 (feature-integration chat; PLAN.md feature 4 asked to settle it at review). The
+skeletons of `asv_control`, `asv_guidance` and `asv_sim` were C++; the code is Python
+(`ament_python`). Alternative: C++ for determinism. Criteria, robustness first: the node, the
+closed-loop tests and the studies share one implementation, so what is tested is what runs;
+50 Hz needs one controller step of ~100 us (measured 104 us controller, 5 us guidance on the
+sandbox's x86; expect 3-4x on the Orin Nano, ~2 % of 20 ms); the real risk is period jitter (GC,
+executor), not mean time. Decision: Python now; the Jetson timing check (section 13) decides
+whether the core moves to C++ behind the same interface. Affects `asv_control`, `asv_guidance`.
+
+### D-024 · Disturbance observer: world frame while the heading is free, body frame otherwise
+2026-12-24 (feature-integration chat). Found when the position-only hold was tested (E-032): a
+body-frame observer lags a world-fixed push on a spinning hull (0.36 m RMS at 23 deg/s). Measured
+both frames: world gives 0.12-0.13 m at 10-37 deg/s but worsens a 20 m square (0.12 -> 0.14 m at
+0.8 m/s, 0.27 -> 0.37 m at 1.5 m/s), because on a path the estimate also carries hull-fixed
+model error that turns with the hull. Modelling that error needs hull numbers we lack (T-401).
+Decision: `dob_frame: auto` (world only while the heading is FREE); the state is rotated at a
+frame change, so no jump; at a fixed heading the frames are identical, so C-008's evidence holds.
+Table in `src/asv_control/README.md`. Revisit after T-401.
+
+### D-025 · Heading lock (F-41): plan-based on paths, history with hysteresis in holds, normal gains
+2026-12-21/24 (feature-integration chat; Apon: lock a heading that stays the same for more than
+10 s, then unlock and change). On a path the lock is decided from the plan (rest of the leg >= 10 s
+at the planned speed, boat settled 1 s), unlocks into TURNING before a corner (half the turn at
+25 deg/s plus 1 s), breaks on a push (> 12 deg for 1 s), survives re-plans within 3 deg or 1 m
+sideways. In a hold: 10 s of history inside a hysteresis band (8 deg, 8 deg/s), settled (5 deg,
+4 deg/s) at the end; alternatives were a wider settle band (could lock an unsettled boat) or the
+tight band throughout (measured: wave spikes reset the history; the ROS run missed its lock 1 in
+3; with hysteresis 16/16 seeds lock at 10.0 s). Heading gains kpsi 1.5 -> 2.4, kr 4 -> 5; the
+lock profile equals the normal one (lock_*_scale 1.0, lock_ki 0): the study found no gain from
+stiffer locked gains and a worse worst case with an integral. The lock's value is the frozen
+reference under re-planning (yaw-rate RMS -25 to -50 %). Study: `tools/studies/heading_lock/`;
+design: `src/asv_guidance/README.md`.
+
 ## 8. Plan changes
 
 Changes to the architecture of 2026-10-13 or to an earlier decision. Newest last.
@@ -659,9 +704,45 @@ USB has no isolation, Jetson reboot = USB reset, connector not for vibration; on
 Pixhawk also gets a 5 V BEC/power module so it does not die with the Jetson's USB (T-201).
 Ethernet stays the target; switching back is `link.type: eth`.
 
+### C-021 · One OmniX table, thrusters named by corner; holds start without the UM982
+2026-12-24 (feature-integration chat, from PLAN.md conflicts 2, 3, 7). `asv_control/core/omnix.py`
+is the only table of corner -> ArduPilot motor number (front right 1, rear right 2, rear left 3,
+front left 4; SERVOn_FUNCTION 33-36) and the only conversion from our signs (sway left +, yaw
+CCW +) to ArduPilot's (lateral right +, steering clockwise +). The hull model mixes through it;
+the gate (T-203), the Pixhawk simulator (conflict 1, not yet changed: `pixhawk_tools/sim.py`
+`mix()`) and the setup panel use it next. Registry: `localization` no longer requires `gnss`
+(the source selector handles a missing UM982, PLAN.md feature 1). Tests: one per axis.
+
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-24 · F-01, F-41, T-403..T-407: position hold and heading lock sim-verified (Claude, feature-integration chat)
+- Apon: resume the hold and heading-lock work; push the unpushed branch first, merge `main`, read
+  `claude/PLAN.md` (sections 1.3, 3, feature 4), finish the tests, push again; nothing
+  sim-verified before its tests pass; do not merge to `main`.
+- The 2026-12-21 work was still in the sandbox: pushed as is (`1000427`,
+  `feat/F-01-hold-heading-lock`), then merged `main` (`c762857`, T-105 USB link; no conflicts).
+- From PLAN.md: holds of position and heading are independent per goal (`Reference.position_mode`
+  HOLD / TRACK / FREE; `HoldPosition` `hold_position`, `hold_heading`, `heading_lock`; CLI
+  `--position-only`, `--heading-only`); one OmniX table and sign conversion (C-021); `localization`
+  without `gnss` (conflict 7); Python kept, with a measured step time (D-023).
+- Registry statuses lowered to implemented first, raised to **sim-verified** only after: control
+  15 tests, guidance 23, sim 12 (hold in waves, 40 N push, yaw push breaks and relocks, each hold
+  alone, odometry jump, heading hand-over ramp, 20 m square with the exact lock sequence,
+  re-planning), asv_system 26, `colcon test` 0 failures; `asv_bringup/test/sim_e2e.py` through the
+  feature manager 3 runs in a row (hold 0.16-0.18 m with the lock at 13-14 s; 20 m square
+  0.08-0.10 m with 4 locks; push 0.30-0.32 m; features idle before, released after); new CI step. Seed sweep:
+  hold 0.11-0.15 m and 0.5-0.8 deg over 6 seeds, square 0.11-0.14 m. Heading-lock study rerun:
+  tables unchanged. `ruff` and `check_repo.py` clean.
+- Found and fixed while testing: corner tie-break stalled progress (E-031); position-only hold
+  reported 0 m error, which hid a 0.36 m error and led to D-024 (E-032); hold lock missed in ROS
+  1 in 3 (hysteresis, D-025); `task` CLI exited 0 on failure and `task hold --no-lock` did
+  nothing (fixed).
+- Left: Jetson timing check (D-023), firmware in the loop (SITL + our hull over JSON, needs the
+  gate T-203), real localization and the source selector (PLAN.md feature 1), Pixhawk simulator
+  mixer (conflict 1), allocator deadband compensation, gains after T-401; Q-027. Docs: READMEs of
+  `asv_control`, `asv_guidance`, `asv_sim`, `tools/studies/heading_lock/README.md`.
 
 ### 2026-12-21 · T-105: Pixhawk link over USB via `pixhawk_relay` (C-020, E-030) (Claude, Pixhawk chat)
 - Apon: "No, I wanna establish the mavlink connection by usb, so help me build that so that it
@@ -1742,6 +1823,22 @@ Fix: `pixhawk_relay` owns the tty and reopens it within 0.2 s; MAVROS talks UDP 
 loses its endpoint (C-020). Status: fixed in the repo (sim-verified); bench U4/U5 to confirm.
 Lesson: test unplug and reboot of every link, with outages longer than any retry period.
 
+### E-031 · Path progress stalled with the boat exactly on a corner
+Found 2026-12-24 (feature-integration chat, guidance unit tests with an ideal boat). At a corner
+both legs are the same distance from the boat; the projection kept the earlier leg, whose
+velocity feed-forward pointed past the corner, so progress stopped at the corner and the path
+never finished. The hull model always cut corners slightly, so the closed loop and the ROS runs
+never showed it. Fix: ties go to the later leg (`_project`), test
+`test_boat_exactly_on_a_corner_moves_on_to_the_next_leg`. Status: fixed. Lesson: test guidance
+with an ideal follower too; a lagging plant hides geometric edge cases.
+
+### E-032 · A test passed because the metric it checked was reported as zero
+Found 2026-12-24 (feature-integration chat). The position-only hold returned before computing
+`position_error`, so status and results said 0 m; the closed-loop test "position RMS < 0.3 m"
+passed. After the fix the same run measured 0.36 m (the observer lag behind D-024). Fix: error
+computed first; unit test that an offset shows up. Status: fixed. Lesson: for every metric a test
+gates on, also test that the metric moves when the thing it measures does.
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -1839,6 +1936,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-024 | The `teleop_web` bench tool (2026-11-28 chat: browser joystick -> pymavlink RC overrides, SITL-tested) is not in the repo. Import it as a bench-only tool under `tools/`? It writes overrides directly, bypassing the actuator gate, and needs the Jetson's GCS id (245) to be accepted (D-020) | Manual driving before the gate exists vs one override writer | Apon | before T-208 | open |
 | Q-025 | The synthetic-data kit (render_sprites.py, composite.py, ...; 2026-12-19/20 chat, delivered as zips) is not in the repo: add it under `tools/synthetic_data/` (Apon uploads the zip, or a chat re-exports it)? | F-18 reproducible, versioned with the class list | Apon | Phase 5 | open |
 | Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open; meanwhile USB is the link (C-020, 2026-12-21), so this no longer blocks T-105 |
+| Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
 
 ---
 
@@ -1849,6 +1947,11 @@ Each item is a step with an exit check in the device's integration doc.
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
   `pixhawk_probe` (step 2) and a transmitter-off test (T-207).
+- **Hold and heading lock on the Jetson (D-023), after merging `feat/F-01-hold-heading-lock`:**
+  `colcon build`, then `ros2 launch asv_bringup sim.launch.py console:=false` and
+  `python3 src/asv_bringup/test/sim_e2e.py` on the Jetson; record `/control/command` stamps for
+  5 min of `task hold`: period jitter < 5 ms at 99.9 %, CPU of `/control/dp_controller` < 30 % of
+  a core. If it fails, the core moves to C++ (D-023).
 - **Feature manager on the Jetson** (`src/asv_system/README.md`, bring-up 1-5): demo features
   IDLE -> ACTIVE under `features hold` -> IDLE after; drivers started from their launch files
   show ACTIVE in `features status`; measure activation time of a configured feature.
@@ -1955,14 +2058,14 @@ Checked against the repo on 2026-11-27.
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
 | `src/asv_world_model` | `asv_world_model` | skeleton | 5 | |
-| `src/asv_control` | `asv_control` | skeleton | 2, 4 | |
-| `src/asv_guidance` | `asv_guidance` | skeleton | 4 | |
+| `src/asv_control` | `asv_control` | sim-verified (DP controller, branch `feat/F-01-hold-heading-lock`); gate planned | 2, 4 | Python (D-023); `core/dp.py`, `core/omnix.py` (C-021), `/control/dp_controller`; 15 tests |
+| `src/asv_guidance` | `asv_guidance` | sim-verified (reference generator, same branch) | 4 | hold + path actions, heading lock F-41, `task` CLI; 23 tests |
 | `src/asv_planning` | `asv_planning` | skeleton | 6 | |
 | `src/asv_safety` | `asv_safety` | skeleton | 2 | |
 | `src/asv_skills` | `asv_skills` | skeleton | 6 | Python |
 | `src/asv_mission` | `asv_mission` | skeleton | 7 | |
 | `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
-| `src/asv_sim` | `asv_sim` | skeleton | 1+ | |
+| `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop, `/sim/boat`; 12 closed-loop tests |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
 | `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 61 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028) |

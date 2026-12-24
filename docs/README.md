@@ -13,4 +13,4 @@
 | `templates/package_README.md` | Starting point of every package README |
 | `memory/archive/` | Old memory-file entries |
 | `../src/<package>/README.md` | What each package does, its status, bring-up, design decisions |
-| `../tools/studies/` | Evidence behind control decisions: `dp_station_keeping/` (C-008), `holdfast/` (F-01) |
+| `../tools/studies/` | Evidence behind control decisions: `dp_station_keeping/` (C-008), `holdfast/` (F-01), `heading_lock/` (F-41, D-025) |

@@ -29,7 +29,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from asv_system.ros.events import WARN
 from asv_system.ros.feature_node import FAILED, OK, FeatureNode
 
-from ..core.reference import LOCKED, GuidanceConfig, Nav, ReferenceGenerator, wrap
+from ..core.reference import LOCKED, GuidanceConfig, Nav, ReferenceGenerator
 
 SENSOR_QOS = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT)
 
@@ -67,7 +67,7 @@ class ReferenceGeneratorNode(FeatureNode):
                                  lambda m: self.odom.put(m, self.get_clock().now().nanoseconds), SENSOR_QOS)
         self.active_timer(1.0 / self.rate, self._tick)
         self.servers = [
-            ActionServer(self, HoldPosition, '/guidance/hold', self._exec_hold, goal_callback=self._accept,
+            ActionServer(self, HoldPosition, '/guidance/hold', self._exec_hold, goal_callback=self._accept_hold,
                          cancel_callback=lambda _g: CancelResponse.ACCEPT, callback_group=self.cb),
             ActionServer(self, FollowPath, '/guidance/follow_path', self._exec_follow, goal_callback=self._accept,
                          cancel_callback=lambda _g: CancelResponse.ACCEPT, callback_group=self.cb)]
@@ -94,6 +94,13 @@ class ReferenceGeneratorNode(FeatureNode):
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
+    def _accept_hold(self, goal):
+        if not (goal.hold_position or goal.hold_heading):
+            self.events('guidance.refused', 'hold refused: neither hold_position nor hold_heading set',
+                        severity=WARN)
+            return GoalResponse.REJECT
+        return self._accept(goal)
+
     def _tick(self):
         nav = self._nav()
         if nav is None:
@@ -113,6 +120,7 @@ class ReferenceGeneratorNode(FeatureNode):
             m.pose.x, m.pose.y, m.pose.theta = ref.x, ref.y, ref.psi
             m.velocity.linear.x, m.velocity.linear.y, m.velocity.angular.z = ref.vx, ref.vy, ref.r
             m.heading_mode, m.wave_filter, m.max_speed = ref.heading_mode, ref.wave_filter, ref.max_speed
+            m.position_mode = ref.position_mode
             m.source = self.get_fully_qualified_name() + ':' + self.goal_id
             self.ref_pub.publish(m)
         self.n += 1
@@ -172,10 +180,13 @@ class ReferenceGeneratorNode(FeatureNode):
             if g.use_current:
                 x, y, psi = nav.x, nav.y, nav.psi
             else:
-                x, y, psi = g.pose.x, g.pose.y, (g.pose.theta if g.keep_heading else nav.psi)
-            self.gen.hold(x, y, psi, wave_filter=g.wave_filter)
-        self.events('guidance.hold', f'hold at ({x:.2f}, {y:.2f}) heading {math.degrees(psi):.1f} deg',
-                    task=self.goal_id)
+                x, y, psi = g.pose.x, g.pose.y, g.pose.theta
+            self.gen.hold(x, y, psi, wave_filter=g.wave_filter, heading_lock=g.heading_lock,
+                          hold_position=g.hold_position,
+                          hold_heading=g.hold_heading)
+        what = ' and '.join(w for w, on in ((f'position ({x:.2f}, {y:.2f})', g.hold_position),
+                                            (f'heading {math.degrees(psi):.1f} deg', g.hold_heading)) if on)
+        self.events('guidance.hold', 'hold ' + what, task=self.goal_id)
 
         def fb(st):
             f = HoldPosition.Feedback()

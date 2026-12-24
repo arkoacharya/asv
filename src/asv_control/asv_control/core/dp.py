@@ -31,6 +31,7 @@ import numpy as np
 # Reference modes (mirror asv_interfaces/Reference)
 HEADING_HOLD, HEADING_ALONG_PATH, HEADING_AT_POINT, HEADING_FREE, HEADING_LOCKED = range(5)
 FILTER_SMOOTH, FILTER_STIFF = 0, 1
+POSITION_HOLD, POSITION_TRACK, POSITION_FREE = 0, 1, 2
 
 
 def wrap(a: float) -> float:
@@ -66,6 +67,10 @@ class Config:
     r_max: float = 0.6                # rad/s
     e_pos_max: float = 1.5            # m, position error used by the loop (pull-back cap)
     dob_wc: float = 0.8               # rad/s, disturbance observer bandwidth
+    dob_frame: str = 'auto'           # translation estimate filtered in: 'body' | 'world' | 'auto' (D-024):
+                                      # auto = world while the heading is free (a spinning bow: wind and
+                                      # current keep their direction), body otherwise (on a path the
+                                      # estimate also holds hull-fixed model error, which turns with it)
     # wave filter
     wave_w0: float = 2 * math.pi / 1.6   # rad/s, wave peak frequency (T-402 will estimate it)
     wf_sig_lf: float = 0.4            # the stiffness knob (study figure 2)
@@ -104,6 +109,7 @@ class Ref:
     heading_mode: int = HEADING_HOLD
     wave_filter: int = FILTER_SMOOTH
     max_speed: float = 0.0            # 0 = config v_max
+    position_mode: int = POSITION_HOLD
 
 
 @dataclasses.dataclass
@@ -251,7 +257,10 @@ class DPController:
         self.alloc = Allocator(self.c)
         self.act = ActuatorModel(self.c.act_delay_s, self.c.act_lag_s)
         self.wf = WaveFilter(self.c.wave_w0, self.c.wf_sig_lf)
+        if self.c.dob_frame not in ('auto', 'body', 'world'):
+            raise ValueError(f"dob_frame must be 'auto', 'body' or 'world', not {self.c.dob_frame!r}")
         self.dob = LowPass2(3)
+        self.dob_in_world = False
         self.d_hat = np.zeros(3)
         self.r_lpf = 0.0
         self.r_prev: Optional[float] = None
@@ -325,24 +334,47 @@ class DPController:
         tau = np.zeros(3)
         tau[:2] = M[:2] * c.kv * (nu_cmd - nu_lf) + (D[:2] + Dq[:2] * np.abs(nu_cmd)) * nu_cmd
         tau[2] = M[2] * kr * (r_cmd - self.r_lpf) + D[2] * r_cmd + self.i_lock
+        free_pos = ref.position_mode == POSITION_FREE
+        free_yaw = ref.heading_mode == HEADING_FREE
+        if free_pos:                                # hold heading alone: no translation thrust at all
+            tau[:2] = 0.0
+        if free_yaw:                                # hold position alone: the bow swings (F-07 later)
+            tau[2] = 0.0
+            self.i_lock = 0.0
 
         # ---- disturbance observer: what happened minus what our thrust explains
         r_dot = 0.0 if self.r_prev is None or dt <= 0 else (self.r_lpf - self.r_prev) / dt
         self.r_prev = self.r_lpf
         resid = np.zeros(3)
+        world = c.dob_frame == 'world' or (c.dob_frame == 'auto' and free_yaw)
+        if world != self.dob_in_world:             # change frames without a jump: rotate the state
+            Q = R if world else R.T
+            self.dob.y[:2], self.dob.dy[:2] = Q @ self.dob.y[:2], Q @ self.dob.dy[:2]
+            self.dob_in_world = world
         if accel_body is not None:
             resid[:2] = M[:2] * np.asarray(accel_body)[:2] - tau_applied[:2] + D[:2] * nu
+            if world:
+                resid[:2] = R @ resid[:2]
         else:                                       # degraded: no accelerometer, observer holds
-            resid[:2] = self.d_hat[:2]
+            resid[:2] = self.dob.y[:2]
         resid[2] = M[2] * r_dot - tau_applied[2] + D[2] * self.r_lpf
         wc = np.array([c.dob_wc, c.dob_wc, c.dob_wc * (c.lock_dob_scale if locked else 1.0)])
-        self.d_hat = self.dob.step(resid, wc, dt).copy()
-        tau = tau - self.d_hat
+        est = self.dob.step(resid, wc, dt).copy()
+        if world:
+            est[:2] = R.T @ est[:2]
+        self.d_hat = est                            # body frame, as the loops use it
+        comp = self.d_hat.copy()                    # cancel the disturbance only on axes we control
+        if free_pos:
+            comp[:2] = 0.0
+        if free_yaw:
+            comp[2] = 0.0
+        tau = tau - comp
 
         # ---- allocation and the observer's actuator model
         inp, sat = self.alloc.step(tau, dt)
         self.act.step(self.alloc.to_wrench(inp), dt)
         return Output(float(inp[0]), float(inp[1]), float(inp[2]), (float(tau[0]), float(tau[1]), float(tau[2])),
-                      bool(sat), locked, float(np.linalg.norm(ref_p - p)), float(e_psi),
+                      bool(sat), locked, 0.0 if free_pos else float(np.linalg.norm(ref_p - p)),
+                      0.0 if free_yaw else float(e_psi),
                       (float(self.d_hat[0]), float(self.d_hat[1]), float(self.d_hat[2])), float(self.i_lock),
                       float(min(1.0, abs(inp[0]) + abs(inp[1]) + abs(inp[2]))))
