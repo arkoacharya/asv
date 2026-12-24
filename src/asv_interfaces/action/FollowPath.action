@@ -1,0 +1,22 @@
+# Follow a polyline of waypoints in the odom frame (T-407), with automatic heading lock on long
+# straight legs (F-41). Served by /guidance/reference_generator as /guidance/follow_path.
+# The caller must hold a lease on path_following (D-022).
+geometry_msgs/Point[] waypoints   # odom frame [m]; the path starts at the boat's position
+float32 speed                     # along-track speed [m/s], 0 = default
+bool heading_lock                 # allow automatic heading lock (default true)
+float32 final_heading             # ENU yaw at the goal [rad], NaN = last leg's bearing
+bool hold_at_end                  # true: hold at the last waypoint until cancelled; false: succeed there
+uint8 wave_filter                 # Reference.FILTER_SMOOTH (default) or FILTER_STIFF
+---
+float32 cross_track_rms           # [m]
+float32 heading_rms               # [rad], against the reference heading
+float32 time_s
+float32 time_locked_s
+uint32 locks                      # how many times the heading lock engaged
+string message
+---
+uint32 segment
+float32 remaining
+float32 cross_track
+uint8 heading_lock                # GuidanceStatus.UNLOCKED / LOCKED / TURNING
+float32 heading_error

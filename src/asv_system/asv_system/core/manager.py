@@ -137,6 +137,11 @@ class FeatureManagerCore:
             self._emit('feature.stopped', 1, f'{name} stopped' + (f': {reason}' if reason else ''),
                        feature=name)
 
+    def _why(self, node: str, msg: str) -> str:
+        """A refusal with the node's own last health message, if it sent one."""
+        h = self.health.get(node)
+        return msg + (f' ({h[1]})' if h and h[1] and h[0] == H_FAILED else '')
+
     def _f(self, name: str) -> Feature:
         return self.reg.features[name]
 
@@ -369,6 +374,7 @@ class FeatureManagerCore:
             s = self.drv.lifecycle_state(node)
             if s == L_UNCONFIGURED:
                 ok, msg = self.drv.transition(node, 'configure', max(0.1, deadline - self.now()))
+                msg = self._why(node, msg)
                 if not ok:
                     self._set(name, FAILED, f'{node}: configure refused: {msg}')
                     return False, f'{name}: {node} configure refused: {msg}'
@@ -407,6 +413,7 @@ class FeatureManagerCore:
             s = self.drv.lifecycle_state(node)
             if s == L_INACTIVE:
                 ok, why = self.drv.transition(node, 'activate', max(0.1, deadline - self.now()))
+                why = self._why(node, why)
                 if not ok:
                     self._set(name, FAILED, f'{node}: activate refused: {why}')
                     return False, f'{name}: {node} activate refused: {why}'
@@ -446,7 +453,7 @@ class FeatureManagerCore:
                 f, rt = self._f(n), self.rt[n]
                 lvl, msg = self.feature_health(n) if rt.state in (ACTIVE, FAILED, STARTING) else (H_UNKNOWN, '')
                 out.append(dict(name=n, id=f.id, title=f.title, activation=f.activation, state=rt.state,
-                                health=lvl, status=f.status, reason=rt.reason or (msg if lvl else ''),
+                                health=lvl, status=f.status_for(self.profile), reason=rt.reason or (msg if lvl else ''),
                                 holders=sorted(set(holders[n])), nodes=list(self._nodes(n)),
                                 restarts=rt.restarts, since=rt.since))
             return out

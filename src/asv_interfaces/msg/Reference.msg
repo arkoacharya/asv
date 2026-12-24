@@ -11,6 +11,8 @@ uint8 HEADING_HOLD = 0        # hold pose.theta
 uint8 HEADING_ALONG_PATH = 1  # face the velocity (transit: camera sees where we go)
 uint8 HEADING_AT_POINT = 2    # face `look_at` (orbit bow-on, slip scan)
 uint8 HEADING_FREE = 3        # weathervane: controller chooses least thrust (F-07)
+uint8 HEADING_LOCKED = 4      # hold pose.theta with the lock profile (stiff + integral, F-41):
+                              # guidance sets it on a long straight leg or a settled hold
 uint8 heading_mode
 geometry_msgs/Point look_at   # odom frame, for HEADING_AT_POINT
 

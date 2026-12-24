@@ -28,6 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("demo", default_value="false"),
         DeclareLaunchArgument("pixhawk", default_value="false"),
         inc("sensors.launch.py", sim="true", pixhawk=LaunchConfiguration("pixhawk")),
+        inc("control.launch.py", sim="true"),
         inc("system.launch.py", profile="sim", demo=LaunchConfiguration("demo")),
         inc("console.launch.py", IfCondition(LaunchConfiguration("console"))),
     ])

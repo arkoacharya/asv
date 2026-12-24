@@ -53,6 +53,7 @@ class Feature:
     motion: bool                        # commands motion: only with the supervisor's consent
     resources: Dict[str, float]
     sim_nodes: Tuple[str, ...]          # stand-ins used with profile sim (empty: same nodes)
+    sim_status: str                     # status of the stand-ins ('' = same as status)
     activate_timeout_s: float
     linger_s: float
     max_restarts: int
@@ -61,6 +62,13 @@ class Feature:
 
     def nodes_for(self, profile: str) -> Tuple[str, ...]:
         return self.sim_nodes if (profile == 'sim' and self.sim_nodes) else self.nodes
+
+    def status_for(self, profile: str) -> str:
+        """Under profile sim a feature with stand-ins (a simulator in place of localization) has
+        the stand-ins' status, so the rest of the stack can be exercised before it exists."""
+        if profile == 'sim' and self.sim_nodes and self.sim_status:
+            return self.sim_status
+        return self.status
 
 
 @dataclasses.dataclass(frozen=True)
@@ -95,8 +103,9 @@ class Registry:
         if not f.nodes_for(profile):
             return False, f'{name}: {f.status}, no nodes yet'
         need = PROFILE_MIN_STATUS[profile]
-        if LADDER.index(f.status) < LADDER.index(need):
-            return False, f'{name}: status {f.status} is below {need} (profile {profile})'
+        status = f.status_for(profile)
+        if LADDER.index(status) < LADDER.index(need):
+            return False, f'{name}: status {status} is below {need} (profile {profile})'
         return True, ''
 
     def closure(self, names: Iterable[str], profile: str,
@@ -204,7 +213,7 @@ def _req(value, where: str) -> Requirement:
 
 
 _FEATURE_KEYS = {'id', 'title', 'layer', 'activation', 'managed', 'nodes', 'requires', 'status', 'enabled',
-                 'motion', 'resources', 'sim_nodes', 'activate_timeout_s', 'linger_s', 'max_restarts',
+                 'motion', 'resources', 'sim_nodes', 'sim_status', 'activate_timeout_s', 'linger_s', 'max_restarts',
                  'unload_when_idle', 'note'}
 _SKILL_KEYS = {'id', 'title', 'requires', 'optional'}
 
@@ -248,6 +257,8 @@ def parse(data: dict) -> Registry:
             raise RegistryError(f'{w}: activation must be one of {ACTIVATIONS}')
         if d['status'] not in LADDER:
             raise RegistryError(f'{w}: status must be one of {LADDER}')
+        if d.get('sim_status') and (d['sim_status'] not in LADDER or not d.get('sim_nodes')):
+            raise RegistryError(f'{w}: sim_status needs sim_nodes and must be one of {LADDER}')
         res = {k: float(v) for k, v in (d.get('resources') or {}).items()}
         for k in res:
             if k not in RESOURCE_KEYS:
@@ -264,6 +275,7 @@ def parse(data: dict) -> Registry:
             status=d['status'], enabled=bool(d.get('enabled', True)), motion=bool(d.get('motion', False)),
             resources=res,
             sim_nodes=tuple(_node_name(n, w) for n in (d.get('sim_nodes') or [])),
+            sim_status=str(d.get('sim_status', '')),
             activate_timeout_s=float(d.get('activate_timeout_s', defaults['activate_timeout_s'])),
             linger_s=float(d.get('linger_s', defaults['linger_s'])),
             max_restarts=int(d.get('max_restarts', defaults['max_restarts'])),

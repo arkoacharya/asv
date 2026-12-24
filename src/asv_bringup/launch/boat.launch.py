@@ -30,6 +30,7 @@ def generate_launch_description():
         DeclareLaunchArgument("console", default_value="true"),
         DeclareLaunchArgument("profile", default_value="boat"),
         inc("sensors.launch.py", sim="false", pixhawk=LaunchConfiguration("pixhawk")),
+        inc("control.launch.py", sim="false"),
         inc("system.launch.py", profile=LaunchConfiguration("profile")),
         inc("console.launch.py", IfCondition(LaunchConfiguration("console"))),
     ])
