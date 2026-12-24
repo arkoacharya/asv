@@ -10,8 +10,8 @@ speaks ArduPilot's MAVLink for tests. Nothing here arms the vehicle or moves a t
 only RC override the tools send goes to an unused channel.
 
 Status: USB probe **bench-verified** on our unit (2026-12-10: ArduPilot 4.7.3, board 53, 0 loss,
-override handshake PASS); MAVROS over USB via the relay **sim-verified** (2026-12-21); Ethernet
-sim- and SITL-verified, no link on the bench yet (Q-026).
+override handshake PASS); MAVROS over USB via the relay **bench-verified** (2026-12-24: U0-U4
+PASS on the Jetson); Ethernet sim- and SITL-verified, no link on the bench yet (Q-026).
 
 ## What is where
 
@@ -395,9 +395,21 @@ with `--sitl` or board id 0.
 
 2026-12-10, USB, probe direct (MEASURED): ArduPilot 4.7.3 (`d9c5097c`), board id 53 (CUAV V6X
 v1, firmware target Pixhawk6X); 0 lost of 1061 packets in 10 s; all 9 planned messages at plan;
-TIMESYNC p50 19.9 / p95 21.0 ms (ArduPilot Rover answers once per 50 Hz main loop: the
-latency floor is the loop, not the cable); override accepted, first seen after 26 ms;
+TIMESYNC p50 19.9 / p95 21.0 ms; override accepted, first seen after 26 ms;
 RC receiver not seen (chancount 0, Q-014), so the override timeout could not be measured.
 Ethernet: `Link detected: no` with the home-made cable (Q-026).
 
-To fill in: MAVROS over USB (U2-U6), time to STREAMING after a replug and after a reboot.
+2026-12-24, USB, Jetson (MEASURED):
+- U0: `--check` all PASS (`/dev/asv/pixhawk -> /dev/ttyACM0`, dialout, rw, nobody holds it).
+- U1 (probe direct): 0 lost of 1747 in 10 s; TIMESYNC p50 3.9 / p95 4.9 ms (the 12-10 ~20 ms
+  was not the floor); `MAV_GCS_SYSID` 255 and `RC_OVERRIDE_TIME` 3 found back at defaults
+  (cause unknown), rewritten with `--apply-link-params`; handshake 17 ms.
+- U2 (MAVROS via relay): relay `UP` at once; STREAMING; 13907 packets, 0 dropped; round trip
+  1.9 ms; every stream at plan (ATTITUDE 10.00 Hz, worst gap 105 ms); `interval_requests` 0
+  (rates set by the probe still in force).
+- U3 (probe through MAVROS): all PASS, TIMESYNC p50 4.7 ms, handshake 7 ms.
+- U4 (cable pulled ~5 s; the Pixhawk is USB-powered, so also a power cycle): relay reopened
+  (`reopens 2`, 108 MAVROS->Pixhawk datagrams discarded while down), STREAMING again,
+  `reconnects 1`, no restart.
+
+To fill in: U6 (10 minutes, 0 loss); U5 once the Pixhawk has its own 5 V.
