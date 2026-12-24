@@ -695,8 +695,9 @@ Newest first.
   discarded), `/pixhawk/status` STREAMING, `reconnects 1`, no restart. The Pixhawk is
   USB-powered only, so that unplug was also a power cycle (U5 covered on the bench; repeat it
   once the Pixhawk has its own 5 V).
-- Left: U6 (10 min, 0 loss) on the Jetson (section 13); merge `feat/T-105-usb-link` into main
-  (Apon's call); Q-026 (Ethernet cable), Q-014 (RC
+- Merged into `main` 2026-12-24 at Apon's request (`c680262`); merged tree: 26 packages build,
+  `colcon test` 364 tests, 0 failures, 1 skipped; ruff and check_repo clean.
+- Left: U6 (10 min, 0 loss) on the Jetson (section 13); Q-026 (Ethernet cable), Q-014 (RC
   receiver), failsafes back on and the override switch before water (pitfall 32, T-201).
 
 ### 2026-12-21 · T-007..T-012: repo sync, feature framework (D-022), docs (Claude, feature-integration chat)
