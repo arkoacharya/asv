@@ -682,7 +682,10 @@ Newest first.
   `MAV_GCS_SYSID` 255 and `RC_OVERRIDE_TIME` 3 were back at defaults (cause unknown, asked
   Apon); `--apply-link-params` set both, handshake PASS (17 ms), but RESULT stayed FAIL on the
   values read before the write: probe now re-reads after a write that needs no reboot (test
-  added, 45 tests).
+  added, 45 tests). MAVROS launch over USB: relay `UP` at once, `/pixhawk/status` link 2
+  STREAMING, 13907 packets 0 dropped, RTT 1.9 ms, every stream at plan (ATTITUDE 10.00 Hz);
+  only problem the absent RC receiver (Q-014). Monitor now logs state changes at the same
+  severity too (STREAMING after CONFIGURING were both WARN, so it was silent).
 - Left: Apon's USB steps U0-U6 on the Jetson (section 13); Q-026 (Ethernet cable), Q-014 (RC
   receiver), failsafes back on and the override switch before water (pitfall 32, T-201).
 
