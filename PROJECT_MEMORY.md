@@ -796,6 +796,10 @@ port (NET_P2) with pymavlink (`pixhawk_tools/mavio.py`), where a download slows 
 Affects T-202 (was planned on MAVROS's param services) and T-201 (baseline applied by the probe
 mechanism, extended from `ardupilot_link.yaml`).
 
+
+### D-027 · Camera for competition: H.265 on the camera, 5 Gbps USB, one recovery path
+2026-12-25 (T-102, viewer chat). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
+
 ---
 
 ### C-019 · Platform sprint before features (T-007..T-013)
@@ -2211,6 +2215,9 @@ Heading-lock study rerun (`tools/studies/heading_lock/README.md`): same conclusi
 benefit under re-planning larger. Status: fixed (branch `feat/F-01-hold-heading-lock`). Lesson: one
 physical model per controller, used by every block that predicts; test the speed you command,
 not only the path you follow.
+
+### E-039 · Horizon exposure helper can send an exposure window past the sensor edge
+2026-12-25 (T-102). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
 
 ## 11. Known pitfalls
 
