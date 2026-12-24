@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-21 (Claude, Pixhawk chat: USB as the Pixhawk link via `pixhawk_relay` (T-105, C-020, E-030))
+Last updated: 2026-12-24 (Claude, Pixhawk chat: Pixhawk-Jetson MAVLink over USB bench-verified, U0-U4 (T-105, C-020, E-030))
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -175,7 +175,10 @@ while a task holds a lease; health on /system/health, decisions on /system/event
   tools endpoint (127.0.0.1:14561) so `pixhawk_probe` works beside it; the probe refuses a tty
   held by anything else. Simulator: `--pty` USB stand-in with `--unplug-at`. Verified in the
   sandbox: 12 s unplug -> MAVROS reconnected at the replug, STREAMING 5 s later; probe through
-  the endpoint PASS; pixhawk_tools 44 tests. Next: Apon's USB steps U0-U6 on the Jetson.
+  the endpoint PASS; pixhawk_tools 44 tests. **Bench 2026-12-24 (Jetson): U0-U4 PASS** —
+  MAVROS over USB STREAMING, 0 dropped, RTT 1.9 ms, all streams at plan; probe beside MAVROS
+  PASS; cable pull (= power cycle, USB-powered) recovered without restart. Next: U6 (10 min),
+  RC receiver (Q-014), own 5 V for the Pixhawk, then T-201/T-203.
 - **Viewer recording + raw-frame transport (T-110, 2026-12-11):** the 8080 viewer records the
   colour feed to MP4 for a set time (every received frame, full size, exact colour, a timestamp
   CSV for labelling) or a ROS bag. Found: full-size raw frames (`rgb:=raw`) are mostly lost by
@@ -242,7 +245,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 PASS on the Jetson 2026-11-29 (E-015/E-016 fixed); left: PPS pin + overlay, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
-| T-105 | MAVROS link to the Pixhawk, topics at rate, health | `pixhawk_tools`, `asv_bringup` (`mavros.launch.py`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`), `scripts/setup_pixhawk_host.sh` | doing: code + sim + SITL PASS 2026-11-30; USB probe PASS on the bench 2026-12-10; USB link via relay sim PASS 2026-12-21; USB steps U0-U6 next | `docs/sensors/pixhawk.md`; D-020, C-018, C-020, E-020, E-021, E-030; Q-014, Q-021, Q-022, Q-026 |
+| T-105 | MAVROS link to the Pixhawk, topics at rate, health | `pixhawk_tools`, `asv_bringup` (`mavros.launch.py`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`), `scripts/setup_pixhawk_host.sh` | doing: code + sim + SITL PASS 2026-11-30; USB probe PASS on the bench 2026-12-10; USB link via relay sim PASS 2026-12-21; bench U0-U4 PASS over USB 2026-12-24; U6 (10 min) next | `docs/sensors/pixhawk.md`; D-020, C-018, C-020, E-020, E-021, E-030; Q-014, Q-021, Q-022, Q-026 |
 | T-106 | Safety MCU firmware + bridge | `firmware/safety_mcu`, `safety_mcu_bridge` | todo | MCU choice open |
 | T-107 | Always-on MCAP recorder (zstd) + bag index | `asv_bringup`, `data/bags.md` | todo | |
 | T-108 | One `sensors.launch.py` with every sensor, `sim:=true` path | `asv_bringup`, `asv_sim` | todo | extends the existing launch |
@@ -692,7 +695,8 @@ Newest first.
   discarded), `/pixhawk/status` STREAMING, `reconnects 1`, no restart. The Pixhawk is
   USB-powered only, so that unplug was also a power cycle (U5 covered on the bench; repeat it
   once the Pixhawk has its own 5 V).
-- Left: Apon's USB steps U0-U6 on the Jetson (section 13); Q-026 (Ethernet cable), Q-014 (RC
+- Left: U6 (10 min, 0 loss) on the Jetson (section 13); merge `feat/T-105-usb-link` into main
+  (Apon's call); Q-026 (Ethernet cable), Q-014 (RC
   receiver), failsafes back on and the override switch before water (pitfall 32, T-201).
 
 ### 2026-12-21 · T-007..T-012: repo sync, feature framework (D-022), docs (Claude, feature-integration chat)
@@ -1887,7 +1891,8 @@ Each item is a step with an exit check in the device's integration doc.
   without satellites it read 9.6 Hz with 0 missing epochs: receiver pacing, 2026-11-29); heading study recordings (T-111); second
   port feeding the Pixhawk with `GPS_AUTO_CONFIG 0` (C-015).
 - **Mid-360:** upside-down mount appears upright in RViz; time sync; Ethernet setup.
-- **Pixhawk over USB** (`docs/sensors/pixhawk.md` U0-U6, C-020): `--check` names
+- **Pixhawk over USB** (`docs/sensors/pixhawk.md` U0-U6, C-020; U0-U4 PASS 2026-12-24, left:
+  U6 10 min, U5 again once the Pixhawk has its own 5 V): `--check` names
   `/dev/asv/pixhawk`; probe direct PASS (incl. `SERIAL0_PROTOCOL 2`); MAVROS launch shows the
   relay `UP`, `/pixhawk/status` STREAMING; probe beside MAVROS through the endpoint PASS; cable
   pulled 5 s and a Pixhawk reboot each recover in < 10 s without restarting MAVROS; 10 min with
