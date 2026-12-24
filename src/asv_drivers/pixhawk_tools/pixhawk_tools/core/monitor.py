@@ -56,7 +56,7 @@ class Snapshot:
 class MonitorCore:
     def __init__(self, plan: Optional[List[Stream]] = None, low_fraction: float = 0.6,
                  stale_after_s: float = 3.0, override_switch_channel: int = 0, window_s: float = 5.0,
-                 manage_rates: bool = True, rtt_warn_ms: float = 20.0, loss_warn_percent: float = 1.0):
+                 manage_rates: bool = True, rtt_warn_ms: float = 35.0, loss_warn_percent: float = 1.0):
         self.plan = [s for s in (plan or PLAN) if s.topic]
         self.policy = RequestPolicy(low_fraction=low_fraction)
         self.stale_after_s = stale_after_s

@@ -1,12 +1,17 @@
-# Pixhawk V6X link (MAVLink over Ethernet, MAVROS)
+# Pixhawk V6X link (MAVLink over USB or Ethernet, MAVROS)
 
-T-105. The Jetson talks to the CUAV Pixhawk V6X (ArduPilot Rover) over **Ethernet, UDP,
-MAVLink2**, through **MAVROS** with a plugin allowlist. A ROS-free probe tests the link on
+T-105. The Jetson talks to the CUAV Pixhawk V6X (ArduPilot Rover) in **MAVLink2** through
+**MAVROS** with a plugin allowlist. The link in use is set in `ardupilot_link.yaml`
+(`link.type`): **USB now** (C-020), through `pixhawk_relay`, which owns the port and reopens it
+at once after an unplug or a Pixhawk reboot; Ethernet (UDP, D-020) is built and waits for a
+working cable (Q-026). A ROS-free probe tests the link on
 the bench, a monitor owns the message rates and publishes `/pixhawk/status`, and a simulator
 speaks ArduPilot's MAVLink for tests. Nothing here arms the vehicle or moves a thruster: the
 only RC override the tools send goes to an unused channel.
 
-Status: **sim-verified** (simulator and ArduPilot Rover 4.7.2 SITL, 2026-11-30); bench next.
+Status: USB probe **bench-verified** on our unit (2026-12-10: ArduPilot 4.7.3, board 53, 0 loss,
+override handshake PASS); MAVROS over USB via the relay **bench-verified** (2026-12-24: U0-U4
+PASS on the Jetson); Ethernet sim- and SITL-verified, no link on the bench yet (Q-026).
 
 ## What is where
 
@@ -15,10 +20,49 @@ Status: **sim-verified** (simulator and ArduPilot Rover 4.7.2 SITL, 2026-11-30);
 | Link parameters | `src/asv_bringup/config/boat/ardupilot_link.yaml` | Addresses, ports, system IDs, override timeout, hazard checks: one source of truth for the probe, the launch file and the host script |
 | `pixhawk_probe` | `pixhawk_tools` (pymavlink, no ROS) | Bench test; `--apply-link-params` writes the link baseline |
 | `pixhawk_monitor` | `pixhawk_tools` (rclpy) | `/pixhawk/status`, `/diagnostics`; re-requests any message below plan |
-| `pixhawk_sim` | `pixhawk_tools` | ArduPilot-like link: ports, parameters, overrides, reboots, faults |
+| `pixhawk_relay` | `pixhawk_tools` (no ROS) | USB/UART link: the one reader of the tty (exclusive), MAVLink frames to MAVROS over UDP on 127.0.0.1, reopens the port 0.2 s after it comes back |
+| `pixhawk_sim` | `pixhawk_tools` | ArduPilot-like link: ports (incl. a pty standing in for USB), parameters, overrides, reboots, unplugs, faults |
 | MAVROS config | `src/asv_bringup/config/boat/mavros.yaml` | IDs, plugin allowlist, timesync |
-| Launch | `src/asv_bringup/launch/mavros.launch.py` | `link:=eth|usb|serial`, `sim:=true`, `gcs_url:=` |
-| Host setup | `scripts/setup_pixhawk_host.sh` | pymavlink, geoid, udev (USB), NetworkManager profile, `--check` |
+| Launch | `src/asv_bringup/launch/mavros.launch.py` | link from the YAML (or `link:=`), relay for USB/serial, tools endpoint, `sim:=true` |
+| Host setup | `scripts/setup_pixhawk_host.sh` | pymavlink, geoid, udev `/dev/asv/pixhawk` (USB), NetworkManager profile, `--check` |
+
+## USB link (current, C-020)
+
+```text
+Pixhawk USB-C --(USB CDC, /dev/asv/pixhawk)--> pixhawk_relay --UDP 127.0.0.1:14555/14556--> MAVROS --> ROS
+                                                                               MAVROS 127.0.0.1:14561 <-- pixhawk_probe
+```
+
+- `/dev/asv/pixhawk` is a udev name by the board's USB serial number (first CDC interface, the
+  MAVLink one), so it does not move when other USB devices enumerate first; ModemManager is
+  told to leave it alone. Written by `setup_pixhawk_host.sh --install` while the board is plugged in.
+- **One tty, one reader.** Linux lets two programs open the same port and then splits the bytes
+  between them; both see broken packets and the overrides compete. The relay opens the port
+  exclusively, and `pixhawk_probe` checks who holds the port: nobody -> it opens it; the relay
+  or MAVROS -> it goes through MAVROS's tools endpoint on 127.0.0.1:14561; anything else -> it
+  refuses and names the process.
+- **Unplug / Pixhawk reboot.** A reboot re-enumerates USB, like pulling the cable. MAVROS on
+  its own retries a vanished serial port only every 30 s (E-030); with the relay the link is
+  back 0.2 s after the device returns (measured in the simulator: 12 s unplug -> MAVROS
+  connected at once after the replug, STREAMING 5 s later as the rate window refills).
+- **Power.** Powered from the Jetson's USB alone, the Pixhawk dies with the Jetson's USB
+  port, and so does the pilot's RC takeover. On the boat feed the Pixhawk from a 5 V BEC or
+  the power module on a POWER port as well (USB then carries data only); T-201.
+
+### USB bring-up
+
+| Step | Do | Exit check |
+| --- | --- | --- |
+| U0 | `git pull`, build, `sudo ./scripts/setup_pixhawk_host.sh --install` with the Pixhawk plugged in; log out and in | `./scripts/setup_pixhawk_host.sh --check`: `/dev/asv/pixhawk -> /dev/ttyACMn`, group dialout, you can read/write it, nobody holds it |
+| U1 | `ros2 run pixhawk_tools pixhawk_probe` (link from the YAML: usb) | heartbeat, firmware 4.7.x, all `param` PASS (incl. `SERIAL0_PROTOCOL 2`), 0 loss, override handshake PASS. With the receiver seen: override timeout ~0.55 s |
+| U2 | `ros2 launch asv_bringup mavros.launch.py` | log: `Pixhawk link: udp://127.0.0.1:14556@127.0.0.1:14555 (usb via pixhawk_relay)`, relay `UP: /dev/asv/pixhawk -> /dev/ttyACM0`; `ros2 topic echo /pixhawk/status --once`: link 2 STREAMING within ~10 s; `ros2 topic hz /mavros/rc/in` 20 Hz |
+| U3 | With MAVROS running: `ros2 run pixhawk_tools pixhawk_probe` | first line `... held by MAVROS: going through its tools endpoint`; rates PASS, override handshake PASS (loss line is INFO through MAVROS) |
+| U4 | Pull the USB cable 5 s, plug it back | relay `DOWN` then `UP ... reopened, after ~5 s`; `/pixhawk/status` DISCONNECTED then STREAMING within ~10 s of the replug, no MAVROS restart |
+| U5 | Reboot the Pixhawk (QGC closed: `ros2 service call /mavros/cmd/command mavros_msgs/srv/CommandLong "{command: 246, param1: 1}"`) | same as U4; `interval_requests` grows by ~7 (rates re-requested) |
+| U6 | 10 minutes running, then `ros2 topic echo /pixhawk/status --once` | `loss_percent` 0, `reconnects` 0, relay report line: `skipped bytes 0` |
+
+QGroundControl and the probe both want the port: close QGC before U1 (or let MAVROS forward
+to it: `gcs_url:=udp://@<laptop-ip>:14550`, which replaces the tools endpoint).
 
 ## Network and identities
 
@@ -190,7 +234,13 @@ MAVROS publishes no TF (`tf.send: false`): our EKFs own `map` and `odom` (D-007)
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Probe: no heartbeat over Ethernet | Pixhawk not configured, wrong address, cable | Step 2 over USB; `--check`; `ping 192.168.144.14` |
+| Probe: `... is open in <process>` and exits | another program holds the USB port (QGC, a terminal, an old probe) | close it; if it is MAVROS or the relay the probe goes through MAVROS by itself |
+| Probe: no heartbeat through MAVROS | MAVROS not running, or launched with `gcs_url:=...` (replaces the tools endpoint) | start MAVROS with the defaults, or stop it and probe the port directly |
+| `--check`: `/dev/asv/pixhawk` missing | not plugged in, charge-only cable, udev rule not written | `ls -l /dev/serial/by-id/`; `sudo ./scripts/setup_pixhawk_host.sh --install` with the board plugged in |
+| Relay log `cannot open ...: busy` | another process opened the port first | `./scripts/setup_pixhawk_host.sh --check` names it |
+| Relay `DOWN` / `UP` repeating | cable or connector, USB power dropping (thrusters/servos on the Pixhawk's USB power) | another cable; power the Pixhawk from a BEC |
+| `/pixhawk/status` DISCONNECTED ~30 s after a Pixhawk reboot | launched with `relay:=false` (MAVROS's own serial retry, E-030) | default `relay:=true` |
+| Probe: no heartbeat over Ethernet | Pixhawk not configured, wrong address, cable | Step 2 over USB; `--check-eth`; `ping 192.168.144.14` |
 | `--check`: carrier 0 | cable / adapter / JST seated | reseat; another cable; link LED on the RJ45 |
 | `--check`: no MAVLink on :14550 but ping works | `NET_P1_IP` not the Jetson, `NET_P1_PROTOCOL` not 2, no reboot after the change | probe over the tools port or USB shows the `param` lines |
 | `--check`: cannot listen on :14550 | MAVROS is running (it owns the port) | use the probe (tools port) instead |
@@ -200,7 +250,7 @@ MAVROS publishes no TF (`tf.send: false`): our EKFs own `map` and `odom` (D-007)
 | Override handshake FAIL, `RC_OVERRIDE_TIME = 0` | 0 disables overrides (it does not mean "no timeout") | 0.5 (baseline) |
 | Rates at a quarter of plan for ~30 s after start | a parameter download on that port (ArduPilot slows every stream 4x meanwhile) | do not run MAVROS's param plugin (allowlist); download on the tools port |
 | Monitor WARN "no RC receiver" | RC_CHANNELS chancount 0 | bind / power the receiver; never run thrusters without it (below) |
-| Monitor WARN round trip > 20 ms on Ethernet | Jetson overloaded, or a switch/cable problem | `top`; another cable; SITL reads 10-25 ms (simulation timing), a board a few ms |
+| Monitor WARN round trip > 35 ms | Jetson overloaded, USB hub, or a switch/cable problem | `top`; another cable; our board reads ~20 ms on USB (Rover answers once per 50 Hz loop, MEASURED), SITL 10-25 ms |
 | Rates drop after a Pixhawk reboot | ArduPilot 4.7 forgets requested intervals at reboot | the monitor re-requests within ~5 s (`interval_requests` grows) |
 | `ros2 topic echo /mavros/timesync_status` prints nothing | best-effort publisher | `--qos-reliability best_effort` |
 | Two FCUs / garbled state with SITL and the simulator running | both send to :14550 | run one |
@@ -237,10 +287,37 @@ MAVROS publishes no TF (`tf.send: false`): our EKFs own `map` and `odom` (D-007)
     on its first level change, E-021).
 11. Naming the MAVROS node in a launch file renames *every* node in its process (`__node`
     remap): the launch leaves it unnamed; the console sees the link through `/pixhawk_monitor`.
+12. **MAVROS retries a vanished serial port only every 30 s** (`mavros_router` periodic
+    reconnect; measured: replug 12 s after an unplug, link back 23 s later). Every Pixhawk
+    reboot re-enumerates USB. Hence the relay (E-030).
+13. **Two readers on one tty** split the bytes silently (no error, just broken packets on both
+    sides). The relay opens it exclusively; the probe refuses to be the second reader.
+14. **pymavlink needs pyserial** for any serial/USB URL (`python3-serial`, now an exec_depend).
+15. **Seq gaps through MAVROS are not loss**: MAVROS forwards packets addressed to itself
+    (acks, timesync replies) only to itself, so a tool on the GCS endpoint sees gaps.
 
 ## Design decisions
 
+### USB as the link for now, through a relay (C-020)
+
+Ethernet gave no link on the bench (Q-026) while USB passed every probe check, and Apon chose
+USB. What changes against D-020 is the transport, not the bridge or the rules.
+
+| Option | For | Against |
+| --- | --- | --- |
+| MAVROS straight on the tty (`relay:=false`) | nothing extra | 30 s retry after any re-enumeration (E-030); no protection against a second reader; the probe cannot run beside it |
+| **`pixhawk_relay` + MAVROS on localhost UDP** (chosen) | port reopened 0.2 s after it returns; exclusive open; fixed UDP peers; MAVROS config identical to Ethernet (UDP); ~150 lines, tested against the simulator's pty | one more process on the path (respawned in 1 s; ArduPilot's 0.5 s override timeout covers its death like MAVROS's) |
+| mavlink-router | mature router, several endpoints | not packaged for Ubuntu 24.04 (build from source), its reconnect behaviour unverified here, another config language |
+| Watchdog restarting MAVROS when the device returns | no new data path | 3-5 s MAVROS start, loses MAVROS state, a monitor that kills processes |
+
+Frames are cut whole (MAVLink length fields) so each datagram holds complete packets; CRCs
+stay MAVROS's job. The relay talks only to MAVROS's fixed port and drops datagrams from
+anyone else. The tools endpoint (`gcs_url` on 127.0.0.1:14561) lets the probe share the link
+through MAVROS, which forwards it to the Pixhawk like a ground station.
+
 ### Transport: Ethernet (UDP), serial fallback, USB for setup only (D-020)
+
+Superseded for now by C-020 (USB, above); kept as the target once the cable works.
 
 | Option | For | Against |
 | --- | --- | --- |
@@ -316,6 +393,23 @@ with `--sitl` or board id 0.
 
 ## Measured on our unit
 
-To fill in from the bench (MEASURED): firmware, board id, link speed, TIMESYNC round trip
-p50/p95, loss over 10 minutes, measured override timeout, time to STREAMING after MAVROS
-start and after a Pixhawk reboot.
+2026-12-10, USB, probe direct (MEASURED): ArduPilot 4.7.3 (`d9c5097c`), board id 53 (CUAV V6X
+v1, firmware target Pixhawk6X); 0 lost of 1061 packets in 10 s; all 9 planned messages at plan;
+TIMESYNC p50 19.9 / p95 21.0 ms; override accepted, first seen after 26 ms;
+RC receiver not seen (chancount 0, Q-014), so the override timeout could not be measured.
+Ethernet: `Link detected: no` with the home-made cable (Q-026).
+
+2026-12-24, USB, Jetson (MEASURED):
+- U0: `--check` all PASS (`/dev/asv/pixhawk -> /dev/ttyACM0`, dialout, rw, nobody holds it).
+- U1 (probe direct): 0 lost of 1747 in 10 s; TIMESYNC p50 3.9 / p95 4.9 ms (the 12-10 ~20 ms
+  was not the floor); `MAV_GCS_SYSID` 255 and `RC_OVERRIDE_TIME` 3 found back at defaults
+  (cause unknown), rewritten with `--apply-link-params`; handshake 17 ms.
+- U2 (MAVROS via relay): relay `UP` at once; STREAMING; 13907 packets, 0 dropped; round trip
+  1.9 ms; every stream at plan (ATTITUDE 10.00 Hz, worst gap 105 ms); `interval_requests` 0
+  (rates set by the probe still in force).
+- U3 (probe through MAVROS): all PASS, TIMESYNC p50 4.7 ms, handshake 7 ms.
+- U4 (cable pulled ~5 s; the Pixhawk is USB-powered, so also a power cycle): relay reopened
+  (`reopens 2`, 108 MAVROS->Pixhawk datagrams discarded while down), STREAMING again,
+  `reconnects 1`, no restart.
+
+To fill in: U6 (10 minutes, 0 loss); U5 once the Pixhawk has its own 5 V.
