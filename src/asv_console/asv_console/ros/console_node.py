@@ -26,6 +26,8 @@ from .ros_backend import RosBackend
 
 TOPICS = {
     'imu': '/vn200/imu', 'mag': '/vn200/mag', 'imu_status': '/vn200/status',
+    'navigation': '/localization/navigation',           # position and heading in use (T-301): map, tiles, missions
+    # the UM982 itself, for its own health and the heading study; nothing navigates by these
     'fix': '/um982/fix', 'velocity': '/um982/velocity', 'heading': '/um982/heading', 'gnss_status': '/um982/status',
     'camera_status': '/oak/status', 'camera_info': '/oak/rgb/camera_info',
     'colour': '/oak/rgb/image_decoded', 'depth': '/oak/stereo/image_raw',

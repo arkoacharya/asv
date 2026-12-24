@@ -116,52 +116,64 @@ def estop(c: Context) -> Tile:
     return Tile('estop', 'E-stop', 'ok', 'RUN', 'power on', 'e-stops released; a readout only, the kill is hardware')
 
 
+NAV_HINT = 'position and heading not running (localization.launch.py)'
+SOURCE_NAMES = {'vn200': 'VN-200', 'um982': 'UM982', 'sim': 'simulator'}
+
+
+def _source(n: Dict[str, Any], what: str) -> str:
+    return SOURCE_NAMES.get(n.get(f'{what}_src'), n.get(f'{what}_src') or 'none')
+
+
+def _why_not(sources) -> str:
+    return '; '.join(f'{SOURCE_NAMES.get(s["name"], s["name"])}: {s["reason"]}' for s in sources or [])
+
+
 def gnss(c: Context) -> Tile:
-    m = c.missing('gnss', 'GNSS', 'gnss.status', 'UM982 driver not running (um982.launch.py)')
+    """The position in use (T-301), whichever receiver it comes from."""
+    m = c.missing('gnss', 'Position', 'nav.state', NAV_HINT)
     if m:
         return m
-    s, th = c.fresh['gnss.status'], c.th
-    if s.get('link') not in (None, 2):
-        return Tile('gnss', 'GNSS', 'bad', LINK_NAMES.get(s.get('link'), '?'), 'receiver link',
-                    'UM982 link is not streaming')
-    ptype = s.get('position_type', 0)
-    used = s.get('sats_used', 0) or 0
-    sig = max(s.get('lat_sd') or float('nan'), s.get('lon_sd') or float('nan'))
-    name = SOL_NAMES.get(ptype, str(ptype))
-    checks = []
-    if ptype == 0 or s.get('position_status', 0) != 0:
-        checks.append('no position solution')
-    if used < th['gnss_min_sats']:
-        checks.append(f'only {used} satellites used (< {th["gnss_min_sats"]})')
+    n, th = c.fresh['nav.state'], c.th
+    src, sig = _source(n, 'pos'), n.get('sig')
+    if not _num(n.get('lat')):
+        why = _why_not(n.get('pos')) or 'no usable source'
+        return Tile('gnss', 'Position', 'bad', 'LOST', 'no usable source', why, checks=[why])
+    checks, warn, sub = [], [], f'σ {fmt(sig, 1, " m")}'
     if _num(sig) and sig > th['gnss_bad_sigma_m']:
         checks.append(f'horizontal sigma {sig:.1f} m (> {th["gnss_bad_sigma_m"]} m)')
-    if checks:
-        return Tile('gnss', 'GNSS', 'bad', name, f'{used} sats', '; '.join(checks), checks=checks)
-    warn = []
-    if used < th['gnss_warn_sats']:
-        warn.append(f'{used} satellites')
-    if _num(sig) and sig > th['gnss_warn_sigma_m']:
+    elif _num(sig) and sig > th['gnss_warn_sigma_m']:
         warn.append(f'sigma {sig:.1f} m')
-    sub = f'{used} sats, {fmt(sig, 2, " m")}'
-    return Tile('gnss', 'GNSS', 'warn' if warn else 'ok', name, sub,
-                ('; '.join(warn) or 'position solution good') + f' ({name}, {s.get("sats_tracked", "?")} tracked)',
-                checks=warn)
+    if n.get('pos_fallback'):
+        warn.append(f'on the {src}, not the selected {SOURCE_NAMES.get(n.get("pos_sel"), n.get("pos_sel"))} '
+                    f'({_why_not([s for s in n.get("pos") or [] if s["name"] == n.get("pos_sel")])})')
+    s = c.fresh.get('gnss.status')
+    if n.get('pos_src') == 'um982' and s:
+        used = s.get('sats_used', 0) or 0
+        sub += f', {used} sats'
+        if used < th['gnss_min_sats']:
+            checks.append(f'only {used} satellites used (< {th["gnss_min_sats"]})')
+        elif used < th['gnss_warn_sats']:
+            warn.append(f'{used} satellites')
+    if checks:
+        return Tile('gnss', 'Position', 'bad', src, sub, '; '.join(checks), checks=checks)
+    return Tile('gnss', 'Position', 'warn' if warn else 'ok', src, sub, '; '.join(warn) or f'position from the {src}', checks=warn)
 
 
 def heading(c: Context) -> Tile:
-    m = c.missing('heading', 'Heading', 'gnss.status', 'UM982 driver not running')
+    """The heading in use (T-301), whichever sensor it comes from."""
+    m = c.missing('heading', 'Heading', 'nav.state', NAV_HINT)
     if m:
         return m
-    s = c.fresh['gnss.status']
-    hd = c.fresh.get('gnss.heading') or {}
-    if not s.get('heading_valid'):
-        why = s.get('heading_invalid_reason') or 'no NARROW_INT heading'
-        return Tile('heading', 'Heading', 'bad', 'INVALID', SOL_NAMES.get(s.get('heading_type', 0), '?'),
-                    why + ' (C-005: heading used only at NARROW_INT with the baseline check)', checks=[why])
-    sd = s.get('heading_sd_deg')
-    val = fmt(hd.get('heading_deg'), 1, '°') if hd else 'VALID'
-    return Tile('heading', 'Heading', 'ok', val, f'σ {fmt(sd, 2, "°")}, baseline {fmt(s.get("baseline_m"), 3, " m")}',
-                'dual-antenna heading at NARROW_INT, baseline within tolerance')
+    n = c.fresh['nav.state']
+    src = _source(n, 'hdg')
+    if not _num(n.get('hdg')):
+        why = _why_not(n.get('hdgs')) or 'no usable source'
+        return Tile('heading', 'Heading', 'bad', 'LOST', 'no usable source', why, checks=[why])
+    warn = [s['reason'] for s in n.get('hdgs') or [] if s['name'] == n.get('hdg_src') and s['quality'] < 2]
+    if n.get('hdg_fallback'):
+        warn.append(f'on the {src}, not the selected {SOURCE_NAMES.get(n.get("hdg_sel"), n.get("hdg_sel"))}')
+    return Tile('heading', 'Heading', 'warn' if warn else 'ok', fmt(n['hdg'], 1, '°'), src + (', compass' if warn and 'compass' in warn[0] else ''),
+                '; '.join(warn) or f'heading from the {src}, σ {fmt(n.get("hdg_sd"), 1, "°")}', checks=warn)
 
 
 def imu(c: Context) -> Tile:
@@ -187,7 +199,7 @@ def imu(c: Context) -> Tile:
     if checks:
         return Tile('imu', 'IMU', 'bad', ins, fmt(hz, 0, ' Hz'), '; '.join(checks), checks=checks)
     return Tile('imu', 'IMU', 'warn' if warn else 'ok', ins, f'{fmt(hz, 0, " Hz")}, {fmt(s.get("temp_c"), 0, " °C")}',
-                '; '.join(warn) or 'attitude stream healthy (roll/pitch used; yaw logged only, D-004)', checks=warn)
+                '; '.join(warn) or 'attitude stream healthy', checks=warn)
 
 
 def camera(c: Context) -> Tile:
@@ -226,7 +238,7 @@ def time_sync(c: Context) -> Tile:
 
 
 def localization(c: Context) -> Tile:
-    m = c.missing('loc', 'Localization', 'loc.health', 'localization monitor not built yet (T-303)')
+    m = c.missing('loc', 'Localization', 'loc.health', NAV_HINT)
     if m:
         return m
     h = c.fresh['loc.health']

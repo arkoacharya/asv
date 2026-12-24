@@ -502,6 +502,17 @@ class SimBackend(Backend):
                              'reason': '' if valid else 'solution NARROW_FLOAT, not NARROW_INT', 'sol_type': 50 if valid else 34,
                              'sats': 22})
         ve, vn = self.u * math.cos(self.yaw), self.u * math.sin(self.yaw)
+        why = 'dual-antenna heading' if valid else 'solution NARROW_FLOAT, not NARROW_INT'
+        put('nav.state', {
+            'level': 0 if valid else 1, 'message': 'position UM982, heading UM982' if valid else
+            f'heading on the VN-200, not the selected UM982 ({why})', 'lat': lat, 'lon': lon, 'sig': sig * 1.1,
+            'hdg': (self._compass() + (0.0 if valid else 2.5)) % 360, 'hdg_sd': 0.14 if valid else 0.6, 'sog': math.hypot(ve, vn),
+            'cog': (90 - math.degrees(math.atan2(vn, ve))) % 360, 'pos_src': 'um982', 'pos_sel': 'um982',
+            'hdg_src': 'um982' if valid else 'vn200', 'hdg_sel': 'um982', 'pos_fallback': False, 'hdg_fallback': not valid,
+            'pos_diff': 0.7, 'hdg_diff': 2.5 if valid else None,
+            'pos': [{'name': 'vn200', 'quality': 2, 'reason': 'fix, sigma 1.6 m'}, {'name': 'um982', 'quality': 2, 'reason': 'fix, sigma 0.9 m'}],
+            'hdgs': [{'name': 'vn200', 'quality': 2, 'reason': 'INS tracking, yaw sigma 0.6 deg'},
+                     {'name': 'um982', 'quality': 2 if valid else 0, 'reason': why}]})
         put('gnss.vel', {'ve': ve, 'vn': vn, 'vu': 0.0, 'speed': math.hypot(ve, vn) + abs(self.nrng.normal(0, 0.02)),
                          'course_deg': (90 - math.degrees(math.atan2(vn, ve))) % 360})
         b = 44.0
@@ -549,7 +560,7 @@ class SimBackend(Backend):
                              'source': ('dp_controller (' + self.dyn.goal['holder'] + ')') if holding else
                              ('dp_controller' if armed else '')})
         put('tracks', {'items': list(self.tracks.values())})
-        put('loc.health', {'state': 'OK', 'detail': 'odom and map EKFs consistent (sim)'})
+        put('loc.health', {'state': 'OK' if heading_ok else 'DEGRADED', 'detail': 'position and heading (sim)'})
 
     def _pub_1hz(self, now):
         cam_ok = time.time() > self.cam_down_until and not self.faults.get('camera')

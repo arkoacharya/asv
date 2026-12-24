@@ -78,3 +78,17 @@ def test_gate_status_feeds_the_run_lock_and_the_thruster_tile():
     m.state, m.reason, m.source, m.neutral = 0, 'the pilot has the boat (channel 6 low)', '', True
     d = convert.gate_status(m)
     assert not d['active'] and 'pilot' in d['reason']
+
+
+def test_navigation_status_is_what_the_map_and_the_tiles_read():
+    s = NS(name='vn200', quality=1, reason='compass heading only, INS ALIGNING', age_s=0.01, healthy_s=0.0)
+    m = NS(level=1, message='m', position_ok=True, heading_ok=True, latitude_deg=23.78, longitude_deg=90.42,
+           position_stddev_m=1.5, heading_deg=60.0, heading_stddev_deg=math.nan, speed_mps=0.02, course_deg=math.nan,
+           position_source='vn200', heading_source='vn200', position_selected='vn200', heading_selected='um982',
+           position_fallback=False, heading_fallback=True, position_difference_m=math.nan, heading_difference_deg=math.nan,
+           position_sources=[], heading_sources=[s])
+    d = cv.navigation(m)
+    assert (d['lat'], d['hdg'], d['hdg_src'], d['hdg_sel'], d['hdg_fallback']) == (23.78, 60.0, 'vn200', 'um982', True)
+    assert d['hdg_sd'] is None and d['cog'] is None and d['hdgs'][0]['quality'] == 1
+    m.position_ok = False                      # NaN would reach the page as a number
+    assert cv.navigation(m)['lat'] is None

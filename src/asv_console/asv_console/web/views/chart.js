@@ -29,7 +29,7 @@ function legend() {
   return h('div', { class: 'panel' }, h('h3', {}, 'Key'),
     h('div', { class: 'stack', style: { gap: '4px', fontSize: '13px' } },
       item(line('--port', true), 'Geofence (course file)'), item(line('--path', true), 'Planned path'), item(line('--track'), 'Trail and course over ground (10 s)'),
-      item(h('span', { class: 'swatch', style: { background: 'var(--ink)' } }), 'Boat: dark = GNSS heading, amber = IMU yaw only'),
+      item(h('span', { class: 'swatch', style: { background: 'var(--ink)' } }), 'Boat: dark = good heading, amber = compass only'),
       item(h('span', { class: 'swatch', style: { borderRadius: '50%', background: 'var(--port)' } }), 'Track (faded: not confirmed yet)'),
       item(h('span', { style: { color: 'var(--accent)', fontWeight: 700 } }, '◇'), 'Task hint (±10 m: aims a search, nothing more)'),
       h('div', { class: 'muted', style: { fontSize: '12px' } }, 'Wheel: zoom. Drag: pan. Shift-drag: measure. Double-click: follow the boat.')));

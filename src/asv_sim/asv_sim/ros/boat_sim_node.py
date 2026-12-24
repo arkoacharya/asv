@@ -9,6 +9,7 @@ OmniX mixing, neutral when the command is stale or marked shadow).
          /sim/push (geometry_msgs/Vector3: world force x, y [N], yaw moment z [N m], for push_s)
     out  /odometry/local (nav_msgs/Odometry, odom -> base_link, fused-estimate noise)
          /sim/boat/imu (sensor_msgs/Imu: specific force incl. gravity, yaw-only orientation)
+         /localization/navigation (asv_interfaces/NavigationStatus, 5 Hz: the same in latitude/longitude)
          /sim/truth (nav_msgs/Odometry, no noise)
 
 Physics: asv_sim.core.boat_model (GUESS numbers until T-401). Wall-clock stepping at 100 Hz.
@@ -17,7 +18,9 @@ import math
 import time
 
 import rclpy
-from asv_interfaces.msg import ControlCommand
+from asv_common.angles import enu_yaw_to_compass_deg
+from asv_common.geo import Geodetic, LocalTangentPlane
+from asv_interfaces.msg import ControlCommand, NavigationStatus
 from geometry_msgs.msg import Vector3
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
@@ -52,6 +55,8 @@ class BoatSimNode(FeatureNode):
         self.odom_pub = self.create_publisher(Odometry, '/odometry/local', SENSOR_QOS)
         self.imu_pub = self.create_publisher(Imu, '/sim/boat/imu', SENSOR_QOS)
         self.truth_pub = self.create_publisher(Odometry, '/sim/truth', SENSOR_QOS)
+        self.nav_pub = self.create_publisher(NavigationStatus, '/localization/navigation', 10)
+        self.plane = LocalTangentPlane(Geodetic(*(float(x) for x in p('datum', [27.3731, -82.4485]))))   # sim_lake.yaml
         self.boat = Boat(Hull(), self.sea, *self.start_pose)
 
     def start(self):
@@ -61,6 +66,7 @@ class BoatSimNode(FeatureNode):
         self.active_subscription(ControlCommand, '/control/command', self._cmd, 10)
         self.active_subscription(Vector3, '/sim/push', self._push, 10)
         self.active_timer(0.01, self._step)
+        self.active_timer(0.2, self._navigation)
 
     def _cmd(self, m: ControlCommand):
         self.last_cmd = (time.monotonic(), m)
@@ -105,6 +111,22 @@ class BoatSimNode(FeatureNode):
         m.pose.pose.orientation.x, m.pose.pose.orientation.y, m.pose.pose.orientation.z, m.pose.pose.orientation.w = q
         m.twist.twist.linear.x, m.twist.twist.linear.y, m.twist.twist.angular.z = float(u), float(v), float(r)
         return m
+
+    def _navigation(self):
+        b, m = self.boat, NavigationStatus()
+        m.header.stamp, m.header.frame_id = self.get_clock().now().to_msg(), 'odom'
+        m.level, m.message = NavigationStatus.OK, 'boat simulator'
+        m.position_source = m.heading_source = m.position_selected = m.heading_selected = 'sim'
+        m.position_ok = m.heading_ok = True
+        g = self.plane.to_geodetic(float(b.p[0]), float(b.p[1]))
+        m.latitude_deg, m.longitude_deg, m.position_stddev_m = g.lat_deg, g.lon_deg, 0.02
+        m.heading_deg, m.heading_stddev_deg = enu_yaw_to_compass_deg(float(b.psi)), 0.2
+        c, s = math.cos(b.psi), math.sin(b.psi)
+        ve, vn = c * b.nu[0] - s * b.nu[1], s * b.nu[0] + c * b.nu[1]
+        m.speed_mps = math.hypot(ve, vn)
+        m.course_deg = enu_yaw_to_compass_deg(math.atan2(vn, ve)) if m.speed_mps > 0.15 else math.nan
+        m.position_difference_m = m.heading_difference_deg = math.nan
+        self.nav_pub.publish(m)
 
     def _publish(self):
         stamp = self.get_clock().now().to_msg()

@@ -195,6 +195,22 @@ def _deg(rad, digits=1):
     return None if v is None else round(math.degrees(v), digits)
 
 
+def navigation(m) -> Dict[str, Any]:
+    """asv_interfaces/NavigationStatus: the position and heading in use, and from which sensors."""
+    def srcs(lst):
+        return [{'name': s.name, 'quality': int(s.quality), 'reason': s.reason, 'age_s': finite(s.age_s, 1),
+                 'healthy_s': finite(s.healthy_s, 0)} for s in lst]
+    return {'level': int(m.level), 'message': m.message,
+            'lat': finite(m.latitude_deg, 9) if m.position_ok else None, 'lon': finite(m.longitude_deg, 9) if m.position_ok else None,
+            'sig': finite(m.position_stddev_m, 2), 'hdg': finite(m.heading_deg, 2) if m.heading_ok else None,
+            'hdg_sd': finite(m.heading_stddev_deg, 2), 'sog': finite(m.speed_mps, 2), 'cog': finite(m.course_deg, 1),
+            'pos_src': m.position_source, 'hdg_src': m.heading_source,
+            'pos_sel': m.position_selected, 'hdg_sel': m.heading_selected,
+            'pos_fallback': bool(m.position_fallback), 'hdg_fallback': bool(m.heading_fallback),
+            'pos_diff': finite(m.position_difference_m, 1), 'hdg_diff': finite(m.heading_difference_deg, 1),
+            'pos': srcs(m.position_sources), 'hdgs': srcs(m.heading_sources)}
+
+
 def odometry(m) -> Dict[str, Any]:
     """nav_msgs/Odometry (/odometry/local): odom frame x east, y north (ENU), yaw ENU."""
     p, q, tw = m.pose.pose.position, m.pose.pose.orientation, m.twist.twist

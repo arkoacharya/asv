@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-25 (Claude, planning chat: actuator gate and control switch work on the real Pixhawk (Apon's bench run); `feat/T-203-actuator-gate` and with it `feat/F-01-hold-heading-lock` merged into `main` (T-203, T-413, T-412, F-01, F-41)); the same night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-25 (Claude, planning chat: position and heading source selection sim-verified, branch `feat/T-301-nav-sources`, not merged (T-301, D-029, D-030, E-041)); earlier the same night (Claude, planning chat: actuator gate and control switch work on the real Pixhawk (Apon's bench run); `feat/T-203-actuator-gate` and with it `feat/F-01-hold-heading-lock` merged into `main` (T-203, T-413, T-412, F-01, F-41)); the same night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -103,8 +103,8 @@ system (feature manager, D-022): every capability is a feature; on_demand featur
 while a task holds a lease; health on /system/health, decisions on /system/events.
 ```
 
-- **Estimation:** heading from UM982 only; attitude from VN-200; two `robot_localization` EKFs
-  (odom without GNSS position, map with it); frames `map -> odom -> base_footprint -> base_link`.
+- **Estimation:** position and heading each from the VN-200 or the UM982, chosen by parameter, with
+  fallback; one estimator gives `/odometry/local` (D-029); attitude from the VN-200.
 - **Perception and world:** one YOLO TensorRT engine with horizon-band tiling; LiDAR clustering;
   fusion in an IMM-EKF tracker; semantic layer for gates, channel, marina.
 - **Control:** dynamic positioning in the odom frame: wave filter + accelerometer disturbance
@@ -121,6 +121,14 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Position and heading sources (T-301, 2026-12-25, planning chat), branch `feat/T-301-nav-sources`, not
+  merged.** `/localization/navigation` (new Python package code in `asv_localization`): `position_source` and
+  `heading_source` (vn200 | um982, both default vn200 until the UM982 antennas arrive), changeable while running;
+  1 s timeout or invalid data -> the other source at once with a WARN, back after 5 s healthy. One solution:
+  `/odometry/local` (holds, paths) and `/localization/navigation` (map, tiles, mission checks). Verified: 43
+  tests in the package, 536 in the repo, 0 failures; `sim_sources.py` with both real drivers on simulators;
+  `sim_e2e.py` 0 failures. **Not yet on the boat** (section 13). The VN-200's heading will be compass-only on
+  this boat (D-030), so its magnetometer calibration now matters. The motor panel's branch is not in this branch.
 - **Actuator gate (T-203, 2026-12-24/25, planning chat), in `main` since 2026-12-25.**
   `/control/actuator_gate` is the only writer of `/mavros/rc/override`; `control_switch.lua` on the Pixhawk
   decides who may drive. Channel 6 low = only the sticks, high = only the Jetson; low -> high engages; a
@@ -319,10 +327,10 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
-| T-301 | `gnss_frontend` | `asv_localization` | todo | D-006 |
-| T-302 | EKF configs (odom, map) | `asv_localization/config` | todo | D-007 |
+| T-301 | Position and heading source selection, fallback, one navigation solution (was `gnss_frontend`) | `asv_localization` | doing: sim-verified 2026-12-25 (branch `feat/T-301-nav-sources`); boat next | D-006, D-029, D-030, E-041 |
+| T-302 | EKF configs (odom, map) | `asv_localization/config` | dropped for now | D-029 |
 | T-303 | `localization_monitor` | `asv_localization` | todo | |
-| T-304 | Datum: `SetDatum`, `/localization/datum` | `asv_localization` | todo | D-005 |
+| T-304 | Datum: `SetDatum`, `/localization/datum` | `asv_localization` | doing: datum published (first position used); `SetDatum` todo | D-005 |
 | T-305 | Replay harness v1 + first fixtures | `asv_tools` | todo | |
 
 ### Phase 4: identify and control
@@ -589,6 +597,21 @@ so the observer forgets the ended push (re-anchoring earlier fired repeatedly or
 tested). On the boat: `enabled: false`, engage from `/control/autonomy_engaged` (the gate, T-203),
 so a takeover always wins. Design: `src/asv_guidance/README.md`.
 
+### D-029 · One estimator with absorbed source changes instead of two EKFs (T-301)
+2026-12-25 (planning chat). Replaces D-007 for now. Two `robot_localization` EKFs keep GNSS jumps out of the
+odom frame, but that frame then drifts with Doppler and a long hold drifts with it until the map -> odom
+bridge exists (T-408), and they have no notion of changing a source. Chosen: one planar estimator (gyro and
+levelled accelerometer, corrected by the source in use, C-008 "fused navigation"); the difference to a new
+source, or a jump inside one, is absorbed and walked off at 0.2 m/s and 1 deg/s. Revisit when the tracker
+needs a frame that never moves (Q-013). Tables: `src/asv_localization/README.md`.
+
+### D-030 · VN-200 heading until the UM982 antennas are in; compass-only heading is WEAK (T-301)
+2026-12-24/25 (Apon approved the VN-200 for position and heading for now). Amends D-004. PLAN.md accepted it
+only while the INS is TRACKING, but VectorNav's quick-start guide asks for more than 5 m/s to align, which this
+boat does not reach, so that rule could leave no heading at all. Three levels: GOOD (tracking, sigma <= 3 deg),
+WEAK (compass: used while no GOOD heading exists, always reported, never chosen over a valid UM982), NONE.
+T-111 still decides what is used once both exist.
+
 ## 8. Plan changes
 
 Changes to the architecture of 2026-10-13 or to an earlier decision. Newest last.
@@ -809,6 +832,20 @@ written. Answers Q-028.
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-25 (night) · T-301: position and heading source selection (Claude, planning chat)
+- Apon: VN-200 for position and heading because the UM982 antennas have not arrived; switch later. Asked for
+  separate parameters, fallback after a timeout or invalid data, no flipping, one topic for everything downstream.
+- **Built:** `asv_localization` (rules, selector, estimator, mounting, node), `NavigationStatus` + `NavigationSource`,
+  `config/boat/navigation.yaml`, `localization.launch.py` (in `boat.launch.py`), `test/sim_sources.py`. Registry:
+  `localization` is a plain node with a managed stand-in in sim (`sim_managed`, new field). Console: map, position
+  and heading tiles, mission checks and speed read the solution, no longer `/um982/*` (PLAN.md conflicts 10, 11).
+  `boat_sim` publishes `NavigationStatus` too.
+- **Found:** VN-200 alignment needs > 5 m/s (D-030); 8 m jump when the whole VN-200 died (E-041); at start the
+  faster receiver won over the selected one; 21 % of a core in rclpy's default executor (now 8 %).
+- **Verified:** full build, 536 tests, 0 failures, 1 skipped (package: 43 after one more was added);
+  `sim_sources.py` 3 runs PASS; `sim_e2e.py` 0 failures; Navigation and Chart views in Chrome.
+- **Left:** the boat (section 13); merging with the panel branch; IDs D-029, D-030, E-041, Q-030 not reserved on `main`.
 
 ### 2026-12-24 (night) · T-203: actuator gate and strict control switch (Claude, planning chat)
 - **Built:** `asv_control/core/gate.py` + `/control/actuator_gate` + `ros2 run asv_control gate`; `GateStatus`;
@@ -2009,6 +2046,14 @@ passed. After the fix the same run measured 0.36 m (the observer lag behind D-02
 computed first; unit test that an offset shows up. Status: fixed. Lesson: for every metric a test
 gates on, also test that the metric moves when the thing it measures does.
 
+### E-041 · Position jumped 8 m when the whole VN-200 went silent
+Found 2026-12-25 (T-301, `sim_sources.py`). Without an IMU the estimator coasted 1.0 s, and a source counts as
+lost after 1.0 s: it gave up just before the UM982 took over, then started at the UM982's position, 8.3 m away.
+The mock-message tests kept the IMU alive and their receivers 2 m apart, so they passed. Fix: coasting always
+outlasts the timeout; one correction moves at most 5 cm and 0.5 deg; test
+`test_the_whole_vn200_dying_does_not_jump_to_the_other_receiver`. Status: fixed. Lesson: fail the whole device,
+not one of its topics; and make simulated sensors disagree by more than you expect.
+
 ### E-038 · Old overrides moved the thrusters after a MAVROS crash
 Found 2026-12-24 (T-203, `sitl_gate.py`). MAVROS killed while driving and restarted: with Fast DDS it was
 sometimes handed overrides meant for its predecessor, and the thrusters ran again for 0.5 s after the gate
@@ -2174,6 +2219,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
 | Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | answered 2026-12-24 (Apon): console buttons (C-022, T-413; Hold view); missions will say which hold features they use; `task hold` and `task auto-hold` stay |
 | Q-029 | The thrusters' PWM range and the mode channel (MODE_CH 8 or none) for the vehicle mapping | GUESS values in the mapping | Apon | before water tests | open; full row on `feat/F-01-hold-heading-lock` |
+| Q-030 | How far off is the VN-200's compass heading on the boat, thrusters off and on, and does the unit apply declination itself after a fix? | The only heading until the UM982 antennas are in (D-030); position holds tolerate a constant error, straight paths and the Florida site (declination about -6 deg) less | Apon + agent | first water run | open |
 
 ---
 
@@ -2181,6 +2227,8 @@ Learned by us or seen in other teams' code. Check new work against this list.
 
 Each item is a step with an exit check in the device's integration doc.
 
+- **Position and heading sources (T-301):** `src/asv_localization/README.md` "Check on the boat" 1-4: VN-200 in
+  use for both outdoors, heading against a known direction (Q-030), USB pulled -> LOST and back, square walked.
 - **Hand-push test of the console hold (T-413)**, in this order (console README table): (1) the
   strict channel 6 switch passes its bench tests (thrusters off, `/mavros/rc/out` outputs 3-6:
   LOW + armed + throttle up -> they move; HIGH -> 1500 whatever the sticks do; LOW again -> 1500
@@ -2321,7 +2369,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 46 tests + sim integration 10/10 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
 | `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | USB probe bench-verified; USB relay sim-verified | 1-2 | 45 tests (22 core, 15 probe vs simulator, 5 relay, 3 devices); probe, relay (USB link, C-020), monitor, simulator; USB steps U0-U6 next (T-105) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
-| `src/asv_localization` | `asv_localization` | skeleton | 3 | |
+| `src/asv_localization` | `asv_localization` | sim-verified (branch `feat/T-301-nav-sources`) | 3 | Python; source selection with fallback, one navigation solution (T-301); 43 tests |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
 | `src/asv_world_model` | `asv_world_model` | skeleton | 5 | |
 | `src/asv_control` | `asv_control` | sim-verified (DP controller, branch `feat/F-01-hold-heading-lock`); gate planned | 2, 4 | Python (D-023); `core/dp.py`, `core/omnix.py` (C-021), `/control/dp_controller`; 15 tests |

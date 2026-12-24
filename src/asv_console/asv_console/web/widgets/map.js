@@ -195,7 +195,7 @@ export class ChartCanvas {
       ctx.translate(x, y);
       ctx.rotate(((b.hdg || 0)) * Math.PI / 180);
       const L = Math.max(14, 1.4 * this.scale), W = Math.max(8, 0.8 * this.scale);
-      ctx.fillStyle = b.hdg_src === 'gnss' ? cssVar('--ink') : cssVar('--amber');
+      ctx.fillStyle = b.hdg_ok ? cssVar('--ink') : cssVar('--amber');
       ctx.strokeStyle = cssVar('--panel'); ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(0, -L / 2 - 4); ctx.lineTo(W / 2, -L / 6); ctx.lineTo(W / 2, L / 2); ctx.lineTo(-W / 2, L / 2); ctx.lineTo(-W / 2, -L / 6); ctx.closePath();
       ctx.fill(); ctx.stroke();

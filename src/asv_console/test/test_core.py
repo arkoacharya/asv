@@ -64,16 +64,38 @@ def gstat(**kw):
     return d
 
 
+def src(name, quality=2, reason='good'):
+    return {'name': name, 'quality': quality, 'reason': reason}
+
+
+def nav(**kw):
+    d = {'level': 0, 'message': '', 'lat': 23.78, 'lon': 90.42, 'sig': 1.5, 'hdg': 60.0, 'hdg_sd': 1.0, 'sog': 0.0, 'cog': None,
+         'pos_src': 'vn200', 'hdg_src': 'vn200', 'pos_sel': 'vn200', 'hdg_sel': 'vn200', 'pos_fallback': False,
+         'hdg_fallback': False, 'pos': [src('vn200'), src('um982')], 'hdgs': [src('vn200'), src('um982')]}
+    d.update(kw)
+    return d
+
+
 def test_gnss_levels():
-    assert vd.gnss(ctx({'gnss.status': gstat()})).level == 'ok'
-    t = vd.gnss(ctx({'gnss.status': gstat(sats_used=5)}))
+    # judged on the position in use (T-301): fine on the VN-200 alone, no UM982 needed
+    t = vd.gnss(ctx({'nav.state': nav()}))
+    assert (t.level, t.value) == ('ok', 'VN-200')
+    assert vd.gnss(ctx({'nav.state': nav(sig=3.0)})).level == 'warn'
+    assert vd.gnss(ctx({'nav.state': nav(sig=6.0)})).level == 'bad'
+    t = vd.gnss(ctx({'nav.state': nav(lat=None, pos_src='', pos=[src('vn200', 0, 'no GNSS fix'), src('um982', 0, 'no position received yet')])}))
+    assert t.level == 'bad' and 'VN-200: no GNSS fix' in t.why and t.checks
+    t = vd.gnss(ctx({'nav.state': nav(pos_src='um982', pos_fallback=True, pos=[src('vn200', 0, 'no position for 1.2 s'), src('um982')])}))
+    assert (t.level, t.value) == ('warn', 'UM982') and t.why == 'on the UM982, not the selected VN-200 (VN-200: no position for 1.2 s)'
+    t = vd.gnss(ctx({'nav.state': nav(pos_src='um982', pos_sel='um982'), 'gnss.status': gstat(sats_used=5)}))
     assert t.level == 'bad' and 'only 5 satellites' in t.why
-    assert vd.gnss(ctx({'gnss.status': gstat(lat_sd=3.0)})).level == 'warn'
-    assert vd.gnss(ctx({'gnss.status': gstat(position_type=0)})).level == 'bad'
+    assert vd.gnss(ctx({'gnss.status': gstat()})).level == 'off'            # a sensor alone is not a position
 
 
-def test_heading_invalid_says_why():
-    t = vd.heading(ctx({'gnss.status': gstat(heading_valid=False, heading_invalid_reason='baseline 0.93 m, expected 1.00 m')}))
+def test_heading_in_use():
+    assert vd.heading(ctx({'nav.state': nav()})).level == 'ok'
+    t = vd.heading(ctx({'nav.state': nav(hdgs=[src('vn200', 1, 'compass heading only, INS ALIGNING'), src('um982', 0, 'x')])}))
+    assert t.level == 'warn' and 'compass heading only' in t.why
+    t = vd.heading(ctx({'nav.state': nav(hdg=None, hdg_src='', hdgs=[src('vn200', 0, 'link STALE'), src('um982', 0, 'baseline 0.93 m, expected 1.00 m')])}))
     assert t.level == 'bad' and 'baseline 0.93' in t.why and t.checks
 
 
@@ -92,7 +114,7 @@ def test_clock_thresholds():
 
 
 def test_rule_failure_never_raises():
-    tiles = vd.evaluate(ctx({'gnss.status': {'link': 2, 'position_type': 16, 'sats_used': 'x'}}))
+    tiles = vd.evaluate(ctx({'nav.state': nav(pos_src='um982'), 'gnss.status': {'link': 2, 'position_type': 16, 'sats_used': 'x'}}))
     g = next(t for t in tiles if t.id == 'gnss')
     assert g.level == 'bad' and 'failed' in g.why
     assert vd.worst(tiles) == 'bad'

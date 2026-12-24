@@ -37,9 +37,9 @@ from ..core.params import TYPE_NAMES, ParamRow
 from . import convert
 
 try:
-    from asv_interfaces.msg import CameraStatus, GnssHeading, GnssStatus, InertialStatus
+    from asv_interfaces.msg import CameraStatus, GnssHeading, GnssStatus, InertialStatus, NavigationStatus
 except ImportError:  # pragma: no cover
-    CameraStatus = GnssHeading = GnssStatus = InertialStatus = None
+    CameraStatus = GnssHeading = GnssStatus = InertialStatus = NavigationStatus = None
 try:
     from asv_interfaces.msg import MissionStatus
     from asv_interfaces.action import RunMission
@@ -159,6 +159,7 @@ class RosBackend(Backend):
         sub = lambda typ, topic, fn, qos=sd: typ and topic and n.create_subscription(typ, topic, fn, qos, callback_group=self.cb)  # noqa: E731
         sub(Imu, t['imu'], self._on_imu)
         sub(MagneticField, t['mag'], self._on_mag)
+        sub(NavigationStatus, t.get('navigation', '/localization/navigation'), self._on_navigation, rel)
         sub(NavSatFix, t['fix'], lambda m: app.put('gnss.fix', convert.navsat(m), convert.stamp_ns(m)))
         sub(TwistWithCovarianceStamped, t['velocity'], lambda m: app.put('gnss.vel', convert.velocity(m), convert.stamp_ns(m)))
         sub(GnssHeading, t['heading'], lambda m: app.put('gnss.heading', convert.gnss_heading(m), convert.stamp_ns(m)))
@@ -209,6 +210,11 @@ class RosBackend(Backend):
         return self.node.get_clock().now().nanoseconds
 
     # ------------------------------------------------------------------ callbacks
+    def _on_navigation(self, m):
+        d = convert.navigation(m)
+        self.app.put('nav.state', d)
+        self.app.put('loc.health', {'state': ('OK', 'DEGRADED', 'LOST')[min(d['level'], 2)], 'detail': d['message']})
+
     def _on_imu(self, m):
         d = convert.imu(m)
         self._roll, self._pitch = d['roll_deg'], d['pitch_deg']

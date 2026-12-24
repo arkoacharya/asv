@@ -67,7 +67,7 @@ export class CamFeed {
     if (!this.tape || !state) return;
     const nav = state.nav || {};
     const valid = !!nav.hdg_valid;
-    drawHeadingTape(this.hud, { heading: valid ? nav.hdg : nav.yaw_vn, valid, hfov: this.hfov, cog: nav.cog, sog: nav.sog,
+    drawHeadingTape(this.hud, { heading: nav.hdg, valid, hfov: this.hfov, cog: nav.cog, sog: nav.sog,
       detections: this.view === 'annotated' ? (state.detections || []) : [] });
   }
 

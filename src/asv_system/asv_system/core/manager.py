@@ -178,7 +178,7 @@ class FeatureManagerCore:
                     problems.append(msg)
             for n in self._order:
                 f = self._f(n)
-                if f.activation == 'on_demand' and f.managed and not f.unload_when_idle \
+                if f.activation == 'on_demand' and f.managed_for(self.profile) and not f.unload_when_idle \
                         and self.reg.availability(n, self.profile)[0]:
                     ok, msg = self._configure(n, self.now() + f.activate_timeout_s, preload=True)
                     if not ok and self.rt[n].state == FAILED:
@@ -286,7 +286,7 @@ class FeatureManagerCore:
     def feature_health(self, name: str) -> Tuple[int, str]:
         f = self._f(name)
         nodes = self._nodes(name)
-        if not f.managed:
+        if not f.managed_for(self.profile):
             return (H_OK, '') if self.rt[name].state == ACTIVE else (H_UNKNOWN, '')
         worst, msg = H_OK, ''
         t = self.now()
@@ -325,7 +325,7 @@ class FeatureManagerCore:
                 continue
             f = self._f(n)
             problem = ''
-            if f.managed:
+            if f.managed_for(self.profile):
                 for node in self._nodes(n):
                     s = self.drv.lifecycle_state(node)
                     if s != L_ACTIVE:
@@ -342,9 +342,9 @@ class FeatureManagerCore:
             if problem and rt.state == ACTIVE:
                 self._set(n, FAILED, problem)
             if rt.state == FAILED and n in want:
-                if not problem and not f.managed:
+                if not problem and not f.managed_for(self.profile):
                     self._set(n, ACTIVE, '')            # plain node came back
-                elif f.managed and rt.restarts < f.max_restarts:
+                elif f.managed_for(self.profile) and rt.restarts < f.max_restarts:
                     rt.restarts += 1
                     self._emit('feature.restart', 2, f'{n}: restart {rt.restarts}/{f.max_restarts} '
                                f'({rt.reason})', feature=n)
@@ -360,7 +360,7 @@ class FeatureManagerCore:
             rt, f = self.rt[n], self._f(n)
             if n in want or rt.state not in (ACTIVE, FAILED, STARTING):
                 continue
-            if not f.managed:
+            if not f.managed_for(self.profile):
                 continue
             if rt.idle_since is None:
                 rt.idle_since = t
@@ -413,7 +413,7 @@ class FeatureManagerCore:
         rt = self.rt[name]
         if rt.state == ACTIVE and not restart:
             return True, ''
-        if not f.managed:
+        if not f.managed_for(self.profile):
             # plain nodes come from launch files that may start after us: wait for them up to
             # the deadline before calling them missing (no false FAILED at start-up)
             missing = [n for n in self._nodes(name) if not self.drv.present(n)]

@@ -32,7 +32,7 @@ keeps your eyes dark-adapted.
 | 1 Conn | The run screen: camera with detections drawn on their own frame, heading tape spanning the camera's 80 deg field of view (a buoy's tick sits above the buoy), chart, compass / attitude / speed / position, mission timeline with time budget, what is seen now |
 | 2 Camera | Annotated / colour / colour + depth / depth; depth under the cursor (click pins); snapshot for the dataset; **record video** for a chosen length; display brightness for glare; every camera control the driver exposes, with named profiles per light; camera restart for `i_` parameters |
 | 3 Chart | Course in metres from the datum: geofence, task hints, planned path, tracks with sigma, trail, detections as bearing rays; measure (shift-drag) |
-| 4 Nav | UM982 position and heading (C-005 validity and why not), VN-200 attitude; plots: heading UM982 vs VN-200 vs magnetic and their differences (T-111, D-004), roll/pitch, speed, yaw rate, satellites, sigma, clock offset (D-019) |
+| 4 Nav | Position and heading in use, from which sensor and why (T-301), UM982 details (C-005), VN-200 attitude; plots: heading UM982 vs VN-200 vs magnetic and their differences (T-111, D-004), roll/pitch, speed, yaw rate, satellites, sigma, clock offset (D-019) |
 | 5 Missions | Mission files, their tasks and tiers, parameters for this run, preflight (status tiles + manual checklist), arm / start / release / abort, the current run |
 | 6 Hold | **Hold here** (position, heading or both; margin; heading lock; wave filter; time limit), **Release**, auto-hold on/off; a top-down plot of the hold point, the margin circle, the boat and its trail; distance, heading error, excursions; what the controller does (estimated push, thrust used, the three inputs, SHADOW or live); hold events; *Can a hold move the boat?* (odometry, features, where the commands go, mode); on the simulator a **push pad** (T-413, below) |
 | 7 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
@@ -134,6 +134,7 @@ and views read them. Angles in degrees, compass headings clockwise from north.
 | `imu` | `/vn200/imu` | roll_deg, pitch_deg, yaw_deg (compass, display only), gx gy gz (deg/s), ax ay az |
 | `imu.status` | `/vn200/status` | link, ins_mode, imu_hz, gravity_deg, temp_c, errors, clock_ppm, host_minus_gnss_ms, ... |
 | `imu.mag` | `/vn200/mag` | bx by bz, b_ut, heading_deg (tilt-compensated with the newest roll/pitch) |
+| `nav.state` | `/localization/navigation` | position and heading in use: lat, lon, sig, hdg, sog, cog, pos_src, hdg_src, pos_sel, hdg_sel, reasons. The map, the Position and Heading tiles and mission checks use only this |
 | `gnss.fix` | `/um982/fix` | lat, lon, alt, status, sig_e, sig_n, sig_u |
 | `gnss.heading` | `/um982/heading` | heading_deg, sd_deg, baseline_m, valid, reason, sol_type |
 | `gnss.vel` | `/um982/velocity` | ve, vn, vu, speed, course_deg |
@@ -147,7 +148,7 @@ and views read them. Angles in degrees, compass headings clockwise from north.
 | `plan.path` | planner (T-601) | points: [[e, n], ...] |
 | `control.gate` | actuator gate (T-203) | active, latched, reason, source |
 | `safety.estop` | safety MCU bridge (T-106) | engaged, source |
-| `loc.health` | localization monitor (T-303) | state (OK / DEGRADED / LOST), detail |
+| `loc.health` | `/localization/navigation` | state (OK / DEGRADED / LOST), detail |
 | `sys`, `rec` | the console itself | Jetson load, heat, memory, disk; recorder state |
 | `odom` | `/odometry/local` | x, y (odom, ENU), yaw (rad ENU), u, v, r, frame; e, n, yaw_deg (compass) |
 | `guidance` | `/guidance/status` | mode, goal_id, lock, lock_reason, position_error, heading_error_deg, margin, inside, overpowered, max_excursion, excursions, time_outside, target {x, y, yaw}, hold_position, hold_heading |

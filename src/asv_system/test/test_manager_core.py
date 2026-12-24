@@ -1,4 +1,5 @@
 """Feature manager core against a fake lifecycle driver and a fake clock (no ROS)."""
+import copy
 import os
 import sys
 
@@ -293,6 +294,19 @@ def test_the_repo_registry_is_valid():
     assert reg.features and reg.skills
     for s in reg.skills:                                   # every skill names real features
         reg.skill_features(s, 'sim')
+
+
+def test_a_plain_boat_node_may_have_a_lifecycle_stand_in_in_sim():
+    """Navigation on the boat is a plain node; the boat simulator that replaces it is a feature node."""
+    reg = copy.deepcopy(REG)
+    reg['features']['localization'].update(managed=False, nodes=['/loc/nav'], sim_nodes=['/sim/boat'], sim_managed=True)
+    f = parse(reg).features['localization']
+    assert (f.managed_for('boat'), f.managed_for('bench'), f.managed_for('sim')) == (False, False, True)
+    assert all(parse(REG).features[n].managed_for('sim') == parse(REG).features[n].managed for n in REG['features'])
+    core, drv, clock, _ = make('sim', reg)
+    drv.state['/sim/boat'] = M.L_UNCONFIGURED
+    core.boot()
+    assert drv.state['/sim/boat'] == 'active' and states(core)['localization'] == 'ACTIVE'
 
 
 def test_a_takeover_ends_only_the_tasks_that_move_the_boat():

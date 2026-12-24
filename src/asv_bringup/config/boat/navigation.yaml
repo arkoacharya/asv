@@ -1,0 +1,28 @@
+# Which sensors give the boat its position and heading (asv_localization, T-301).
+# Change it while running, without restarting anything:
+#     ros2 param set /localization/navigation position_source um982
+#     ros2 param set /localization/navigation heading_source um982
+# That lasts until the node restarts. To keep it, change it here too.
+/localization/navigation:
+  ros__parameters:
+    position_source: vn200        # vn200 | um982
+    heading_source: vn200         # vn200 | um982. Until the UM982's antennas are mounted and measured
+                                  # (extrinsics.yaml), its heading is never valid
+    auto_fallback: true           # use the other sensor while the selected one is unusable
+    timeout_s: 1.0                # a source that sends nothing for this long is lost
+    return_after_s: 5.0           # the selected source must be healthy this long before it is used again
+
+    max_position_stddev_m: 5.0    # GUESS. A fix reported worse than this is not used
+    max_heading_stddev_deg: 3.0   # GUESS. VN-200 yaw sigma while its INS tracks
+    max_gyro_disagreement_deg: 10.0   # GUESS. A heading that turns this much against the gyro in 2 s
+    # The VN-200's INS finds true heading only by moving (VectorNav: over 5 m/s). Until then its
+    # heading is a compass heading: used while nothing better exists, reported as WEAK.
+    allow_compass_heading: true
+    # Added to that compass heading, clockwise positive. Dhaka: declination -0.3 deg, leave 0.
+    # Nathan Benderson Park (Florida): about -6.2 deg, but only if the unit does not correct it
+    # itself after a fix; check against a known direction there before setting it.
+    vn200_heading_offset_deg: 0.0
+
+    position_slew_mps: 0.2        # how fast the solution walks to a new source; it never jumps
+    heading_slew_dps: 1.0
+    rate_hz: 50.0

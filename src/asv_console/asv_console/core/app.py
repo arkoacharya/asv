@@ -83,7 +83,7 @@ DEFAULTS: Dict[str, Any] = {
 }
 
 # How long each telemetry key stays fresh (s); rates are the producers' nominal rates.
-MAX_AGES = {'imu': 0.5, 'imu.status': 3.0, 'imu.mag': 1.0, 'gnss.fix': 1.5, 'gnss.heading': 1.5,
+MAX_AGES = {'nav.state': 1.5, 'imu': 0.5, 'imu.status': 3.0, 'imu.mag': 1.0, 'gnss.fix': 1.5, 'gnss.heading': 1.5,
             'gnss.vel': 1.5, 'gnss.status': 3.0, 'cam.status': 3.0, 'mav.state': 3.0, 'mav.battery': 5.0,
             'mission': 3.0, 'detections': 1.0, 'tracks': 2.0, 'odom': 1.0, 'sys': 5.0, 'rec': 5.0, 'video': 2.0,
             'diag': 10.0, 'safety.estop': 2.0, 'control.gate': 2.0, 'loc.health': 3.0, 'plan.path': 5.0,
@@ -102,6 +102,13 @@ def _num(v) -> bool:
 
 def _r(v, n=2):
     return round(v, n) if _num(v) else None
+
+
+def _heading_good(use: Dict[str, Any]) -> bool:
+    """False while the heading in use is WEAK (the VN-200's compass): shown amber."""
+    if not _num(use.get('hdg')):
+        return False
+    return all(s.get('quality', 2) == 2 for s in use.get('hdgs') or [] if s.get('name') == use.get('hdg_src'))
 
 
 class Datum:
@@ -302,16 +309,22 @@ class App:
 
     def _nav(self, now: int) -> Dict[str, Any]:
         T = self.telemetry
-        fix, hd, vel = T.fresh('gnss.fix', now), T.fresh('gnss.heading', now), T.fresh('gnss.vel', now)
+        fix, hd = T.fresh('gnss.fix', now), T.fresh('gnss.heading', now)
         st, imu, mag = T.fresh('gnss.status', now), T.fresh('imu', now), T.fresh('imu.mag', now)
         odom = T.fresh('odom', now)
         nav: Dict[str, Any] = {}
-        if fix:
-            nav.update(lat=fix.get('lat'), lon=fix.get('lon'), alt=_r(fix.get('alt')), fix_status=fix.get('status'),
-                       sig_e=_r(fix.get('sig_e')), sig_n=_r(fix.get('sig_n')), sig_u=_r(fix.get('sig_u')))
-            if self.datum.ok and _num(fix.get('lat')):
-                e, n = self.datum.enu(fix['lat'], fix['lon'])
+        use = T.fresh('nav.state', now)       # the one position and heading (T-301), never a sensor's own
+        if use:
+            nav.update({k: use.get(k) for k in ('lat', 'lon', 'sig', 'hdg', 'hdg_sd', 'sog', 'cog', 'pos_src', 'hdg_src',
+                                                'pos_sel', 'hdg_sel', 'pos', 'hdgs', 'pos_diff', 'hdg_diff')})
+            nav.update(nav_level=use.get('level'), nav_message=use.get('message'), hdg_valid=_heading_good(use))
+            if self.datum.ok and _num(use.get('lat')):
+                e, n = self.datum.enu(use['lat'], use['lon'])
                 nav.update(e=_r(e), n=_r(n))
+        # below: what each sensor says about itself, for the Navigation view and the heading study
+        if fix:
+            nav.update(alt=_r(fix.get('alt')), fix_status=fix.get('status'), sig_e=_r(fix.get('sig_e')),
+                       sig_n=_r(fix.get('sig_n')), sig_u=_r(fix.get('sig_u')))
         if st:
             nav.update(sats=st.get('sats_used'), tracked=st.get('sats_tracked'), ptype=st.get('position_type'),
                        ptype_name=verdicts.SOL_NAMES.get(st.get('position_type'), '?'), diff_age=_r(st.get('diff_age')),
@@ -319,11 +332,9 @@ class App:
                        baseline_expected_m=_r(st.get('baseline_expected_m'), 3), pos_hz=_r(st.get('pos_hz'), 1),
                        hdg_hz=_r(st.get('hdg_hz'), 1))
         if hd:
-            nav.update(hdg=_r(hd.get('heading_deg'), 2), hdg_valid=bool(hd.get('valid')), hdg_sd=_r(hd.get('sd_deg'), 2),
+            nav.update(um_hdg=_r(hd.get('heading_deg'), 2), um_valid=bool(hd.get('valid')), um_sd=_r(hd.get('sd_deg'), 2),
                        hdg_reason=hd.get('reason', ''), hdg_type=verdicts.SOL_NAMES.get(hd.get('sol_type'), '?'),
                        baseline_pitch=_r(hd.get('pitch_deg'), 2))
-        if vel:
-            nav.update(sog=_r(vel.get('speed'), 2), cog=_r(vel.get('course_deg'), 1), vu=_r(vel.get('vu'), 2))
         if imu:
             nav.update(roll=_r(imu.get('roll_deg')), pitch=_r(imu.get('pitch_deg')), yaw_vn=_r(imu.get('yaw_deg'), 1),
                        gz=_r(imu.get('gz'), 2), gx=_r(imu.get('gx'), 2), gy=_r(imu.get('gy'), 2),
@@ -372,8 +383,8 @@ class App:
             tracks.append({k: (_r(v) if isinstance(v, float) else v) for k, v in t.items()})
         nav = self._nav(now)
         return {'datum': {'lat': self.datum.lat, 'lon': self.datum.lon} if self.datum.ok else None,
-                'boat': {'e': nav.get('e'), 'n': nav.get('n'), 'hdg': nav.get('hdg') if nav.get('hdg_valid') else nav.get('yaw_vn'),
-                         'hdg_src': 'gnss' if nav.get('hdg_valid') else 'imu', 'sig': max(nav.get('sig_e') or 0, nav.get('sig_n') or 0),
+                'boat': {'e': nav.get('e'), 'n': nav.get('n'), 'hdg': nav.get('hdg'), 'hdg_ok': nav.get('hdg_valid'),
+                         'hdg_src': nav.get('hdg_src'), 'sig': nav.get('sig') or 0,
                          'sog': nav.get('sog'), 'cog': nav.get('cog')} if 'e' in nav else None,
                 'trail': [[round(e, 2), round(n, 2)] for e, n in list(self.trail)],
                 'tracks': tracks, 'path': (T.fresh('plan.path', now) or {}).get('points', [])}
@@ -412,7 +423,7 @@ class App:
     # ------------------------------------------------------------------------ series
     def _sample_series(self, now: int) -> None:
         T = self.telemetry
-        imu, hd, vel = T.fresh('imu', now), T.fresh('gnss.heading', now), T.fresh('gnss.vel', now)
+        imu, hd, use = T.fresh('imu', now), T.fresh('gnss.heading', now), T.fresh('nav.state', now)
         mag, st, sys_ = T.fresh('imu.mag', now), T.fresh('gnss.status', now), T.fresh('sys', now)
         if imu:
             T.record('attitude', now, {'roll': imu.get('roll_deg'), 'pitch': imu.get('pitch_deg')}, 0.1)
@@ -429,8 +440,8 @@ class App:
             if 'gnss' in heads and len(heads) > 1:
                 wrap = lambda d: (d + 540.0) % 360.0 - 180.0  # noqa: E731
                 T.record('heading_diff', now, {k: wrap(v - heads['gnss']) for k, v in heads.items() if k != 'gnss'}, 0.2)
-        if vel:
-            T.record('speed', now, {'sog': vel.get('speed')}, 0.2)
+        if use and _num(use.get('sog')):
+            T.record('speed', now, {'sog': use['sog']}, 0.2)
         if st:
             T.record('gnss', now, {'sats': st.get('sats_used'), 'tracked': st.get('sats_tracked')}, 1.0)
             T.record('sigma', now, {'h': max(st.get('lat_sd') or 0, st.get('lon_sd') or 0) or None, 'v': st.get('hgt_sd'),
@@ -463,15 +474,12 @@ class App:
 
     # ------------------------------------------------------------------------ datum, trail
     def _update_datum(self, now: int) -> None:
-        fix = self.telemetry.fresh('gnss.fix', now)
-        if not fix or not _num(fix.get('lat')) or fix.get('status', -1) < 0:
+        fix = self.telemetry.fresh('nav.state', now)
+        if not fix or not _num(fix.get('lat')):
             return
         if not self.datum.ok:
-            sig = max(fix.get('sig_e') or 0, fix.get('sig_n') or 0)
-            if sig > 10.0:
-                return
             self.datum.set(fix['lat'], fix['lon'])
-            self.log(20, 'console', f'map datum set at the first good fix {fix["lat"]:.7f}, {fix["lon"]:.7f}')
+            self.log(20, 'console', f'map datum set at the first good position {fix["lat"]:.7f}, {fix["lon"]:.7f}')
         e, n = self.datum.enu(fix['lat'], fix['lon'])
         if not self.trail or math.hypot(e - self.trail[-1][0], n - self.trail[-1][1]) > 0.3:
             self.trail.append((e, n))

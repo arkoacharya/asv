@@ -1,6 +1,6 @@
 """Everything for a run on the real boat.
 
-    ros2 launch asv_bringup boat.launch.py                 # sensors + feature manager (boat) + console
+    ros2 launch asv_bringup boat.launch.py                 # sensors, position + heading, feature manager (boat), console
     ros2 launch asv_bringup boat.launch.py pixhawk:=true   # + MAVROS link
 
 Proven-only (C-007) is enforced twice: this file starts drivers and the operator tools, and
@@ -33,6 +33,7 @@ def generate_launch_description():
         DeclareLaunchArgument("console", default_value="true"),
         DeclareLaunchArgument("profile", default_value="boat"),
         inc("sensors.launch.py", sim="false", pixhawk=LaunchConfiguration("pixhawk")),
+        inc("localization.launch.py"),
         inc("control.launch.py", sim="false"),
         inc("system.launch.py", profile=LaunchConfiguration("profile")),
         inc("console.launch.py", IfCondition(LaunchConfiguration("console"))),

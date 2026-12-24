@@ -1,7 +1,7 @@
 // Conning view: the one screen to run the boat from. Camera with the heading tape, the chart,
 // the four instruments, the mission timeline and what the boat sees right now.
 
-import { h, $, clear, fmt, fmtDur, isNum, DASH, classColour, deg3 } from '../ui.js';
+import { h, $, clear, fmt, fmtDur, isNum, DASH, classColour, deg3, sourceName } from '../ui.js';
 import { CamFeed } from '../widgets/camfeed.js';
 import { recLabel } from '../widgets/videorec.js';
 import { ChartCanvas } from '../widgets/map.js';
@@ -56,9 +56,8 @@ function update(kind) {
   cam.drawHud(s);
   cam.setRec(recLabel(s.video));
   cam.note.textContent = `${(s.detections || []).length} detections`;
-  const hdg = n.hdg_valid ? n.hdg : n.yaw_vn;
-  drawCompass(inst.compass.cv, { heading: hdg, valid: n.hdg_valid, vn: n.yaw_vn, mag: n.mag_hdg, cog: n.cog, sog: n.sog });
-  inst.compass.val.textContent = n.hdg_valid ? `σ ${fmt(n.hdg_sd, 2, '°')}` : 'IMU yaw (GNSS invalid)';
+  drawCompass(inst.compass.cv, { heading: n.hdg, valid: n.hdg_valid, vn: n.yaw_vn, mag: n.mag_hdg, cog: n.cog, sog: n.sog });
+  inst.compass.val.textContent = !isNum(n.hdg) ? 'no heading' : `${sourceName(n.hdg_src)}${n.hdg_valid ? ` σ ${fmt(n.hdg_sd, 1, '°')}` : ', compass only'}`;
   inst.compass.val.style.color = n.hdg_valid ? '' : 'var(--amber)';
   drawAttitude(inst.att.cv, n.roll, n.pitch);
   inst.att.val.textContent = `${fmt(n.roll, 1, '°')} / ${fmt(n.pitch, 1, '°')}`;
@@ -68,8 +67,8 @@ function update(kind) {
   clear(g).append(
     h('dt', {}, 'Lat'), h('dd', {}, isNum(n.lat) ? n.lat.toFixed(7) : DASH),
     h('dt', {}, 'Lon'), h('dd', {}, isNum(n.lon) ? n.lon.toFixed(7) : DASH),
-    h('dt', {}, 'Fix'), h('dd', {}, `${n.ptype_name || DASH}, ${n.sats ?? DASH} sats`),
-    h('dt', {}, 'σ / clock'), h('dd', {}, `${fmt(Math.max(n.sig_e || 0, n.sig_n || 0) || null, 2, ' m')}, ${fmt(n.clock_ms, 1, ' ms')}`));
+    h('dt', {}, 'From'), h('dd', {}, isNum(n.lat) ? sourceName(n.pos_src) : 'no usable source'),
+    h('dt', {}, 'σ / clock'), h('dd', {}, `${fmt(n.sig, 2, ' m')}, ${fmt(n.clock_ms, 1, ' ms')}`));
   inst.gnss.val.textContent = isNum(n.e) ? `${fmt(n.e, 1)} E, ${fmt(n.n, 1)} N m` : '';
   renderMission(s);
   renderDets(s);

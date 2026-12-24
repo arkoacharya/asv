@@ -109,10 +109,10 @@ processes:
     nodes: [/safety/supervisor, /safety/collision_guard, /safety/geofence]
 
   - name: localization
-    title: Localization (gnss_frontend, 2 EKFs, monitor)
+    title: Position and heading (source selection, fallback)
     group: autonomy
     command: ros2 launch asv_bringup localization.launch.py
-    planned: T-301
+    nodes: [/localization/navigation]
   - name: mission
     title: Mission executive + skills
     group: autonomy

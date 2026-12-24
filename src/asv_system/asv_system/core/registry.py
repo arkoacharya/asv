@@ -54,6 +54,7 @@ class Feature:
     resources: Dict[str, float]
     sim_nodes: Tuple[str, ...]          # stand-ins used with profile sim (empty: same nodes)
     sim_status: str                     # status of the stand-ins ('' = same as status)
+    sim_managed: bool                   # are the stand-ins lifecycle nodes? (default: as `managed`)
     activate_timeout_s: float
     linger_s: float
     max_restarts: int
@@ -62,6 +63,9 @@ class Feature:
 
     def nodes_for(self, profile: str) -> Tuple[str, ...]:
         return self.sim_nodes if (profile == 'sim' and self.sim_nodes) else self.nodes
+
+    def managed_for(self, profile: str) -> bool:
+        return self.sim_managed if (profile == 'sim' and self.sim_nodes) else self.managed
 
     def status_for(self, profile: str) -> str:
         """Under profile sim a feature with stand-ins (a simulator in place of localization) has
@@ -213,8 +217,8 @@ def _req(value, where: str) -> Requirement:
 
 
 _FEATURE_KEYS = {'id', 'title', 'layer', 'activation', 'managed', 'nodes', 'requires', 'status', 'enabled',
-                 'motion', 'resources', 'sim_nodes', 'sim_status', 'activate_timeout_s', 'linger_s', 'max_restarts',
-                 'unload_when_idle', 'note'}
+                 'motion', 'resources', 'sim_nodes', 'sim_status', 'sim_managed', 'activate_timeout_s', 'linger_s',
+                 'max_restarts', 'unload_when_idle', 'note'}
 _SKILL_KEYS = {'id', 'title', 'requires', 'optional'}
 
 
@@ -276,6 +280,7 @@ def parse(data: dict) -> Registry:
             resources=res,
             sim_nodes=tuple(_node_name(n, w) for n in (d.get('sim_nodes') or [])),
             sim_status=str(d.get('sim_status', '')),
+            sim_managed=bool(d.get('sim_managed', managed)),
             activate_timeout_s=float(d.get('activate_timeout_s', defaults['activate_timeout_s'])),
             linger_s=float(d.get('linger_s', defaults['linger_s'])),
             max_restarts=int(d.get('max_restarts', defaults['max_restarts'])),

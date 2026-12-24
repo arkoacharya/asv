@@ -48,6 +48,9 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export const DASH = '—';
+
+// position and heading sources (T-301)
+export function sourceName(s) { return { vn200: 'VN-200', um982: 'UM982', sim: 'simulator' }[s] || s || 'none'; }
 export const isNum = v => typeof v === 'number' && Number.isFinite(v);
 export function fmt(v, digits = 1, unit = '') {
   return isNum(v) ? v.toFixed(digits) + unit : DASH;

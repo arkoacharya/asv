@@ -21,6 +21,7 @@
 #   nodes       fully qualified node names (pitfall 21). Planned features list the names they
 #               will have; the manager refuses them until their status allows.
 #   sim_nodes   stand-ins used with profile sim (simulators), if different
+#   sim_managed are the stand-ins lifecycle nodes, if that differs from `managed`
 #   sim_status  the stand-ins' status under profile sim (the boat simulator stands in for
 #               localization and the actuator gate before they exist)
 #   requires    features that must be ACTIVE first; {any_of: [a, b]} = one of them (diversity)
@@ -158,15 +159,18 @@ features:
   # ---------------------------------------------------------------- localization (boot)
   localization:
     id: T-301
-    title: gnss_frontend + odom/map EKFs + datum + monitor (D-005..D-007)
+    title: position and heading source selection with fallback, one navigation solution, datum
     layer: localization
     activation: boot
-    nodes: [/localization/gnss_frontend, /localization/ekf_odom, /localization/ekf_map, /localization/monitor]
+    managed: false              # plain node: position before any task, and a bad GNSS minute is not a crash
+    nodes: [/localization/navigation]
     sim_nodes: [/sim/boat]
+    sim_managed: true
     sim_status: implemented
     requires: [imu, attitude]   # not gnss (PLAN.md conflict 7): the source selector handles a missing UM982
-    status: planned
-    note: profile sim - the boat simulator publishes /odometry/local
+    status: implemented
+    note: ros2 launch asv_bringup localization.launch.py; sources and fallback in config/boat/navigation.yaml.
+      Profile sim - the boat simulator publishes /odometry/local and /localization/navigation
   integrity_monitor:
     id: F-10
     title: cross-checks position sources; protection level limits speed

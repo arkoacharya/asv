@@ -10,14 +10,17 @@ presets:
     topics: []
   sensors:
     title: Sensors + camera (H.265)
-    topics: [/vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/ins/velocity,
-             /vn200/gnss/fix, /vn200/time_reference, /um982/fix, /um982/heading, /um982/velocity, /um982/status,
+    topics: [/localization/navigation, /localization/datum, /odometry/local,
+             /vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/ins/velocity,
+             /vn200/gnss/fix, /vn200/gnss/velocity, /vn200/time_reference,
+             /um982/fix, /um982/heading, /um982/velocity, /um982/status,
              /um982/time_reference, /oak/rgb/image_raw/ffmpeg, /oak/rgb/camera_info, /oak/status,
              /attitude_tf/roll_pitch, /tf, /tf_static, /diagnostics, /rosout]
   navigation:
     title: Navigation only (small)
     note: Heading study (T-111), GNSS wander, EKF fixtures
-    topics: [/vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/gnss/fix,
+    topics: [/localization/navigation, /localization/datum, /odometry/local,
+             /vn200/imu, /vn200/mag, /vn200/mag_uncompensated, /vn200/status, /vn200/ins/fix, /vn200/gnss/fix, /vn200/gnss/velocity,
              /um982/fix, /um982/heading, /um982/velocity, /um982/status, /attitude_tf/roll_pitch, /tf, /tf_static,
              /diagnostics]
   dataset:

@@ -56,6 +56,13 @@ jobs:
           source install/setup.bash
           python3 src/asv_bringup/test/sim_e2e.py --domain 61
 
+      # Position and heading sources: the real drivers on their simulators, each silenced in turn (T-301).
+      - name: Position and heading source fallback end to end (sim)
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          python3 src/asv_bringup/test/sim_sources.py --domain 62
+
       # As a normal user: the container runs as root, and root bypasses tty exclusive mode,
       # which hid E-012 (probe could not reopen its port after a reset on the Jetson).
       - name: VN-200 simulator integration (non-root, like the Jetson)
