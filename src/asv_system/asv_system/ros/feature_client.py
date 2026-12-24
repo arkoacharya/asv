@@ -1,7 +1,7 @@
 """FeatureClient: how a task asks for features (D-022).
 
     features = FeatureClient(node)                   # once, in the skill's node
-    with features.use(['path_following', 'tracker'], holder='pass_gates') as lease:
+    with features.use(['guidance', 'tracker'], holder='pass_gates') as lease:
         ...                                           # the features run only inside this block
     # left the block (done, failed or raised): released; the manager stops them after linger_s
 
@@ -61,8 +61,11 @@ class FeatureClient:
         self.registry = registry       # core.registry.Registry, for use_skill
         self.cb = MutuallyExclusiveCallbackGroup()
         self.cb_renew = MutuallyExclusiveCallbackGroup()
+        # The renew timer waits for the reply, so the reply needs another group: in the timer's own
+        # group it could never be delivered, every renew timed out and a lost lease went unnoticed.
+        self.cb_renew_reply = MutuallyExclusiveCallbackGroup()
         self.acquire_cli = node.create_client(AcquireFeatures, SRV_ACQUIRE, callback_group=self.cb)
-        self.renew_cli = node.create_client(RenewLease, SRV_RENEW, callback_group=self.cb_renew)
+        self.renew_cli = node.create_client(RenewLease, SRV_RENEW, callback_group=self.cb_renew_reply)
         self.release_cli = node.create_client(ReleaseFeatures, SRV_RELEASE, callback_group=self.cb)
 
     def _call(self, client, request, timeout_s: float):

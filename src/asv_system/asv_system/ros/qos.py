@@ -17,3 +17,4 @@ HEALTH_QOS = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
 # recent history for late joiners (console log view, post-run report)
 EVENTS_QOS = QoSProfile(depth=200, reliability=ReliabilityPolicy.RELIABLE,
                         durability=DurabilityPolicy.TRANSIENT_LOCAL, history=HistoryPolicy.KEEP_LAST)
+TOPIC_ENGAGED = '/control/autonomy_engaged'      # std_msgs/Bool from the actuator gate (T-203)

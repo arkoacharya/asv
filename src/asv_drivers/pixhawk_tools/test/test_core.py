@@ -102,11 +102,11 @@ def test_compare_sitl_board_only():
 
 def test_hazards():
     b = base()
-    good = linked_values(b)
+    good = dict(linked_values(b), RC3_TRIM=1500)
     assert worst(params.check_hazards(b, good, (4, 7))) == PASS
     for bad, lvl in [({'RC_OVERRIDE_TIME': 0}, FAIL), ({'RC_OVERRIDE_TIME': -1}, FAIL), ({'RC_OVERRIDE_TIME': 3}, FAIL),
                      ({'RC_OPTIONS': 2}, FAIL), ({'RC_OPTIONS': 1}, FAIL), ({'RC_OPTIONS': 32 | 4}, PASS),
-                     ({'FS_THR_ENABLE': 0}, WARN), ({'MAV_OPTIONS': 1}, WARN)]:
+                     ({'FS_THR_ENABLE': 0}, WARN), ({'RC3_TRIM': 1064}, FAIL), ({'MAV_OPTIONS': 1}, WARN)]:
         v = dict(good, **bad)
         assert worst(params.check_hazards(b, v, (4, 7))) == lvl, bad
     assert 'DISABLED' in params.override_time_meaning(0) and 'NEVER' in params.override_time_meaning(-1)
@@ -308,3 +308,19 @@ def test_monitor_no_receiver_is_a_warning():
     c.on_rc_in(8.0, [])                             # RC_CHANNELS chancount 0
     snap, _ = c.tick(8.0)
     assert snap.level == 1 and not snap.rc_receiver_present and any('receiver' in p for p in snap.problems)
+
+
+def test_the_simulators_mixer_is_the_firmwares():
+    """PLAN.md conflict 1: 3 of 4 motors differed from AP_MotorsUGV's OmniX table."""
+    from types import SimpleNamespace
+    from pixhawk_tools.sim import PixhawkSim, factory_params
+    def out(steer, thr, lat, **p):
+        rc = [1500] * 18
+        rc[0], rc[2], rc[3] = 1500 + steer, 1500 + thr, 1500 + lat
+        return [v - 1500 for v in PixhawkSim.mix(SimpleNamespace(radio_in=rc, params=dict(factory_params(), **p)))[:4]]
+    # motors 1..4 = front right, rear right, rear left, front left; ArduPilot: right is +
+    assert out(0, 100, 0) == [100, 100, 100, 100]
+    assert out(100, 0, 0) == [-100, -100, 100, 100]
+    assert out(0, 0, 100) == [-100, 100, -100, 100]
+    assert out(100, -100, 0) == [0, 0, -200, -200]                       # the default reverses the steering
+    assert out(100, -100, 0, PILOT_STEER_TYPE=3) == [-200, -200, 0, 0]

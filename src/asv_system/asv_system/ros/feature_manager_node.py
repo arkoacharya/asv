@@ -17,12 +17,14 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
+from std_msgs.msg import Bool
 
 from ..core.manager import FeatureManagerCore
 from ..core.registry import PROFILE_MIN_STATUS, load
 from .events import EventLog
 from .lifecycle_driver import RosLifecycleDriver
-from .qos import FEATURES_QOS, HEALTH_QOS, SRV_ACQUIRE, SRV_RELEASE, SRV_RENEW, TOPIC_FEATURES, TOPIC_HEALTH
+from .qos import (FEATURES_QOS, HEALTH_QOS, SRV_ACQUIRE, SRV_RELEASE, SRV_RENEW, TOPIC_ENGAGED, TOPIC_FEATURES,
+                  TOPIC_HEALTH)
 
 
 def default_registry() -> str:
@@ -57,6 +59,11 @@ class FeatureManagerNode(Node):
                                  callback_group=MutuallyExclusiveCallbackGroup())
         self.create_timer(1.0 / tick_hz, self._tick, callback_group=MutuallyExclusiveCallbackGroup())
         self.create_timer(1.0 / pub_hz, self._publish, callback_group=MutuallyExclusiveCallbackGroup())
+        # The actuator gate (T-203). Engaged -> not engaged ends every task that moves the boat.
+        # Silent (profile sim has no gate, or it is not running yet): nothing to revoke.
+        self._engaged = False
+        self.create_subscription(Bool, TOPIC_ENGAGED, self._on_engaged, 10,
+                                 callback_group=MutuallyExclusiveCallbackGroup())
         self._booted = threading.Event()
         threading.Thread(target=self._boot, daemon=True).start()
         self.get_logger().info(f'{len(self.reg.features)} features, profile {self.profile}, '
@@ -76,6 +83,11 @@ class FeatureManagerNode(Node):
 
     def _health(self, m: Health):
         self.core.on_health(m.node, m.level, m.message)
+
+    def _on_engaged(self, m: Bool):
+        was, self._engaged = self._engaged, bool(m.data)
+        if was and not self._engaged:
+            self.core.revoke_motion('autonomy ended: the actuator gate let go')
 
     def _tick(self):
         if self._booted.is_set():

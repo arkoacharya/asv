@@ -40,13 +40,19 @@ settings:
   # RC override timeout. Architecture: "about 0.5 s" (safety layer 2). ArduPilot default 3 s.
   # 0 DISABLES overrides and -1 means NEVER time out: both rejected by the hazard check below.
   # The value belongs to T-201 (tuned with the gate, T-203); set here so the link is safe on day one.
-  - {name: RC_OVERRIDE_TIME, value: 0.5, tolerance: 0.001, why: "Jetson silent for 0.5 s -> RC transmitter has control again (architecture, safety layer 2)"}
+  - {name: RC_OVERRIDE_TIME, value: 0.5, tolerance: 0.001, why: "Jetson silent: ArduPilot drops its overrides (control_switch.lua stops the motors just before, at 0.4 s)"}
+  # 0 (ArduPilot's default) turns the steering round whenever the boat goes backwards: position hold
+  # would turn the wrong way each time it backs up (SITL 2026-12-24). control_switch.lua refuses the
+  # Jetson without it. 3 = direction unchanged when backing up.
+  - {name: PILOT_STEER_TYPE, value: 3, transport: all, why: "steering must not reverse when the boat backs up"}
   # Serial fallback (TELEM2 at 921600 to a Jetson UART), applied only with --transport serial.
   - {name: SERIAL2_PROTOCOL, value: 2, reboot: true, transport: serial, why: "TELEM2 speaks MAVLink2"}
   - {name: SERIAL2_BAUD, value: 921, reboot: true, transport: serial, why: "921600 baud (6 % load at our rates)"}
 
 # Read-only checks: the link depends on them, T-201 sets them.
 hazards:
+  - {name: RC3_TRIM, kind: range, arg: [1470, 1530], level: FAIL,
+     why: "throttle trimmed away from centre: the Jetson's stop (1500) drives the boat (it was 1064). Set 1500; radio calibration can undo it"}
   - {name: RC_OVERRIDE_TIME, kind: range, arg: [0.2, 1.0], level: FAIL,
      why: "0 disables overrides, -1 never times out (a dead Jetson keeps driving), > 1 s is a long blind run"}
   - {name: RC_OPTIONS, kind: bits_clear, arg: [0, 1], level: FAIL,

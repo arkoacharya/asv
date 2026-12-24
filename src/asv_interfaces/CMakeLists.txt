@@ -27,10 +27,16 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ControlStatus.msg"
   "msg/TrackedObject.msg"
   "msg/TrackedObjectArray.msg"
+  "msg/ControlCommand.msg"
+  "msg/GateStatus.msg"
+  "msg/GuidanceStatus.msg"
+  "msg/AutoHoldStatus.msg"
   "srv/AcquireFeatures.srv"
   "srv/RenewLease.srv"
   "srv/ReleaseFeatures.srv"
   "action/RunMission.action"
+  "action/HoldPosition.action"
+  "action/FollowPath.action"
   DEPENDENCIES std_msgs geometry_msgs diagnostic_msgs builtin_interfaces
 )
 

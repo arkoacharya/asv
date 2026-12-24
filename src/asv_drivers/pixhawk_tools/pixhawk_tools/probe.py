@@ -106,7 +106,9 @@ def step_identify(io, facts, checks):
     if int(hb.autopilot) != ids.MAV_AUTOPILOT_ARDUPILOTMEGA:
         checks.append(Check('autopilot', FAIL, 'autopilot type %d' % hb.autopilot, 'expected ArduPilot (3)'))
     if int(hb.type) not in (ids.MAV_TYPE_SURFACE_BOAT, ids.MAV_TYPE_GROUND_ROVER):
-        checks.append(Check('vehicle type', WARN, typ, 'ArduPilot Rover reports SURFACE_BOAT with FRAME_CLASS 2'))
+        name = {12: 'SUBMARINE (ArduSub)', 1: 'FIXED_WING (Plane)', 2: 'QUADROTOR (Copter)'}.get(int(hb.type), typ)
+        checks.append(Check('vehicle type', FAIL, name, 'this is not ArduPilot Rover: same version number, other '
+                            'channels, and MAVROS still shows MANUAL. Flash Rover for Pixhawk6X'))
     elif int(hb.type) != ids.MAV_TYPE_SURFACE_BOAT:
         checks.append(Check('vehicle type', WARN, typ, 'FRAME_CLASS 2 (boat) not set yet (T-201)'))
     others = ['%d/%d type %d' % (s, c, t) for (s, c), (t, _) in sorted(io.others.items())]

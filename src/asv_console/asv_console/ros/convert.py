@@ -183,3 +183,75 @@ def mission_status(m) -> Dict[str, Any]:
 
 def camera_info(m) -> Dict[str, float]:
     return {'width': float(m.width), 'height': float(m.height), 'fx': float(m.k[0]) or None, 'cx': float(m.k[2])}
+
+
+# ---------------------------------------------------------------------- hold view (T-413)
+LOCK_NAMES = {0: 'UNLOCKED', 1: 'LOCKED', 2: 'TURNING'}
+FEATURE_STATES = ('unavailable', 'stopped', 'idle', 'starting', 'active', 'stopping', 'failed')
+
+
+def _deg(rad, digits=1):
+    v = finite(rad)
+    return None if v is None else round(math.degrees(v), digits)
+
+
+def odometry(m) -> Dict[str, Any]:
+    """nav_msgs/Odometry (/odometry/local): odom frame x east, y north (ENU), yaw ENU."""
+    p, q, tw = m.pose.pose.position, m.pose.pose.orientation, m.twist.twist
+    yaw = quat_to_rpy(q.x, q.y, q.z, q.w)[2]
+    x, y = finite(p.x, 3), finite(p.y, 3)
+    return {'x': x, 'y': y, 'yaw': finite(yaw, 4), 'u': finite(tw.linear.x, 3), 'v': finite(tw.linear.y, 3),
+            'r': finite(tw.angular.z, 4), 'frame': m.header.frame_id,
+            'e': x, 'n': y, 'yaw_deg': round(compass_deg(yaw), 1)}
+
+
+def guidance_status(m) -> Dict[str, Any]:
+    t = m.target
+    return {'mode': m.mode, 'goal_id': m.goal_id, 'lock': LOCK_NAMES.get(int(m.heading_lock), str(m.heading_lock)),
+            'lock_heading': finite(m.lock_heading, 4), 'lock_reason': m.lock_reason,
+            'position_error': finite(m.position_error, 3), 'heading_error_deg': _deg(m.heading_error),
+            'margin': finite(m.margin, 2), 'inside': bool(m.inside_margin), 'overpowered': bool(m.overpowered),
+            'max_excursion': finite(m.max_excursion, 2), 'excursions': int(m.excursions),
+            'time_outside': finite(m.time_outside, 1),
+            'target': {'x': finite(t.x, 3), 'y': finite(t.y, 3), 'yaw': finite(t.theta, 4)},
+            'hold_position': bool(m.hold_position), 'hold_heading': bool(m.hold_heading),
+            'segment': int(m.segment), 'remaining': finite(m.remaining, 1), 'cross_track': finite(m.cross_track, 2),
+            'speed_ref': finite(m.speed_ref, 2)}
+
+
+def control_status(m) -> Dict[str, Any]:
+    d = m.disturbance
+    return {'mode': m.mode, 'source': m.reference_source, 'position_error': finite(m.position_error_m, 3),
+            'heading_error_deg': _deg(m.heading_error_rad), 'disturbance': [finite(d.x, 1), finite(d.y, 1), finite(d.z, 2)],
+            'thrust_used': finite(m.thrust_used, 3), 'saturated': bool(m.saturated), 'stale': bool(m.reference_stale),
+            'locked': bool(m.heading_locked), 'wave_filter': m.wave_filter, 'shadow': bool(m.shadow)}
+
+
+def control_command(m) -> Dict[str, Any]:
+    w = m.wrench
+    return {'surge': finite(m.surge, 3), 'sway': finite(m.sway, 3), 'yaw': finite(m.yaw, 3),
+            'wrench': [finite(w.x, 1), finite(w.y, 1), finite(w.z, 2)], 'saturated': bool(m.saturated),
+            'shadow': bool(m.shadow), 'source': m.source}
+
+
+def gate_status(m) -> Dict[str, Any]:
+    """asv_interfaces/GateStatus (/control/gate/status, T-203). `active` (engaged) locks the console
+    in competition mode; the reason says why it is not, or why it is sending neutral."""
+    return {'active': int(m.state) == 2, 'state': ('IDLE', 'ENGAGING', 'ENGAGED')[int(m.state)], 'reason': m.reason,
+            'source': m.source or ('neutral' if m.neutral else ''), 'latched': False, 'practice': bool(m.practice),
+            'switch': int(m.switch_state)}
+
+
+def auto_hold_status(m) -> Dict[str, Any]:
+    return {'enabled': bool(m.enabled), 'engaged': bool(m.engaged), 'state': m.state, 'reason': m.reason,
+            'holding': bool(m.holding), 'yielded_to': list(m.yielded_to)}
+
+
+def features(m) -> Dict[str, Any]:
+    """asv_interfaces/FeatureStateArray (/system/features)."""
+    items = {}
+    for f in m.features:
+        st = int(f.state)
+        items[f.name] = {'id': f.id, 'state': FEATURE_STATES[st] if 0 <= st < len(FEATURE_STATES) else str(st),
+                         'status': f.status, 'reason': f.reason, 'holders': list(f.holders), 'health': int(f.health)}
+    return {'profile': m.profile, 'items': items}

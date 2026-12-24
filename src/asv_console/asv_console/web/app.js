@@ -11,12 +11,13 @@ import camera from './views/camera.js';
 import chart from './views/chart.js';
 import nav from './views/nav.js';
 import missions from './views/missions.js';
+import hold from './views/hold.js';
 import tune from './views/tune.js';
 import system from './views/system.js';
 import logs from './views/logs.js';
 import record from './views/record.js';
 
-const VIEWS = [conn, camera, chart, nav, missions, tune, system, logs, record];
+const VIEWS = [conn, camera, chart, nav, missions, hold, tune, system, logs, record];
 
 // ------------------------------------------------------------------ store
 function newClientId() {
@@ -29,7 +30,7 @@ function newClientId() {
 
 export const store = {
   client: newClientId(),
-  hello: null, state: null, map: null, course: null, nodes: null, diag: null, missions: null,
+  hello: null, state: null, map: null, course: null, nodes: null, diag: null, missions: null, hold: null,
   logs: [], audit: [], series: {},
   lastEvent: 0, connected: false,
   listeners: new Set(),
@@ -74,6 +75,7 @@ function connect() {
   on('nodes', d => { store.nodes = d; store.emit('nodes'); });
   on('diag', d => { store.diag = d; store.emit('diag'); });
   on('missions', d => { store.missions = d; store.emit('missions'); });
+  on('hold', d => { store.hold = d; store.emit('hold'); });
   on('series', d => {
     for (const [name, pts] of Object.entries(d.series || {})) {
       const arr = store.series[name] || (store.series[name] = []);
@@ -288,6 +290,7 @@ const ICONS = {
   chart: '<circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><path d="M12 8l2.5 6.5L12 13l-2.5 1.5z"/>',
   nav: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/><circle cx="12" cy="17" r="1.3"/>',
   missions: '<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>',
+  hold: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 11h8"/><path d="M4 14a8 7 0 0 0 16 0"/>',
   tune: '<path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="9" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="19" cy="7" r="2"/>',
   system: '<rect x="5" y="5" width="14" height="14" rx="1.5"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   logs: '<path d="M5 6h14M5 10h14M5 14h10M5 18h7"/>',
@@ -299,10 +302,10 @@ let current = null, currentEl = null, unsub = null;
 function renderRail() {
   const rail = clear($('#rail'));
   VIEWS.forEach((v, i) => {
-    rail.append(h('button', { class: current === v ? 'on' : '', title: `${v.title} (${i + 1})`, onclick: () => go(v.id) },
+    rail.append(h('button', { class: current === v ? 'on' : '', title: `${v.title} (${(i + 1) % 10})`, onclick: () => go(v.id) },
       h('span', { html: `<svg viewBox="0 0 24 24">${ICONS[v.id] || ''}</svg>` }), h('span', {}, v.short || v.title)));
   });
-  rail.append(h('div', { class: 'sp' }), h('div', { class: 'key', style: { textAlign: 'center' } }, 'keys 1-9'));
+  rail.append(h('div', { class: 'sp' }), h('div', { class: 'key', style: { textAlign: 'center' } }, 'keys 1-9, 0'));
 }
 
 function go(id) {
@@ -319,7 +322,7 @@ function go(id) {
 
 document.addEventListener('keydown', e => {
   if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-  const n = parseInt(e.key, 10);
+  const n = e.key === '0' ? 10 : parseInt(e.key, 10);
   if (n >= 1 && n <= VIEWS.length) go(VIEWS[n - 1].id);
 });
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));

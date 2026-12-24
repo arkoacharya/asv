@@ -21,6 +21,8 @@
 #   nodes       fully qualified node names (pitfall 21). Planned features list the names they
 #               will have; the manager refuses them until their status allows.
 #   sim_nodes   stand-ins used with profile sim (simulators), if different
+#   sim_status  the stand-ins' status under profile sim (the boat simulator stands in for
+#               localization and the actuator gate before they exist)
 #   requires    features that must be ACTIVE first; {any_of: [a, b]} = one of them (diversity)
 #   status      the ladder (docs/conventions.md 3). Profiles: boat needs bench-verified or
 #               better (C-007 proven-only, enforced at run time); bench and sim need implemented.
@@ -94,6 +96,8 @@ features:
     activation: boot
     managed: false
     nodes: [/pixhawk_monitor]
+    sim_nodes: [/sim/boat]
+    sim_status: implemented
     status: sim-verified
     note: ros2 launch asv_bringup mavros.launch.py (link from ardupilot_link.yaml; USB bench-verified 2026-12-10 probe only)
   lidar_ring:
@@ -116,12 +120,16 @@ features:
   # ---------------------------------------------------------------- safety (boot, always on)
   actuator_gate:
     id: T-203
-    title: the only writer of /mavros/rc/override; neutral on stale, takeover latch, shadow mode
+    title: actuator gate - the only writer of /mavros/rc/override; neutral on stale, takeover latch, shadow mode
     layer: safety
     activation: boot
     nodes: [/control/actuator_gate]
+    sim_nodes: [/sim/boat]
+    sim_status: implemented
     requires: [autopilot_link]
-    status: planned
+    status: sim-verified           # 2026-12-24: test_gate.py + firmware in the loop, sitl_gate.py (asv_control/README.md)
+    note: engages when channel 6 goes low -> high or on ~/engage; needs control_switch.lua on the Pixhawk;
+      profile sim - the boat simulator takes /control/command like the gate + ArduPilot do
   supervisor:
     id: T-204
     title: health aggregation, degraded modes, failsafe behaviours (F-34)
@@ -154,8 +162,11 @@ features:
     layer: localization
     activation: boot
     nodes: [/localization/gnss_frontend, /localization/ekf_odom, /localization/ekf_map, /localization/monitor]
-    requires: [imu, attitude, gnss]
+    sim_nodes: [/sim/boat]
+    sim_status: implemented
+    requires: [imu, attitude]   # not gnss (PLAN.md conflict 7): the source selector handles a missing UM982
     status: planned
+    note: profile sim - the boat simulator publishes /odometry/local
   integrity_monitor:
     id: F-10
     title: cross-checks position sources; protection level limits speed
@@ -184,22 +195,47 @@ features:
     status: planned
   hold_fast:
     id: F-01
-    title: station keeping, mean-lock (wave filter + disturbance observer + cascade + allocator)
+    title: DP controller - holds position and heading (wave filter, disturbance observer, cascade, allocator)
     layer: control
     activation: on_demand
     nodes: [/control/dp_controller]
-    requires: [localization, actuator_gate, thrust_compensation]
+    requires: [localization, actuator_gate]
     motion: true
-    status: planned
+    status: sim-verified           # 2026-12-24: unit, closed loop and sim_e2e.py (asv_control/README.md)
     resources: {cpu_cores: 0.3}
-  path_following:
+    note: holds position and/or heading (independent, per goal); shadow on the boat until the actuator
+      gate exists (config/boat/control.yaml); not yet with real localization (feature 1) or firmware in
+      the loop (feature 2); gains GUESS until T-401
+  guidance:
     id: T-407
-    title: reference generator (path, orbit, loop) + rate-limited map->odom setpoint bridge
+    title: reference generator - position hold, path following with automatic heading lock (F-41)
     layer: guidance
     activation: on_demand
-    nodes: [/guidance/reference_generator, /guidance/setpoint_bridge]
+    nodes: [/guidance/reference_generator]
     requires: [hold_fast]
     motion: true
+    status: sim-verified           # 2026-12-24: unit, closed loop and sim_e2e.py (asv_guidance/README.md)
+    resources: {cpu_cores: 0.1}
+    note: heading lock (F-41) is automatic inside it; parameter lock_enabled, or per goal
+  auto_hold:
+    id: T-412
+    title: auto-hold - holds station whenever the boat should be still and no task moves it
+    layer: guidance
+    activation: boot               # always deciding; it leases station_keep itself, as holder auto_hold
+    nodes: [/guidance/auto_hold]
+    requires: []
+    motion: false                  # moves the boat only through its station_keep lease
+    status: sim-verified           # 2026-12-24: test_auto_hold.py + sim_e2e.py (asv_guidance/README.md)
+    resources: {cpu_cores: 0.02}
+    note: yields to any task holding a motion feature and resumes after; enable service and task auto-hold;
+      off on the boat while the controller is in shadow mode
+  setpoint_bridge:
+    id: T-408
+    title: rate-limited map -> odom conversion of goals (GNSS jumps never kick the boat)
+    layer: guidance
+    activation: on_demand
+    nodes: [/guidance/setpoint_bridge]
+    requires: [guidance]
     status: planned
   landmark_reference:
     id: F-03
@@ -231,7 +267,7 @@ features:
     layer: guidance
     activation: on_demand
     nodes: [/guidance/time_optimal]
-    requires: [path_following]
+    requires: [guidance]
     status: planned
   contact_lock:
     id: F-09
@@ -434,17 +470,17 @@ skills:
   pass_gates:
     id: T-603
     title: Proof of Readiness and Task 1 gates
-    requires: [path_following, tracker]
+    requires: [guidance, tracker]
     optional: [ring_obstacles, sun_aware]
   safe_passage:
     id: T-605
     title: 2027 Task 1 Safe Passage (buoy field, ENTRY/EXIT orbits, colours that change)
-    requires: [path_following, landmark_reference, passage_planner, light_state]
+    requires: [guidance, landmark_reference, passage_planner, light_state]
     optional: [water_segmentation, monte_carlo_check, ring_obstacles, colregs]
   orbit:
     id: T-606
     title: circle a buoy CW/CCW, bow-on
-    requires: [path_following, landmark_reference]
+    requires: [guidance, landmark_reference]
     optional: [ring_obstacles]
   speed_loop:
     id: T-607
@@ -458,13 +494,18 @@ skills:
     optional: [near_stereo, contact_lock]
   station_keep:
     id: F-01
-    title: hold position (test mission, Dynamic Response rally)
-    requires: [hold_fast]
+    title: hold position and heading (Hold-Fast; test missions, Dynamic Response rally)
+    requires: [guidance]
     optional: [weathervane]
+  transit:
+    id: T-407
+    title: follow waypoints, heading locked on long straight legs (F-41)
+    requires: [guidance]
+    optional: [colregs]
   navigate_to:
     id: T5
     title: go to a GPS point and hold (Dynamic Response core)
-    requires: [path_following]
+    requires: [guidance, setpoint_bridge]
     optional: [colregs]
   demo_task:
     id: T-009

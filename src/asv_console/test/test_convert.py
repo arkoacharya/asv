@@ -66,3 +66,15 @@ def test_diagnostics_byte_level():
     st = NS(status=[NS(name='vn200: link', level=b'\x01', message='m', hardware_id='h', values=[NS(key='k', value='v')])])
     d = cv.diagnostics(st, {}, 1.0)
     assert d['vn200: link']['level'] == 1 and d['vn200: link']['values'] == {'k': 'v'}
+
+
+def test_gate_status_feeds_the_run_lock_and_the_thruster_tile():
+    from types import SimpleNamespace
+    from asv_console.ros import convert
+    m = SimpleNamespace(state=2, reason='engaged, following /control/dp_controller', source='/control/dp_controller',
+                        neutral=False, practice=False, switch_state=4)
+    d = convert.gate_status(m)
+    assert d['active'] and d['source'] == '/control/dp_controller'
+    m.state, m.reason, m.source, m.neutral = 0, 'the pilot has the boat (channel 6 low)', '', True
+    d = convert.gate_status(m)
+    assert not d['active'] and 'pilot' in d['reason']

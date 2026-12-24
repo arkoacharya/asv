@@ -45,7 +45,7 @@ FW = {'4.7.2': (4, 7, 2), '4.6.3': (4, 6, 3), '4.5.7': (4, 5, 7), '4.4.4': (4, 4
 
 def factory_params(new_names=True):
     p = {
-        'FORMAT_VERSION': 16, 'FRAME_CLASS': 2, 'FRAME_TYPE': 0, 'RC_OVERRIDE_TIME': 3.0, 'RC_OPTIONS': 32,
+        'FORMAT_VERSION': 16, 'FRAME_CLASS': 2, 'FRAME_TYPE': 2, 'PILOT_STEER_TYPE': 0, 'RC_OVERRIDE_TIME': 3.0, 'RC_OPTIONS': 32,
         'FS_THR_ENABLE': 1, 'FS_ACTION': 2, 'FS_TIMEOUT': 1.5, 'FS_GCS_ENABLE': 0, 'MODE_CH': 8,
         'RCMAP_ROLL': 1, 'RCMAP_PITCH': 2, 'RCMAP_THROTTLE': 3, 'RCMAP_YAW': 4,
         'NET_ENABLE': 0, 'SERIAL0_PROTOCOL': 2, 'SERIAL2_PROTOCOL': 2, 'SERIAL2_BAUD': 57,
@@ -85,6 +85,7 @@ def apply_preset_linked(p, jetson_ip='192.168.144.10', new_names=True):
               'NET_P1_IP2': o[2], 'NET_P1_IP3': o[3], 'NET_P2_PROTOCOL': 2, 'NET_P2_PORT': 14560})
     p['MAV_GCS_SYSID' if new_names else 'SYSID_MYGCS'] = 245
     p['RC_OVERRIDE_TIME'] = 0.5
+    p['PILOT_STEER_TYPE'] = 3
 
 
 class PtyConn:
@@ -418,7 +419,10 @@ class PixhawkSim:
         def n(ch):
             return max(-1.0, min(1.0, (self.radio_in[ch - 1] - 1500) / 400.0)) if self.radio_in[ch - 1] else 0.0
         s, t, lat = n(int(self.params['RCMAP_ROLL'])), n(int(self.params['RCMAP_THROTTLE'])), n(int(self.params['RCMAP_YAW']))
-        motors = [t + lat + s, t - lat - s, t - lat + s, t + lat - s]
+        # motors 1..4 = front right, rear right, rear left, front left (asv_control/core/omnix.py)
+        if t < 0 and int(self.params['PILOT_STEER_TYPE']) != 3:
+            s = -s                                    # Rover's default turns the steering round in reverse
+        motors = [t - s - lat, t - s + lat, t + s - lat, t + s + lat]
         out = [int(1500 + 400 * max(-1, min(1, m))) for m in motors] + [0] * 12
         return out
 

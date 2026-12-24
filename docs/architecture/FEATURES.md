@@ -20,8 +20,8 @@ no task asks for never runs: no subscriptions, no timers, no CPU, nothing that c
 ```text
    mission executive / skill                 feature manager (/system/feature_manager)
    ─────────────────────────                 ────────────────────────────────────────────
-   use(['path_following','tracker'],  ──►   closure: localization, camera, detector_*,
-       holder='pass_gates')                   camera_ranging, tracker, hold_fast, path_following
+   use(['guidance','tracker'],        ──►   closure: localization, camera, detector_*,
+       holder='pass_gates')                   camera_ranging, tracker, hold_fast, guidance
                                               budget check (GPU, CPU) ─ profile check (C-007)
                                               configure/activate in dependency order
                                               wait for Health OK from each node
@@ -37,7 +37,7 @@ no task asks for never runs: no subscriptions, no timers, no CPU, nothing that c
 | --- | --- | --- | --- | --- |
 | Boot, plain | `boot` | `false` | its launch file; the manager only watches that the nodes run | the existing drivers (VN-200, UM982, OAK-D, Pixhawk link) |
 | Boot, managed | `boot` | `true` | launch file starts them unconfigured; the manager configures and activates them at start and keeps them up | actuator gate, supervisor, localization, geofence |
-| On demand | `on_demand` | `true` | launch file starts them unconfigured; the manager **configures them at start** (heavy setup done once: models loaded), **activates them only under a lease** | detectors, tracker, hold_fast, path_following, marina model, pump |
+| On demand | `on_demand` | `true` | launch file starts them unconfigured; the manager **configures them at start** (heavy setup done once: models loaded), **activates them only under a lease** | detectors, tracker, hold_fast, guidance, marina model, pump |
 
 `unload_when_idle: true` (GPU-heavy features: segmentation, VLM) cleans the node up when idle,
 freeing memory; it is configured when a lease asks, which costs its load time. Prefetch it

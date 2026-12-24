@@ -6,8 +6,9 @@
 
 Nothing to install on the laptop or phone: any browser on the boat's network. The node never
 publishes to an actuator topic (only the actuator gate writes /mavros/rc/override,
-conventions section 8); it can call services and the mission action, each passing the
-console's authority rules (lease, run lock) first.
+conventions section 8); it can call services, the mission action and the hold action (a
+station_keep lease as holder `console`, T-413), each passing the console's authority rules
+(lease, run lock) first. Its one publisher is /sim/push, created only on a simulated boat.
 """
 import os
 import shutil
@@ -34,6 +35,11 @@ TOPICS = {
     'mission_status': '/mission/status', 'mission_action': '/mission/run',
     'mission_abort': '/mission/abort', 'mission_release': '/mission/release_run_start',
     'telemetry_json': '/console/telemetry',
+    # Hold view (T-413): watched, plus the hold action, the auto-hold switch and (sim only) the push
+    'odom': '/odometry/local', 'guidance_status': '/guidance/status', 'control_status': '/control/status',
+    'control_command': '/control/command', 'auto_hold_status': '/guidance/auto_hold/status',
+    'features': '/system/features', 'events': '/system/events', 'hold_action': '/guidance/hold',
+    'auto_hold_enable': '/guidance/auto_hold/enable', 'sim_push': '/sim/push',
 }
 
 
@@ -72,10 +78,12 @@ class ConsoleNode(Node):
             'profiles_file': p('profiles_file', os.path.join(c, 'profiles.yaml'), 'Stock profiles (read-only)'),
             'processes_file': p('processes_file', os.path.join(c, 'processes.yaml'), 'What the console may start'),
             'record_presets_file': p('record_presets_file', os.path.join(c, 'record_presets.yaml'), 'Recording presets'),
-            'protected_param_nodes': p('protected_param_nodes', ['/actuator_gate', '/supervisor', '/collision_guard', '/geofence'],
+            'protected_param_nodes': p('protected_param_nodes', ['/control/actuator_gate', '/safety/supervisor', '/safety/collision_guard', '/safety/geofence'],
                                        'Nodes whose parameters the console never sets'),
             'camera_node': p('camera_node', '/oak', 'Camera driver node (restart, panels)'),
             'depth_range_m': p('depth_range_m', [0.5, 30.0], 'Depth colour scale'),
+            'hold_max_s': p('hold_max_s', 900.0, 'A hold started from the console ends after this at the latest, s'),
+            'features_file': p('features_file', os.path.join(b, 'features.yaml'), 'Feature registry (which features move the boat)'),
         }
         self.topics = {k: p('topics.' + k, v, f'Topic for {k}') for k, v in TOPICS.items()}
         srv = (p('camera_stop_service', 'stop_driver', 'Driver service (relative to camera_node)'),

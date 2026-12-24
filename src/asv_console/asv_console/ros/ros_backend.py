@@ -13,6 +13,7 @@ spin_until_future_complete: the node spins in a MultiThreadedExecutor on the mai
 and the console calls from HTTP worker threads.
 """
 import json
+import math
 import re
 import threading
 import time
@@ -61,6 +62,27 @@ try:
     from asv_viewer.core import overlay
 except ImportError:  # pragma: no cover
     overlay = None
+try:
+    from nav_msgs.msg import Odometry
+    from geometry_msgs.msg import Vector3
+    from std_srvs.srv import SetBool
+    from asv_interfaces.msg import (AutoHoldStatus, ControlCommand, ControlStatus, Event, FeatureStateArray,
+                                    GateStatus, GuidanceStatus)
+    from asv_interfaces.action import HoldPosition
+except ImportError:  # pragma: no cover
+    Odometry = Vector3 = SetBool = AutoHoldStatus = ControlCommand = ControlStatus = Event = None
+    FeatureStateArray = GateStatus = GuidanceStatus = HoldPosition = None
+try:
+    from asv_system.core.registry import load as load_registry
+    from asv_system.ros.feature_client import FeatureClient, FeatureUnavailable
+    from asv_system.ros.feature_manager_node import default_registry
+    from asv_system.ros.qos import EVENTS_QOS, FEATURES_QOS
+except ImportError:  # pragma: no cover
+    FeatureClient = None
+    FEATURES_QOS = EVENTS_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+                                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
+from ..core.hold import HoldPort, HoldRefused, HoldRequest
 
 KEY_RE = re.compile(r'^[a-z][a-z0-9_.]{0,40}$')
 LEASE_S = 4.0
@@ -120,6 +142,13 @@ class RosBackend(Backend):
         self._goal = None
         self._action = None
         self._warned = set()
+        self._hold_ac = None          # /guidance/hold (HoldPosition), the console hold (T-413)
+        self._features_client = None
+        self._registry = None
+        self._profile = ''
+        self._auto_cli = None
+        self._push_pub = None
+        self._port = RosHoldPort(self)
 
     # ------------------------------------------------------------------ setup
     def start(self, app) -> None:
@@ -147,10 +176,32 @@ class RosBackend(Backend):
                                                      durability=DurabilityPolicy.VOLATILE))
         if RunMission is not None:
             self._action = ActionClient(n, RunMission, t['mission_action'], callback_group=self.cb)
+        # hold view (T-413): what guidance, the controller and auto-hold are doing, who holds what
+        sub(Odometry, t.get('odom', '/odometry/local'), lambda m: app.put('odom', convert.odometry(m), convert.stamp_ns(m)))
+        sub(GuidanceStatus, t.get('guidance_status', '/guidance/status'), lambda m: app.put('guidance', convert.guidance_status(m)), rel)
+        sub(GateStatus, t.get('gate_status', '/control/gate/status'), lambda m: app.put('control.gate', convert.gate_status(m)), rel)
+        sub(ControlStatus, t.get('control_status', '/control/status'), lambda m: app.put('control', convert.control_status(m)), rel)
+        sub(ControlCommand, t.get('control_command', '/control/command'), self._on_cmd, rel)
+        sub(AutoHoldStatus, t.get('auto_hold_status', '/guidance/auto_hold/status'),
+            lambda m: app.put('auto_hold', convert.auto_hold_status(m)), rel)
+        sub(FeatureStateArray, t.get('features', '/system/features'), self._on_features, FEATURES_QOS)
+        sub(Event, t.get('events', '/system/events'), self._on_event, EVENTS_QOS)
+        if HoldPosition is not None:
+            self._hold_ac = ActionClient(n, HoldPosition, t.get('hold_action', '/guidance/hold'), callback_group=self.cb)
+        if SetBool is not None:
+            self._auto_cli = n.create_client(SetBool, t.get('auto_hold_enable', '/guidance/auto_hold/enable'),
+                                             callback_group=self.cb)
+        if FeatureClient is not None:
+            self._features_client = FeatureClient(n)
+            try:
+                self._registry = load_registry(default_registry())
+            except Exception as e:  # noqa: BLE001  the console must start without it
+                app.log(30, 'console', f'feature registry not loaded ({e}): holds lease guidance only')
         n.create_timer(0.5, self._reconcile_images, callback_group=self.cb)
         missing = [k for k, v in (('asv_interfaces', InertialStatus), ('mission interfaces', RunMission),
                                   ('diagnostic_msgs', DiagnosticArray), ('mavros_msgs', MavState),
-                                  ('vision_msgs', Detection2DArray), ('asv_viewer', overlay)) if v is None]
+                                  ('vision_msgs', Detection2DArray), ('asv_viewer', overlay),
+                                  ('hold interfaces', HoldPosition), ('asv_system', FeatureClient)) if v is None]
         if missing:
             app.log(30, 'console', 'not available, those inputs are off: ' + ', '.join(missing))
 
@@ -192,6 +243,70 @@ class RosBackend(Backend):
             return
         if isinstance(key, str) and KEY_RE.match(key):
             self.app.put(key, value)
+
+    def _on_cmd(self, m):
+        now = time.monotonic()                       # 50 Hz in; the page needs ~10
+        if now - getattr(self, '_cmd_t', 0.0) >= 0.1:
+            self._cmd_t = now
+            self.app.put('control.cmd', convert.control_command(m), convert.stamp_ns(m))
+
+    def _on_features(self, m):
+        self._profile = m.profile
+        self.app.put('features', convert.features(m))
+
+    def _on_event(self, m):
+        self.app.event(m.source, m.kind, m.severity, m.message, m.task, m.header.stamp.sec + m.header.stamp.nanosec * 1e-9)
+
+    # ------------------------------------------------------------------ hold (T-413, C-022)
+    def hold_port(self):
+        return self._port
+
+    def _wait(self, fut, timeout: float):
+        done = threading.Event()
+        fut.add_done_callback(lambda _f: done.set())
+        return fut.result() if done.wait(timeout) else None
+
+    def auto_hold_set(self, on: bool) -> Tuple[bool, str]:
+        cli = self._auto_cli
+        if cli is None:
+            return False, 'std_srvs not available'
+        if not cli.wait_for_service(timeout_sec=2.0):
+            return False, 'auto-hold is not running (/guidance/auto_hold/enable)'
+        r = self._wait(cli.call_async(SetBool.Request(data=bool(on))), 3.0)
+        if r is None:
+            return False, 'auto-hold did not answer'
+        return bool(r.success), r.message
+
+    def push_ready(self) -> Tuple[bool, str]:
+        if Vector3 is None:
+            return False, 'geometry_msgs not available'
+        if self._profile != 'sim':
+            return False, ('only the simulated boat can be pushed from the console (profile sim); '
+                           'push the real one by hand' if self._profile else 'feature manager not seen: profile unknown')
+        topic = self.topics.get('sim_push', '/sim/push')
+        try:
+            subs = self.node.count_subscribers(topic)
+        except Exception:  # noqa: BLE001
+            subs = 0
+        return (True, '') if subs else (False, f'nothing listens on {topic}: is boat_sim running?')
+
+    def push(self, fx: float, fy: float, mz: float, seconds: float) -> Tuple[bool, str]:
+        ok, why = self.push_ready()
+        if not ok:
+            return ok, why
+        if self._push_pub is None:
+            self._push_pub = self.node.create_publisher(Vector3, self.topics.get('sim_push', '/sim/push'), 10)
+        pub, v = self._push_pub, Vector3(x=float(fx), y=float(fy), z=float(mz))
+        # boat_sim applies each push for its push_s (2 s); a longer push is a push repeated every second
+        repeats = max(0, int(seconds - 2.0 + 0.5))
+
+        def run():
+            for k in range(repeats + 1):
+                pub.publish(v)
+                if k < repeats:
+                    time.sleep(1.0)
+        threading.Thread(target=run, name='sim-push', daemon=True).start()
+        return True, f'pushing {math.hypot(fx, fy):.0f} N' + (f', {mz:.0f} N m' if mz else '') + f' for ~{max(2.0, seconds):.0f} s'
 
     def _on_log(self, m):
         if m.name == self.node.get_name():
@@ -554,3 +669,72 @@ class RosBackend(Backend):
 
     def info(self):
         return {'name': self.name, 'simulated': False, 'node': self.node.get_fully_qualified_name()}
+
+
+class RosHoldPort(HoldPort):
+    """The console hold over ROS: a station_keep lease from the feature manager (holder
+    `console`) and one /guidance/hold goal at the boat's position. The lease renews in the
+    background; if the console dies, the manager releases it after its ttl and guidance stops."""
+
+    def __init__(self, backend: RosBackend):
+        self.b = backend
+
+    def acquire(self, holder: str):
+        b = self.b
+        if b._features_client is None:
+            raise HoldRefused('asv_system is not installed: the console cannot lease features')
+        need = ['guidance']
+        if b._registry is not None:
+            req, _opt, why = b._registry.skill_features('station_keep', b._profile or 'boat')
+            if why:
+                raise HoldRefused(why)
+            need = list(req)
+        try:
+            return b._features_client.acquire(need, holder=holder, timeout_s=15.0)
+        except FeatureUnavailable as e:
+            raise HoldRefused(str(e)) from None
+
+    def send(self, req: HoldRequest, on_feedback, on_done):
+        ac = self.b._hold_ac
+        if ac is None:
+            raise HoldRefused('asv_interfaces HoldPosition not available')
+        if not ac.wait_for_server(timeout_sec=3.0):
+            raise HoldRefused('guidance is not serving /guidance/hold')
+        g = HoldPosition.Goal(use_current=True, hold_position=req.position, hold_heading=req.heading,
+                              heading_lock=req.heading_lock, margin_m=float(req.margin_m),
+                              wave_filter=1 if req.stiff else 0, duration_s=float(req.duration_s))
+
+        def fb(msg):
+            f = msg.feedback
+            on_feedback({'position_error': convert.finite(f.position_error, 3),
+                         'heading_error_deg': convert._deg(f.heading_error), 'locked': bool(f.heading_locked),
+                         'elapsed_s': convert.finite(f.elapsed_s, 1), 'inside': bool(f.inside_margin),
+                         'overpowered': bool(f.overpowered)})
+        gh = self.b._wait(ac.send_goal_async(g, feedback_callback=fb), 5.0)
+        if gh is None:
+            raise HoldRefused('guidance did not answer the hold goal')
+        if not gh.accepted:
+            raise HoldRefused('guidance refused the hold (no odometry?)')
+
+        def finished(fut):
+            try:
+                r = fut.result()
+            except Exception:  # noqa: BLE001
+                on_done('aborted', {})
+                return
+            res = r.result
+            outcome = res.message or {4: 'done', 5: 'canceled', 6: 'aborted'}.get(r.status, 'aborted')
+            on_done(outcome, {'position_rms': convert.finite(res.position_rms, 3),
+                              'heading_rms_deg': convert._deg(res.heading_rms, 2),
+                              'time_locked_s': convert.finite(res.time_locked_s, 1),
+                              'max_excursion': convert.finite(res.max_excursion, 2),
+                              'time_outside_s': convert.finite(res.time_outside_s, 1),
+                              'excursions': int(res.excursions)})
+        gh.get_result_async().add_done_callback(finished)
+        return gh
+
+    def cancel(self, goal) -> None:
+        goal.cancel_goal_async()
+
+    def release(self, lease) -> None:
+        lease.release()

@@ -90,6 +90,7 @@ class FeatureManagerCore:
         self._tlock = threading.Lock()            # one lifecycle change sequence at a time
         self.leases: Dict[str, Lease] = {}
         self._ids = itertools.count(1)
+        self._ended: Dict[str, str] = {}          # lease -> why it was taken away (told at the next renew)
         self.rt: Dict[str, Runtime] = {n: Runtime(since=clock()) for n in registry.features}
         self.health: Dict[str, Tuple[int, str, float]] = {}       # node -> (level, message, time)
         self.changed = True                                        # snapshot worth publishing
@@ -137,6 +138,11 @@ class FeatureManagerCore:
             self._emit('feature.stopped', 1, f'{name} stopped' + (f': {reason}' if reason else ''),
                        feature=name)
 
+    def _why(self, node: str, msg: str) -> str:
+        """A refusal with the node's own last health message, if it sent one."""
+        h = self.health.get(node)
+        return msg + (f' ({h[1]})' if h and h[1] and h[0] == H_FAILED else '')
+
     def _f(self, name: str) -> Feature:
         return self.reg.features[name]
 
@@ -167,7 +173,7 @@ class FeatureManagerCore:
             self._boot_closure, _ = self.reg.closure(self._boot_closure, self.profile)
         with self._tlock:
             for n in self._boot_closure:
-                ok, msg = self._bring_up(n, self.now() + self._f(n).activate_timeout_s)
+                ok, msg = self._bring_up(n, self.now() + self._f(n).activate_timeout_s, wait_missing=True)
                 if not ok:
                     problems.append(msg)
             for n in self._order:
@@ -236,7 +242,7 @@ class FeatureManagerCore:
         with self._lock:
             ls = self.leases.get(lease_id)
             if ls is None:
-                return False, 'unknown or expired lease'
+                return False, self._ended.get(lease_id, 'unknown or expired lease')
             ls.expires = self.now() + ls.ttl_s
             return True, ''
 
@@ -246,14 +252,28 @@ class FeatureManagerCore:
             if ls is None:
                 return False, 'unknown or expired lease'
             self.changed = True
+            if why != 'released':
+                self._ended[lease_id] = why
+                while len(self._ended) > 50:
+                    self._ended.pop(next(iter(self._ended)))
             want = self.desired()
             t = self.now()
             for n in ls.closure:
                 if n not in want and self.rt[n].idle_since is None:
                     self.rt[n].idle_since = t
-        self._emit('lease.released' if why == 'released' else 'lease.expired',
-                   1 if why == 'released' else 2, f'{ls.holder}: {why}', task=ls.holder, lease=lease_id)
+        kind = 'released' if why == 'released' else 'expired' if why.startswith('expired') else 'revoked'
+        self._emit('lease.' + kind, 1 if why == 'released' else 2, f'{ls.holder}: {why}', task=ls.holder,
+                   lease=lease_id)
         return True, ''
+
+    def revoke_motion(self, why: str) -> List[str]:
+        """End every lease that holds a `motion` feature (the pilot took over, the gate let go).
+        Its holder sees the lease lost and ends as taken over; nothing resumes it. Returns holders."""
+        with self._lock:
+            hit = [(ls.id, ls.holder) for ls in self.leases.values() if any(self._f(n).motion for n in ls.closure)]
+        for lid, _ in hit:
+            self.release(lid, why=why)
+        return [h for _, h in hit]
 
     # ------------------------------------------------------------------ health
     def on_health(self, node: str, level: int, message: str) -> None:
@@ -364,11 +384,16 @@ class FeatureManagerCore:
                 self._set(n, FAILED, why)
 
     # ------------------------------------------------------------------ transitions
-    def _configure(self, name: str, deadline: float, preload: bool = False) -> Tuple[bool, str]:
+    def _configure(self, name: str, deadline: float, preload: bool = False,
+                   wait_missing: bool = False) -> Tuple[bool, str]:
         for node in self._nodes(name):
             s = self.drv.lifecycle_state(node)
+            while s == L_MISSING and wait_missing and self.now() < deadline:
+                self._wait(0.1)      # at boot its process may still be starting (the gate must not wait for a retry)
+                s = self.drv.lifecycle_state(node)
             if s == L_UNCONFIGURED:
                 ok, msg = self.drv.transition(node, 'configure', max(0.1, deadline - self.now()))
+                msg = self._why(node, msg)
                 if not ok:
                     self._set(name, FAILED, f'{node}: configure refused: {msg}')
                     return False, f'{name}: {node} configure refused: {msg}'
@@ -382,7 +407,8 @@ class FeatureManagerCore:
             self._set(name, IDLE, '', quiet=True)
         return True, ''
 
-    def _bring_up(self, name: str, deadline: float, restart: bool = False) -> Tuple[bool, str]:
+    def _bring_up(self, name: str, deadline: float, restart: bool = False,
+                  wait_missing: bool = False) -> Tuple[bool, str]:
         f = self._f(name)
         rt = self.rt[name]
         if rt.state == ACTIVE and not restart:
@@ -400,13 +426,14 @@ class FeatureManagerCore:
             self._set(name, ACTIVE, '')
             return True, ''
         self._set(name, STARTING, '', quiet=True)
-        ok, msg = self._configure(name, deadline)
+        ok, msg = self._configure(name, deadline, wait_missing=wait_missing)
         if not ok:
             return False, msg
         for node in self._nodes(name):
             s = self.drv.lifecycle_state(node)
             if s == L_INACTIVE:
                 ok, why = self.drv.transition(node, 'activate', max(0.1, deadline - self.now()))
+                why = self._why(node, why)
                 if not ok:
                     self._set(name, FAILED, f'{node}: activate refused: {why}')
                     return False, f'{name}: {node} activate refused: {why}'
@@ -446,7 +473,7 @@ class FeatureManagerCore:
                 f, rt = self._f(n), self.rt[n]
                 lvl, msg = self.feature_health(n) if rt.state in (ACTIVE, FAILED, STARTING) else (H_UNKNOWN, '')
                 out.append(dict(name=n, id=f.id, title=f.title, activation=f.activation, state=rt.state,
-                                health=lvl, status=f.status, reason=rt.reason or (msg if lvl else ''),
+                                health=lvl, status=f.status_for(self.profile), reason=rt.reason or (msg if lvl else ''),
                                 holders=sorted(set(holders[n])), nodes=list(self._nodes(n)),
                                 restarts=rt.restarts, since=rt.since))
             return out

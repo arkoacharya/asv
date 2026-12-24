@@ -2,14 +2,26 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>asv_control</name>
-  <version>0.0.1</version>
-  <description>Wave-rejecting dynamic positioning: wave filter, disturbance observer, cascade controller, allocator, actuator gate. Skeleton: see README.md.</description>
+  <version>0.1.0</version>
+  <description>DP controller (F-01, /control/dp_controller) and actuator gate (T-203, /control/actuator_gate).</description>
   <maintainer email="arkoach01@gmail.com">Apon</maintainer>
   <license>TBD</license>
 
-  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>asv_interfaces</exec_depend>
+  <exec_depend>asv_system</exec_depend>
+  <exec_depend>asv_common</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
 
   <export>
-    <build_type>ament_cmake</build_type>
+    <build_type>ament_python</build_type>
   </export>
 </package>

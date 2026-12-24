@@ -1,0 +1,36 @@
+# DP controller and reference generator on the real boat (F-01, T-407, F-41).
+# (and the actuator gate, T-203, a boot feature.) Nodes start idle; the feature manager activates them only while a task holds them (D-022).
+/control/actuator_gate:
+  ros__parameters:
+    # vehicle_file: config/boat/vehicle.yaml by default (RC channels and calibration)
+    shadow: false                 # true: engages, but always sends neutral
+    limit: 1.0                    # clip per axis, -1..1
+    engage_on_switch: true        # channel 6 moved from low to high engages; false: only the service
+    engage_timeout_s: 30.0        # how long to wait for the pilot to arm
+    command_timeout_s: 0.2
+
+/control/dp_controller:
+  ros__parameters:
+    shadow: true                  # SHADOW until water tests: the gate sends neutral for a shadow command
+    topics.odometry: /odometry/local
+    topics.imu: /vn200/imu
+    rate_hz: 50.0
+    # gains and the boat model: defaults in asv_control/core/dp.py Config (GUESS until T-401)
+
+/guidance/reference_generator:
+  ros__parameters:
+    topics.odometry: /odometry/local
+    rate_hz: 50.0
+    speed: 0.8                    # m/s default transit speed
+    lock_enabled: true            # heading lock F-41
+    lock_min_s: 10.0              # lock only if the heading will hold for >= 10 s
+
+/guidance/auto_hold:
+  ros__parameters:
+    # T-412: OFF on the boat until the controller has left shadow mode on the water. The gate now
+    # publishes engage_topic, so auto-hold can never take the boat while the pilot has it.
+    enabled: false
+    engage_source: topic
+    engage_topic: /control/autonomy_engaged
+    idle_s: 1.0
+    margin: 0.0                   # 0 = the reference generator's hold_margin (1.0 m)

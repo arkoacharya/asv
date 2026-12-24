@@ -6,7 +6,7 @@ preflight, every parameter of every node, processes, recordings and logs.
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| sim-verified (tests; ROS node against the sensor simulators) | 1+ (grows every phase) | T-112 | Python + HTML/JS | its own process on the Jetson |
+| sim-verified (tests; ROS node against the sensor simulators; Hold view against the sim stack, sim_e2e.py section 8) | 1+ (grows every phase) | T-112, T-413 | Python + HTML/JS | its own process on the Jetson |
 
 ## Use
 
@@ -23,7 +23,7 @@ python3 -m asv_console.sim_main --fault gnss_heading       # practise with a fau
 ```
 
 Open the page, enter your name once, press **Take control** to change anything. Watching is
-free for any number of browsers (laptop, phone, a judge's tablet). Keys 1-9 switch views.
+free for any number of browsers (laptop, phone, a judge's tablet). Keys 1-9 and 0 switch views.
 **Day / Dusk / Night** (top right) follow a ship's chart display: Day for a sunlit tent, Night
 keeps your eyes dark-adapted.
 
@@ -34,10 +34,11 @@ keeps your eyes dark-adapted.
 | 3 Chart | Course in metres from the datum: geofence, task hints, planned path, tracks with sigma, trail, detections as bearing rays; measure (shift-drag) |
 | 4 Nav | UM982 position and heading (C-005 validity and why not), VN-200 attitude; plots: heading UM982 vs VN-200 vs magnetic and their differences (T-111, D-004), roll/pitch, speed, yaw rate, satellites, sigma, clock offset (D-019) |
 | 5 Missions | Mission files, their tasks and tiers, parameters for this run, preflight (status tiles + manual checklist), arm / start / release / abort, the current run |
-| 6 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
-| 7 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
-| 8 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
-| 9 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete. While a video records: a red **● REC 0:42 / 1:00** badge in the header on every view (click: Record view), a red frame and the same badge on the camera picture, and ● REC in the browser tab title |
+| 6 Hold | **Hold here** (position, heading or both; margin; heading lock; wave filter; time limit), **Release**, auto-hold on/off; a top-down plot of the hold point, the margin circle, the boat and its trail; distance, heading error, excursions; what the controller does (estimated push, thrust used, the three inputs, SHADOW or live); hold events; *Can a hold move the boat?* (odometry, features, where the commands go, mode); on the simulator a **push pad** (T-413, below) |
+| 7 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
+| 8 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
+| 9 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
+| 0 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete. While a video records: a red **● REC 0:42 / 1:00** badge in the header on every view (click: Record view), a red frame and the same badge on the camera picture, and ● REC in the browser tab title |
 
 The status rail across the top has one tile per subsystem: e-stop, autopilot, thrusters,
 GNSS, heading, IMU, camera, clock, localization, mission, recording, battery, Jetson. The
@@ -55,9 +56,16 @@ with its age. A missing input is never green.
    switch and the wireless e-stop, which never depend on Wi-Fi. Competition mode cannot be
    switched off during a run, and a failed preflight cannot be overridden in it. In *practice
    mode* abort and live tuning stay available, all logged.
-3. **The console never drives.** It has no thruster or setpoint operation at all; only the
+3. **The console never steers.** It has no thruster, setpoint or joystick operation; only the
    actuator gate writes `/mavros/rc/override` (conventions section 8). Manual driving is the RC
-   transmitter (handbook: driving through a laptop is strongly discouraged).
+   transmitter (handbook: driving through a laptop is strongly discouraged). What it may do
+   (C-022, Apon 2026-12-24) is ask the boat to **hold where it is**, the way a mission task
+   does: a station_keep lease as holder `console` and one `/guidance/hold` goal at the boat's
+   own position. Guidance and the controller do the holding; nothing the operator types
+   becomes a thrust. A console hold is refused in competition mode (the mission decides),
+   while a mission runs and while another task moves the boat; it ends at its time limit
+   (`hold_max_s`, 15 min) even with the laptop gone. Link loss does not stop it: the stops are
+   Release, the RC takeover and the e-stop.
 4. **Safety layers are protected.** Processes marked `protected` (gate, supervisor) start from
    here but never stop from here; parameters of nodes in `protected_param_nodes` are read-only.
 5. **One owner per device.** A start is refused while the device's driver node (the `devices`
@@ -67,6 +75,39 @@ with its age. A missing input is never green.
 6. **Everything is written down.** `audit.jsonl` holds every operation and its outcome; each
    recording gets a `console.json` with who started it, the mission, every parameter change
    and note during it; each run gets `runs/<run_id>.json` with the goal and the preflight.
+
+## Hold from the console and the hand-push test (T-413)
+
+**Hold here** holds the boat where it is (position, heading or both, PLAN.md feature 4) with
+the margin chosen; **Release** ends it; pressing Hold again while holding **re-anchors** at the
+boat's position now. Auto-hold (T-412) steps aside while the console holds and takes over again
+after a Release if it is on. When missions are written, each says which of these it uses; the
+buttons stay for testing.
+
+On the simulator (`ros2 launch asv_bringup sim.launch.py`, or the laptop simulator below) the
+**push pad** pushes the boat: eight map directions and two twists, 40 / 80 / 160 N for
+2 / 6 / 15 s. Watch the distance leave the margin circle (amber, `hold.left_margin`), the
+controller's estimated push rise, and the boat come back (`hold.recovered`). A long push above
+what the thrusters answer (about 130-145 N straight, 85 N on a diagonal, GUESS until T-401)
+is `hold.overpowered`; farther than 10 m, the hold re-anchors where the push left it
+(`hold.reanchored`, asv_guidance README).
+
+On the real boat the same buttons hold the real boat only when these are true; *Can a hold
+move the boat?* in the view says which is missing:
+
+| Needs | Today (2026-12-24) | Exit check |
+| --- | --- | --- |
+| RC receiver and the strict channel 6 switch (`control_switch.lua`) | receiver works; strict switch installed (practice mode), bench tests next | thrusters off, `/mavros/rc/out` outputs 3-6: ch6 HIGH -> 1500 whatever the sticks do; transmitter off -> `practice_mode.py status` says PILOT side |
+| Thruster outputs mapped to corners on the hull (PLAN.md feature 3) | saved params, unverified | each motor test spins the corner it names |
+| Actuator gate (T-203) | not started | `/control/autonomy_engaged` true only with the takeover released |
+| Odometry from the VN-200 and UM982 (PLAN.md feature 1) | not built | `/odometry/local` at 50 Hz, Odometry row green |
+| Feature statuses allowed by the profile | hold_fast and guidance are sim-verified: refused by profile boat | start with `boat.launch.py profile:=bench` for the shadow test |
+
+The test, in that order: (1) **shadow**, thrusters unpowered: profile bench, Hold here, push
+the hull by hand, see the distance and the controller's push and inputs answer (the view says
+SHADOW: nothing is sent); (2) **live** in the water once the gate exists: Hold here with the
+RC transmitter in hand, push on the hull away from the thrusters, Release or take over.
+Keep hands and lines clear of the T200 propellers.
 
 ## Extending it (no code changes)
 
@@ -108,6 +149,12 @@ and views read them. Angles in degrees, compass headings clockwise from north.
 | `safety.estop` | safety MCU bridge (T-106) | engaged, source |
 | `loc.health` | localization monitor (T-303) | state (OK / DEGRADED / LOST), detail |
 | `sys`, `rec` | the console itself | Jetson load, heat, memory, disk; recorder state |
+| `odom` | `/odometry/local` | x, y (odom, ENU), yaw (rad ENU), u, v, r, frame; e, n, yaw_deg (compass) |
+| `guidance` | `/guidance/status` | mode, goal_id, lock, lock_reason, position_error, heading_error_deg, margin, inside, overpowered, max_excursion, excursions, time_outside, target {x, y, yaw}, hold_position, hold_heading |
+| `control` | `/control/status` | mode, position_error, heading_error_deg, disturbance [N, N, N m body], thrust_used, saturated, locked, wave_filter, shadow |
+| `control.cmd` | `/control/command` (10 Hz of 50) | surge, sway, yaw (-1..1), wrench, saturated, shadow |
+| `auto_hold` | `/guidance/auto_hold/status` | enabled, engaged, state, reason, holding, yielded_to |
+| `features` | `/system/features` | profile, items {name: state, status, reason, holders} |
 
 ## Interfaces
 
@@ -115,15 +162,19 @@ Subscribes (topic names are parameters `topics.<key>`): the table above, `/rosou
 colour and depth (`/oak/stereo/image_raw`) images **only while a browser shows them**. Colour
 is the first of `topics.colour` (`/oak/rgb/image_decoded`, the H.265 boat mode) and
 `colour_fallbacks` (`/oak/rgb/image_raw`, the camera started with `rgb:=raw`) that delivers
-frames. Publishes nothing. Calls: `<node>/{list,describe,get,set}_parameters`,
+frames. Publishes nothing on the boat (`/sim/push` exists only on a simulated boat, profile
+sim). Hold view (T-413): subscribes the hold rows of the table and `/system/events`; leases
+features from the feature manager (`/system/features/{acquire,renew,release}`, holder
+`console`), sends `/guidance/hold` (`asv_interfaces/HoldPosition`, use_current), calls
+`/guidance/auto_hold/enable` (std_srvs/SetBool). Calls: `<node>/{list,describe,get,set}_parameters`,
 `/oak/stop_driver` + `/oak/start_driver` (std_srvs/Trigger), action `/mission/run`
 (`asv_interfaces/RunMission`), `/mission/abort` and `/mission/release_run_start` (Trigger).
 While a video records: `topics.colour_encoded` (`/oak/rgb/image_raw/ffmpeg`,
 `ffmpeg_image_transport_msgs/FFMPEGPacket`, QoS reliability copied from the camera), or the
 colour image when re-encoding.
 
-HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, map
-1 Hz, series, nodes, diag, missions, course, log, audit, ping 1 Hz); `POST /api/op`
+HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, hold
+5 Hz, map 1 Hz, series, nodes, diag, missions, course, log, audit, ping 1 Hz); `POST /api/op`
 (`{op, client, ...}` -> `{ok, msg, data}`); `/api/stream.mjpg?view=&w=&fps=`;
 `/api/frame.jpg`; `/api/depth?u=&v=`; `/api/download?what=params|audit`; `/api/video?file=&dl=1`
 (a recorded video, streamed in 1 MB chunks, Range requests so a browser can seek).
@@ -275,6 +326,28 @@ controls that change every frame (video countdown, progress bar) are built once 
 in place; the header's control button is rebuilt only when control changes hands. Automated
 browser checks press and release with a human gap (150 ms), not an instant click.
 
+**Hold from the console: a task with a lease, not a joystick** (C-022, T-413). Apon asked for
+the hold features as console buttons to test by hand before missions use them.
+
+| | Setpoints or thrust from the page | Ask auto-hold to hold now | **A station_keep lease + one hold goal (holder `console`)** |
+| --- | --- | --- | --- |
+| What the Wi-Fi carries | a stream of commands: driving by laptop (handbook 5.3 discourages it) | one request | **one request; guidance holds on the boat** |
+| Margin, heading lock, re-anchor | rebuilt in the page, or missing | yes | **yes: the same guidance code as a mission** |
+| Priority against tasks and auto-hold | new rules | auto-hold's rules get a second meaning | **the feature manager's leases: auto-hold yields by itself; a task's goal ends the console's** |
+| Tests what missions will use | no | partly | **yes: the lease and the HoldPosition action** |
+| Console dies | thrust stops mid-command | holds on | **lease expires after its ttl: guidance stops, the boat goes neutral** |
+
+Link loss does not stop a console hold (autonomy never depends on the Wi-Fi), so every hold
+has a time limit (`hold_max_s`). Competition mode refuses console holds outright rather than
+only during a run: a hold the operator started becomes autonomy the run lock would then forbid
+the operator to stop from the console. `hold_stop` is an abort-class operation.
+
+**The laptop simulator holds with the boat's own code.** When `asv_sim`, `asv_guidance` and
+`asv_control` import (a source checkout or a sourced workspace), a hold or push there runs
+`asv_sim.core.closed_loop.Loop`: the same reference generator, DP controller and boat model the
+ROS nodes use, and the real auto-hold policy. A toy model would have shown margin events that
+the boat never makes. Without the cores, hold and push are refused with the reason.
+
 **Vanilla ES modules, no build step**: the page loads from the boat with no internet at the
 lake, nothing to compile on the Jetson, readable in five years. Local fonts only (DIN-family
 stack with tabular figures).
@@ -303,5 +376,12 @@ out; keyframes without headers -> re-encode; raw mode; refusals, cancel, no pict
 and over HTTP against the simulator (lease, one at a time, camera settings in the `.json`,
 Range requests, delete); a camera dropout mid-recording (resumes at a keyframe, real length,
 no decoder errors) and a live writer that dies (rebuilt from the backup).
+`test_hold.py`: the console hold runner against a fake port (start, re-anchor under one lease,
+a goal ending by itself releases the lease, refusals leave nothing held, release while
+leasing, time limit), request rules, readiness lines, the converters, and through the app
+against the laptop simulator with the real cores (lease needed, push leaves the 1 m margin and
+comes back, mission and competition mode refused while holding, result, auto-hold yields and
+resumes, competition mode refuses, push limits). The ROS path end to end is section 8 of
+`asv_bringup/test/sim_e2e.py`.
 `test_stream_decode.py`: the console's H.265 decoder (from mid-GOP, at the asked rate; killed
 and restarted; overload drops to keyframes; no headers; wrong codec).

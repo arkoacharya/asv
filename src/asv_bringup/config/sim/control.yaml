@@ -1,0 +1,31 @@
+# Same nodes under profile sim: the boat simulator (/sim/boat) stands in for localization and
+# the actuator gate, so the controller drives (shadow off) and reads the simulator's IMU.
+/control/dp_controller:
+  ros__parameters:
+    shadow: false
+    topics.odometry: /odometry/local
+    topics.imu: /sim/boat/imu
+    rate_hz: 50.0
+
+/guidance/reference_generator:
+  ros__parameters:
+    topics.odometry: /odometry/local
+    rate_hz: 50.0
+    speed: 0.8
+    lock_enabled: true
+    lock_min_s: 10.0
+
+/sim/boat:
+  ros__parameters:
+    sea.hs: 0.3                   # significant wave height [m]
+    sea.tp: 1.6
+    sea.yaw_moment: 3.0           # steady yaw moment [N m] (windage)
+    sea.wind_force: 6.0
+    start_pose: [0.0, 0.0, 0.0]
+
+/guidance/auto_hold:
+  ros__parameters:
+    enabled: true                 # T-412: hold station whenever no task moves the boat
+    engage_source: always         # sim: no actuator gate, the boat may always move
+    idle_s: 1.0
+    margin: 0.0
