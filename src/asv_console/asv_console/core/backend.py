@@ -102,6 +102,15 @@ class Backend:
         """A hand push on the simulated boat: world force [N] east, north, yaw moment [N m]."""
         return False, 'only a simulated boat can be pushed from the console'
 
+    # ---------------------------------------------------------------- vehicle panel (T-414)
+    def vehicle_port(self, url: str = 'auto'):
+        """A VehiclePort to the autopilot for the Vehicle panel (core/vehicle.py), not started;
+        None if this backend has none. Raise with the reason if it cannot be made."""
+        return None
+
+    def sim_rc(self, channel: int, pwm: int) -> Tuple[bool, str]:
+        return False, 'only the simulator has a pretend transmitter'
+
     # ---------------------------------------------------------------- misc
     def info(self) -> Dict[str, Any]:
         return {'name': self.name, 'simulated': self.simulated}

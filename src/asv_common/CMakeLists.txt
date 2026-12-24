@@ -23,7 +23,7 @@ install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME} EXPORT export_${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
-# Python package: asv_common.{angles,geo,stream_cache,tagged}
+# Python package: asv_common.{angles,geo,stream_cache,tagged,vehicle}
 ament_python_install_package(${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -32,6 +32,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_${PROJECT_NAME}_cpp test/test_common.cpp)
   target_link_libraries(test_${PROJECT_NAME}_cpp ${PROJECT_NAME})
   ament_add_pytest_test(test_${PROJECT_NAME}_py test/test_common_py.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR})
+  ament_add_pytest_test(test_${PROJECT_NAME}_vehicle test/test_vehicle.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 

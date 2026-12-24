@@ -102,6 +102,7 @@ def main(argv: List[str] = None) -> int:
     cfg = build_config(paths, sim=True)
     cfg.update(port=args.port, host=args.host, data_dir=args.data_dir,
                bag_dir=os.path.join(args.data_dir, 'bags'), video_dir=os.path.join(args.data_dir, 'videos'),
+               vehicle_dir=os.path.join(args.data_dir, 'vehicle'),       # never the boat's own active mapping
                title='ASV console (simulator)',
                boat_name='ASV sim', competition_mode=args.competition)
     course = args.course or os.path.join(paths['bringup_cfg'], 'course', 'sim_lake.yaml')

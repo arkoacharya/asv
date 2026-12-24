@@ -14,6 +14,7 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>asv_interfaces</exec_depend>
+  <exec_depend>asv_common</exec_depend>   <!-- vehicle mapping: simulator outputs, vehicle panel link (T-414) -->
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>

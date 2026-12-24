@@ -334,3 +334,83 @@ button.btn.holdbtn { flex: 1 1 0; padding: 10px 12px; font-size: 16px; }
 .ev { display: grid; grid-template-columns: 62px auto 1fr; gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--rule-2); }
 .ev b { font-weight: 500; white-space: nowrap; }
 .ev.warn b { color: var(--amber); } .ev.bad b { color: var(--port); }
+
+/* Vehicle view (T-414) */
+.vgrid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+@media (max-width: 1100px) { .vgrid { grid-template-columns: 1fr; } }
+.vsmall { font-size: 12.5px; } .vtiny { font-size: 11px; }
+.vline { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 1.5em; font-size: 13.5px; }
+.vstatus { border-left: 4px solid var(--accent); }
+.vjob { font-size: 12.5px; min-height: 1.3em; margin-top: 6px; color: var(--ink-2); }
+.vjob.run { color: var(--accent); } .vjob.run::before { content: '⟳ '; }
+.vjob.ok { color: var(--stbd); } .vjob.bad { color: var(--port); font-weight: 600; }
+.vtexts { font-size: 11.5px; color: var(--amber); }
+.okc { color: var(--stbd); } .warnc { color: var(--amber); } .badc { color: var(--port); font-weight: 600; }
+.vdiag { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 10px; align-items: center; }
+@media (max-width: 640px) { .vdiag { grid-template-columns: 1fr; } }
+.vsvg { width: 100%; height: auto; max-height: 380px; user-select: none; }
+.vsvg .hull { fill: var(--inset); stroke: var(--ink-3); stroke-width: 2; }
+.vsvg .keel { stroke: var(--rule); stroke-dasharray: 4 5; }
+.vsvg .bowtxt { fill: var(--ink-3); font-size: 11px; letter-spacing: .12em; }
+.vsvg .thr { cursor: pointer; }
+.vsvg .tbody { fill: var(--panel); stroke: var(--ink-2); stroke-width: 2; }
+.vsvg .tprop { stroke: var(--ink-2); stroke-width: 3; }
+.vsvg .tarrow { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 4; opacity: .75; }
+.vsvg .theadp { fill: var(--accent); }
+.vsvg .tring { fill: none; stroke: transparent; stroke-width: 3; }
+.vsvg .tmotor { fill: var(--ink); font-size: 15px; font-weight: 700; }
+.vsvg .tout { fill: var(--ink-2); font-size: 11.5px; font-family: var(--mono); }
+.vsvg .tlabel { fill: var(--accent); font-size: 11.5px; font-weight: 600; }
+.vsvg .tver { fill: var(--stbd); font-size: 16px; font-weight: 700; }
+.vsvg .tsim { fill: var(--amber); font-size: 10px; }
+.vsvg .thr.sel .tring { stroke: var(--accent); }
+.vsvg .thr.verified .tbody { stroke: var(--stbd); }
+.vsvg .thr.active .tbody { fill: var(--sea); }
+.vsvg .thr.spinning .tring { stroke: var(--port); stroke-dasharray: 6 4; animation: vspin 1s linear infinite; transform-origin: center; transform-box: fill-box; }
+.vsvg .thr.simspin .tbody { stroke: var(--amber); stroke-width: 3; stroke-dasharray: 4 3; }
+@keyframes vspin { to { transform: rotate(360deg); } }
+.vtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vtable th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 11.5px; padding: 3px 5px; border-bottom: 1px solid var(--rule); }
+.vtable td { padding: 4px 5px; border-bottom: 1px solid var(--rule-2); vertical-align: middle; }
+.vtable tr.sel td { background: var(--inset); }
+.vtable select, .vtable input[type=text] { padding: 2px 4px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); }
+.vtable .seg.small button { padding: 2px 7px; font-size: 12px; }
+.vlabel { width: 5.5em; }
+.hot { color: var(--port); font-weight: 600; }
+.vclear { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 6px; }
+.vopts { gap: 6px; align-items: center; flex-wrap: wrap; }
+.vopts .seg button:disabled { opacity: .35; }
+button.btn.vstop { font-size: 16px; padding: 8px 22px; letter-spacing: .06em; }
+.vspinning { margin-top: 8px; padding: 6px 8px; border-left: 4px solid var(--port); background: var(--inset); font-size: 13px; }
+.vq { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--inset); }
+.vqbtns { gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+.vanswers { margin-top: 8px; font-size: 12.5px; } .vans { padding: 1px 0; }
+.vfix { margin-top: 6px; font-size: 13px; } .vfixlist div { padding-left: 8px; }
+.vdetect { display: none; padding: 7px 9px; margin-bottom: 8px; border-radius: var(--r); font-size: 13px; }
+.vdetect.on { display: block; border: 1px solid var(--accent); background: var(--inset); }
+.vdetect.waiting b { color: var(--accent); } .vdetect.failed { border-color: var(--port); }
+.vlive { min-width: 150px; }
+.vbar { position: relative; height: 16px; background: var(--inset); border: 1px solid var(--rule-2); border-radius: var(--r); }
+.vbar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--ink-3); }
+.vbar i { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .65; }
+.vbar span { position: absolute; right: 4px; top: -1px; font-size: 11px; }
+.vraw { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 3px 10px; margin-top: 6px; }
+.vrawch { display: grid; grid-template-columns: 1.6em 1fr 3.2em; gap: 4px; align-items: center; font-size: 12px; }
+.vrawch .vtiny.muted { grid-column: 2 / 4; margin-top: -3px; }
+.vrawbar { height: 8px; background: var(--inset); border: 1px solid var(--rule-2); border-radius: 2px; overflow: hidden; }
+.vrawbar i { display: block; height: 100%; background: var(--ink-3); }
+.vsimtx { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--amber); }
+.vsimch { display: grid; grid-template-columns: 3.5em 1fr; align-items: center; gap: 6px; font-size: 12px; }
+.vname { flex: 1 1 auto; padding: 3px 6px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); }
+.vfiles { margin-top: 8px; max-height: 260px; overflow: auto; }
+.vcompare summary { cursor: pointer; font-weight: 600; }
+.vcmp tr.diff td { color: var(--port); font-weight: 600; }
+.vgrid > .stack, .vgrid .panel { min-width: 0; }
+.vgrid .panel > header { flex-wrap: wrap; gap: 2px 10px; }
+.vgrid .vline, .vgrid .vsmall { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .vtable { font-size: 12px; } .vtable td, .vtable th { padding: 3px 3px; }
+  .vlive { min-width: 110px; }
+  .vqbtns .btn.small { padding: 6px 9px; }      /* thumbs at the dock */
+  button.btn.vstop { width: 100%; padding: 12px; }
+}

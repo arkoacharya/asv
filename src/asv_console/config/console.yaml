@@ -39,6 +39,14 @@
     # Hold view (T-413, C-022): a hold started from the console ends after this at the latest,
     # even with the laptop gone (link loss does not stop it; the RC takeover and e-stop do)
     hold_max_s: 900.0
+    # Vehicle panel (T-414, C-023): thrusters and RC mapping, spin tests, Apply to the Pixhawk.
+    # vehicle_dir empty = ~/asv_data/vehicle (active.yaml there is what every program reads).
+    vehicle_dir: ''
+    autopilot_url: auto          # MAVROS's tools endpoint (127.0.0.1:14561), else the USB port if free
+    spin_default_pct: 10.0       # GUESS: a slow, visible spin of a T200
+    spin_max_pct: 20.0
+    spin_default_s: 2.0
+    spin_max_s: 5.0              # the Pixhawk itself ends a test after its time
     topics:
       colour: /oak/rgb/image_decoded      # H.265 decoded by image_transport republish (one core);
                                           # /perception/annotated once the detector publishes it (C-013)

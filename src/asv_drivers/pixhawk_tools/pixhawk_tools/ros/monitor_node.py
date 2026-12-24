@@ -10,9 +10,12 @@ Calls:                /mavros/set_message_interval for any planned message below
                       that changed it), with backoff
 Publishes:            /pixhawk/status  asv_interfaces/AutopilotStatus   1 Hz
                       /diagnostics     "pixhawk_monitor: link" and "pixhawk_monitor: streams"
+Reads:                the vehicle mapping (asv_common.vehicle, T-414): which RC channel is the
+                      takeover switch; re-read when the console's Vehicle view applies a new one
 """
 
 import math
+import os
 import time
 
 import rclpy
@@ -45,7 +48,10 @@ class PixhawkMonitor(Node):
         manage = bool(p('manage_rates', True).value)
         low = float(p('low_fraction', 0.6).value)
         stale = float(p('stale_after_s', 3.0).value)
-        sw = int(p('override_switch_channel', 0).value)
+        # The takeover channel is part of the vehicle mapping, set only in the console's Vehicle
+        # view (T-414): no parameter of its own here, so it cannot disagree with the Pixhawk's.
+        self._vehicle_mtime = None
+        sw = self._takeover_channel()
         rtt_warn = float(p('rtt_warn_ms', 35.0).value)
         loss_warn = float(p('loss_warn_percent', 1.0).value)
         self.router_diag = p('router_diag_prefix', 'mavros_router: endpoint 1000').value
@@ -78,6 +84,7 @@ class PixhawkMonitor(Node):
         self.pub = self.create_publisher(AutopilotStatus, status_topic, reliable)
         self.diag = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
         self.create_timer(1.0, self._tick)
+        self.create_timer(5.0, self._reload_vehicle)
         self._pending = {}
         self._queue = []
         self._last_level = None
@@ -87,6 +94,32 @@ class PixhawkMonitor(Node):
     @staticmethod
     def now():
         return time.monotonic()
+
+    def _takeover_channel(self) -> int:
+        try:
+            from asv_common import vehicle as V
+        except ImportError:
+            self.get_logger().warning('asv_common not found: takeover switch position not reported')
+            return 0
+        cfg, src, problems = V.load_active()
+        try:
+            self._vehicle_mtime = os.path.getmtime(V.active_path())
+        except OSError:
+            self._vehicle_mtime = None
+        for pr in problems:
+            self.get_logger().warning('vehicle mapping: %s' % pr)
+        ch = int(cfg.rc['takeover'].channel)
+        self.get_logger().info('takeover switch on RC%d (vehicle mapping %s)' % (ch, src))
+        return ch
+
+    def _reload_vehicle(self):
+        try:
+            from asv_common import vehicle as V
+            m = os.path.getmtime(V.active_path())
+        except (ImportError, OSError):
+            return
+        if m != self._vehicle_mtime:
+            self.core.switch_ch = self._takeover_channel()
 
     # ------------------------------------------------------------------ inputs
     def _on_stream(self, key, msg, cb):

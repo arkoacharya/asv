@@ -8,7 +8,6 @@ pixhawk_monitor:
     stale_after_s: 3.0
     rtt_warn_ms: 35.0            # TIMESYNC round trip. MEASURED 2026-12-10 over USB: p50 19.9 / p95 21.0 ms (Rover answers once per 50 Hz loop); warn above ~1.5x that
     loss_warn_percent: 1.0
-    # RC channel with RCx_OPTION 46 (RC Override Enable); 0 = not configured yet (T-201).
-    # pixhawk_probe prints it ("override switch").
-    override_switch_channel: 0
+    # The takeover switch's RC channel (RCx_OPTION 46) comes from the vehicle mapping, set only
+    # in the console's Vehicle view (T-414, ~/asv_data/vehicle/active.yaml); no copy here.
     router_diag_prefix: "mavros_router: endpoint 1000"

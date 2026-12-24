@@ -211,8 +211,9 @@ ros2 bag record -s mcap --storage-preset-profile zstd_fast /pixhawk/status /mavr
 
 ### 8. On the boat (Phase 2: T-201, T-203, T-207, T-208)
 
-RC override switch (`RCx_OPTION 46`) assigned and set in `pixhawk.yaml`
-(`override_switch_channel`), failsafes, Motor Test, then the actuator gate. Not part of T-105.
+RC override switch (`RCx_OPTION 46`), thruster outputs and RC channels: set only in the
+console's Vehicle view (T-414, `asv_console` README "Vehicle setup"), which also runs the
+Motor Test per thruster; then failsafes and the actuator gate. Not part of T-105.
 
 ## Topics
 
@@ -295,6 +296,25 @@ MAVROS publishes no TF (`tf.send: false`): our EKFs own `map` and `odom` (D-007)
 14. **pymavlink needs pyserial** for any serial/USB URL (`python3-serial`, now an exec_depend).
 15. **Seq gaps through MAVROS are not loss**: MAVROS forwards packets addressed to itself
     (acks, timesync replies) only to itself, so a tool on the GCS endpoint sees gaps.
+16. **Rover reverses the turn while the throttle is negative** (`PILOT_STEER_TYPE` 0 or 2,
+    `Mode::get_pilot_input`), for RC overrides too: a Jetson command "astern while turning
+    right" turns left [SITL, Rover 4.7.3]. The vehicle mapping sets `PILOT_STEER_TYPE 3` (E-035).
+17. **In MANUAL an OmniX boat counts as skid steering**: when |steering| + |throttle| > 1 both
+    are scaled down together before the mix (lateral is not); then the mix scales all four
+    motors by the largest. `asv_common.vehicle.predict_outputs` models both, within 1 us of SITL.
+18. **A disarm does not stop a motor test**, and a second motor test sent while one runs leaves
+    the first motor running too [SITL]. Stop with the same command and timeout 0; wait for a
+    test's end (plus ~0.6 s) before the next. ArduPilot also starts a motor test on an ARMED
+    vehicle (the console refuses that).
+19. **`RCn_REVERSED` applies to RC overrides** (`RC_Channel::update` puts the override in
+    `radio_in` before scaling): a stick reversed on the Pixhawk reverses the Jetson too. Switch
+    reversal needs `RC_OPTIONS` bit 7 and is ignored by Lua scripts reading `rc:get_pwm`.
+20. **With `RCn_OPTION 46` and no receiver ever seen, every override is refused**: at boot the
+    unreadable switch counts as LOW (`get_aux_switch_pos`) [SITL]. control_switch.lua opens it
+    in practice mode with `run_aux_function`.
+21. **Motor function moves need no reboot when disarmed** (`set_control_channels` re-runs the
+    servo setup every second), but `RCMAP_*` is RebootRequired and control_switch.lua reads the
+    mapping at boot: the Vehicle view reboots after every Apply that changed something.
 
 ## Design decisions
 

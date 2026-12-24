@@ -262,6 +262,32 @@ def step_rates(io, seconds, checks, facts, transport, baud):
         checks.append(Check('FCU reboot', WARN, '%d during the test' % io.reboots_seen, 'rates were re-requested?'))
 
 
+def step_vehicle(io, values, checks, facts):
+    """Read only: does the Pixhawk carry the boat's vehicle mapping (thruster outputs, RC
+    channels, frame)? The probe never writes it: only the console's Vehicle view does (T-414)."""
+    try:
+        from asv_common import vehicle as V
+    except ImportError:
+        checks.append(Check('vehicle mapping', INFO, 'not checked: asv_common not found'))
+        return
+    cfg, src, problems = V.load_active()
+    want = [n for n in V.params_to_read() if n not in values]
+    got, _ = io.get_params(want) if want else ({}, [])
+    allv = dict(values, **got)
+    more, _ = io.get_params([n for n in V.params_to_read(cfg, allv) if n not in allv])
+    allv.update(more)
+    plan = V.plan(cfg, allv)
+    facts['vehicle'] = {'source': src, 'fingerprint': V.fingerprint(cfg), 'differs': plan.changed(), 'missing': plan.missing,
+                        'problems': problems}
+    where = 'the active mapping' if not problems else 'the design default (nothing applied from the console yet)'
+    if plan.matches:
+        checks.append(Check('vehicle mapping', PASS, 'Pixhawk = %s %s' % (where, V.fingerprint(cfg))))
+    else:
+        checks.append(Check('vehicle mapping', WARN, 'Pixhawk differs from %s: %s' % (
+            where, ', '.join(plan.changed()[:6] + plan.missing[:3]) + (' ...' if len(plan.changed()) > 6 else '')),
+            'fix it in the console\'s Vehicle view (Read, then Apply, or Take the Pixhawk\'s): the probe never writes the mapping'))
+
+
 def _rc_value(io, ch):
     rc = io.latest.get('RC_CHANNELS')
     if rc is None:
@@ -472,6 +498,7 @@ def main(argv=None):
                 values, to_write, version, pchecks = step_params(io, base, a.link, version, facts, checks, sitl)
             if io is None:
                 raise SystemExit(_finish(checks, facts, a))
+        step_vehicle(io, values, checks, facts)
         step_rates(io, a.seconds, checks, facts, transport, baud)
         if not a.no_override:
             step_override(io, values, version, checks, facts)

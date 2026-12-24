@@ -1,0 +1,30 @@
+# Vehicle mapping (T-414, D-027): which Pixhawk output drives each thruster, which RC channel
+# is which control. Written ONLY by the console's Vehicle panel (Apply writes the same mapping
+# to the Pixhawk's parameters and reads it back); every other program reads it.
+# In OmniX the motor number is the corner (front right 1, rear right 2, rear left 3, front left
+# 4): set which output drives a corner, never a number. Stick reversal is done on the Pixhawk
+# (RCn_REVERSED, the gate reverses its overrides the same way); switches are reversed on the
+# transmitter. rc_calibration is read from the Pixhawk (radio calibration), never written.
+vehicle:
+  frame: omnix
+  thrusters:
+    front_right: {output: 3, reversed: false, label: '', verified: ''}
+    rear_right: {output: 4, reversed: false, label: '', verified: ''}
+    rear_left: {output: 5, reversed: false, label: '', verified: ''}
+    front_left: {output: 6, reversed: false, label: '', verified: ''}
+  thruster_pwm: {min: 1100, trim: 1500, max: 1900, source: GUESS, note: T200 thrusters (D-003); Blue Robotics Basic
+      ESC range if those are the ESCs}
+  rc:
+    steering: {channel: 1, reversed: false}
+    throttle: {channel: 3, reversed: false}
+    lateral: {channel: 4, reversed: false}
+    mode: {channel: 8}
+    takeover: {channel: 6}
+    arm: {channel: 5}
+  rc_calibration: {}
+meta:
+  name: default
+  note: 'Design default (saved Pixhawk parameters of 24 December, PLAN.md 1.4). Hull wiring NOT verified: spin-test
+    each thruster in the console Vehicle view.'
+  saved: ''
+  applied: {}

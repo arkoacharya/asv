@@ -76,9 +76,18 @@ def launch_setup(context):
                                       respawn=True, respawn_delay=1.0))
 
     if sim:
+        # the simulated Pixhawk carries the boat's vehicle mapping (T-414): the active one the
+        # console's Vehicle view applied, else the repo's design default
+        vehicle = []
+        try:
+            from asv_common import vehicle as V
+            path = V.active_path() if os.path.exists(V.active_path()) else V.repo_default_path()
+            vehicle = ['--vehicle', path] if path else []
+        except ImportError:
+            pass
         actions.append(ExecuteProcess(
             cmd=['ros2', 'run', 'pixhawk_tools', 'pixhawk_sim', '--preset', 'linked', '--loopback',
-                 '--jetson-ip', '127.0.0.1', '--rc', 'ok', '--gps', '--quiet'],
+                 '--jetson-ip', '127.0.0.1', '--rc', 'ok', '--gps', '--quiet'] + vehicle,
             name='pixhawk_sim', output='screen'))
 
     mavros = Node(package='mavros', executable='mavros_node', output='screen',

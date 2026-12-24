@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-24 night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-25 early morning (Claude, feature-integration chat: console Vehicle view, the motor and controller configuration panel and the only place the thruster and RC mapping is set, sim-verified, its Pixhawk link and output model checked on ArduPilot Rover 4.7.3 SITL, same branch `feat/F-01-hold-heading-lock`, not merged (T-414, D-027, C-023, E-035, Q-029)); earlier, 2026-12-24 night: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,6 +121,28 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Vehicle view: the motor and controller configuration panel (T-414, 2026-12-25, same branch,
+  not merged).** Apon: "a motor configuration panel, where I can modify it anytime ... the
+  numbering and channel mixing have been mixed up before and the boat navigated wrongly, so this
+  panel must be the only place this mapping is set." Console view 11 *Vehicle* (key `-`): the
+  OmniX top view; per thruster its output pin, direction, label and spin-check (the motor number
+  is the corner, D-027); **spin test** = ArduPilot's Motor Test (C-023): say which thruster moved
+  and which way, four answers give the corrected wiring; transmitter: turn, forward, sideways,
+  mode, takeover, arm with live values, stick reversal, **Detect**; Read, **Apply** (write,
+  reboot, read back), save, load, reset, history. Active mapping `~/asv_data/vehicle/active.yaml`,
+  written only by Apply; design default `asv_bringup/config/boat/vehicle.yaml`; model
+  `asv_common.vehicle` (the OmniX table moved there from omnix.py). Redirected to it:
+  pixhawk_monitor's takeover channel (its parameter removed), pixhawk_probe (read-only drift
+  check), pixhawk_sim (`--vehicle`, mavros.launch.py sim). Verified: colcon suites green
+  (asv_common vehicle 74, pixhawk_tools 50, asv_console 84, control/sim/guidance); the ROS console
+  node driving pixhawk_sim over MAVLink (read, apply with reboot, spins confirmed); Chrome clicks
+  on the laptop simulator (its hull is miswired on purpose: found and fixed in 8 spins; phone and
+  night layouts); ArduPilot Rover 4.7.3 SITL 20/20 (`pixhawk_tools/test/sitl_vehicle.py`). Found
+  on SITL: **E-035** (the default `PILOT_STEER_TYPE 0` reverses the turn whenever the throttle is
+  negative, Jetson overrides included: the mapping sets 3), a disarm does not stop a motor test,
+  an overlapping motor test runs both motors, OmniX in MANUAL scales throttle and steering
+  together (pitfalls 37-41). **Not yet run on the boat**: section 13. The gate (T-203) must take
+  its channels, reversal and calibration from the mapping (`stick_pwm`).
 - **Console Hold view (T-413, 2026-12-24 night, same branch, not merged).** Apon: keep the hold
   features "as a button on the console ... I'll lock position from console and then push the boat
   by my hand". View 6 *Hold*: Hold here (position, heading or both; margin; heading lock; waves;
@@ -333,6 +355,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
 | T-412 | Auto-hold: station keeping whenever the boat should be still; hold margin, overpowered and re-anchor reports | `asv_guidance` (`/guidance/auto_hold`, reference generator) | doing: sim-verified 2026-12-24 (branch `feat/F-01-hold-heading-lock`); boat needs T-203 | D-026, E-033, Q-028 |
 | T-413 | Console Hold view: hold here / release / re-anchor, auto-hold switch, margin plot, controller read-out, readiness lines; push pad on the simulator | `asv_console` (`core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`), `GuidanceStatus` fields | doing: sim-verified 2026-12-24 (branch, `sim_e2e.py` section 8); boat needs T-203 + feature 1 | C-022, E-034 |
+| T-414 | Vehicle view: thruster output pins and directions on the OmniX top view, spin test per thruster (ArduPilot Motor Test) with the wiring solver, transmitter mapping with live sticks and Detect, Apply to the Pixhawk (write, reboot, read back), save/load/reset; the only place the mapping is set (PLAN.md feature 3 step 1) | `asv_console` (`core/vehicle.py`, `core/sim_vehicle.py`, `web/views/vehicle.js`), `asv_common.vehicle`, `pixhawk_tools.autopilot`, `asv_bringup/config/boat/vehicle.yaml` | doing: sim-verified + SITL 2026-12-25 (branch); boat: section 13 | D-027, C-023, E-035, Q-029 |
 | T-411 | `sysid` tool | `asv_tools` | todo | |
 
 ### Phase 5: see
@@ -580,6 +603,29 @@ so the observer forgets the ended push (re-anchoring earlier fired repeatedly or
 tested). On the boat: `enabled: false`, engage from `/control/autonomy_engaged` (the gate, T-203),
 so a takeover always wins. Design: `src/asv_guidance/README.md`.
 
+### D-027 · The vehicle mapping: one file written only by the console's Vehicle view, the Pixhawk written from it and compared (T-414)
+2026-12-25 (feature-integration chat; PLAN.md feature 3, step 1). Apon: "this panel must be the
+only place this mapping is set. Remove or redirect any other code that sets it." Alternatives
+(console README "Design decisions"): the Pixhawk's parameters only (any tool, params file or
+radio calibration changes them silently, and nodes cannot read parameters, C-018); a file only
+(the Pixhawk may do something else, unseen); a `pixhawk_config` ROS node owning the link
+(PLAN.md: a node, interfaces and a second home for the rules; it can wrap `pixhawk_tools.autopilot`
+later). Chosen: the model `asv_common.vehicle`; `~/asv_data/vehicle/active.yaml` written only
+after Apply has written, rebooted and read back; `asv_bringup/config/boat/vehicle.yaml` the
+design default. Per corner: output pin, direction (`SERVOn_REVERSED`), label and a spin-check
+stamp (void when its output, direction or PWM range changes); the motor number IS the corner
+(OmniX factors), never set per thruster. RC: steering = `RCMAP_ROLL`, throttle =
+`RCMAP_THROTTLE`, sideways = `RCMAP_YAW`, mode = `MODE_CH` (0 none), takeover `RCn_OPTION 46`,
+arm 153, one function per channel; sticks reversed on the Pixhawk (the gate reverses its
+overrides the same way, `stick_pwm`), switches only on the transmitter (control_switch.lua reads
+raw PWM). Fixed with the mapping: `FRAME_CLASS 2`, `FRAME_TYPE 2`, `PILOT_STEER_TYPE 3` (E-035),
+`MANUAL_STR_EXPO 0`; other outputs carrying a motor or drive function are cleared; every Apply
+that changed something reboots (RCMAP is RebootRequired; the script reads the mapping at boot).
+Readers: pixhawk_monitor (takeover channel), pixhawk_probe (read-only check), pixhawk_sim
+(`--vehicle`), the gate T-203 (channels, reversal, calibration; it must refuse to engage when the
+Pixhawk differs). Tests: asv_common `test_vehicle.py` (74, incl. 24 wirings x 16 direction sets
+and 12 SITL output cases), pixhawk_tools `test_autopilot.py`, asv_console `test_vehicle_panel.py`.
+
 ## 8. Plan changes
 
 Changes to the architecture of 2026-10-13 or to an earlier decision. Newest last.
@@ -719,6 +765,8 @@ serve that action), T-107 (always-on recorder is separate), every future node (d
 parameters with ranges; publish status the console can read, or JSON on `/console/telemetry`).
 Amended 2026-12-24 by C-022: the console may ask the boat to hold where it is (a station_keep
 lease and one hold goal); it still has no thruster, setpoint or joystick operation.
+Amended 2026-12-25 by C-023: the Vehicle view may spin one thruster with ArduPilot's Motor Test
+(bench rules there).
 
 ### C-018 · ArduPilot parameters over the tools port, not through MAVROS
 2026-11-30 (T-105, from E-020). MAVROS's param plugin is not loaded: it downloads all ~1300
@@ -763,6 +811,8 @@ CCW +) to ArduPilot's (lateral right +, steering clockwise +). The hull model mi
 the gate (T-203), the Pixhawk simulator (conflict 1, not yet changed: `pixhawk_tools/sim.py`
 `mix()`) and the setup panel use it next. Registry: `localization` no longer requires `gnss`
 (the source selector handles a missing UM982, PLAN.md feature 1). Tests: one per axis.
+Amended 2026-12-25 (T-414): the table now lives in `asv_common.vehicle`, next to the vehicle
+mapping that uses it; `omnix.py` re-exports it (still one table).
 
 ### C-022 · The console may ask the boat to hold (changes C-017 rule 3)
 2026-12-24 (feature-integration chat). Apon: "Just keep these features as a button on the console,
@@ -781,9 +831,63 @@ a motion feature; a mission start and switching competition mode on are refused 
 push pad only on profile sim. Which missions use the hold features: Apon, when missions are
 written. Answers Q-028.
 
+### C-023 · The console may spin one thruster with ArduPilot's Motor Test (changes C-017, C-022 rule 3 and conventions section 8)
+2026-12-25 (feature-integration chat). Apon asked for the panel to "spin one thruster at a time
+at low throttle, to check it matches the diagram"; PLAN.md feature 3 had left Motor Test out of
+the panel as his decision ("Motor Test arms the vehicle and switches off the radio and GCS
+failsafes while it runs"). Alternatives (console README): RC overrides from the console (a second
+writer of `/mavros/rc/override`; moves sticks, not one thruster), `MAV_CMD_DO_SET_SERVO` (refused
+on outputs with a function, no timeout), Mission Planner's Motor Test page (a second tool on the
+link, no record of the answer). Rules (`core/vehicle.py`): control lease; practice mode; Pixhawk
+disarmed (ArduPilot starts a motor test on an armed, driven boat); no mission, gate, console hold
+or task holding a motion feature; the operator's *thrusters clear* tick (10 min); the outputs'
+functions read just before; 5-20 % (`spin_max_pct`), 0.5-5 s (`spin_max_s`) timed by the Pixhawk;
+one at a time on the console's own clock plus 0.8 s (an overlapping test runs both motors [SITL]);
+stop = the same command with timeout 0 (a disarm does not stop a test [SITL]), abort class;
+audited. Mission start, console hold and competition mode on are refused while a spin or Apply
+runs. The console still never steers.
+
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-25 (early morning) · T-414: console Vehicle view, the motor and controller configuration panel; E-035 (Claude, feature-integration chat)
+- Apon (00:20): "I want a motor configuration panel, where I can modify it anytime, like, change
+  the direction, change the numbering all from the web console ... there are times when the esc
+  pins are plugged in wrong order"; it must show each of the 4 thrusters' number, output channel
+  and direction next to an OmniX diagram, spin one at a time at low throttle, remap and reverse
+  the transmitter's channels (throttle, yaw, lateral, mode, takeover) with live sticks, save /
+  load / reset and write to the autopilot's parameters, and be "the only place this mapping is
+  set. Remove or redirect any other code that sets it." Transmitter: FlySky FS-i6, i-BUS
+  receiver on RC IN. Apon deferred the FlySky failsafe.
+- Built: `asv_common/vehicle.py` (model, D-027) + `asv_bringup/config/boat/vehicle.yaml`;
+  `pixhawk_tools/autopilot.py` (the panel's MAVLink link, component 195); pixhawk_sim: outputs
+  from the model, motor test, `--vehicle`, `--rc-file`, `--safety`, every parameter the panel
+  reads; console `core/vehicle.py` (runner, guards, C-023), `core/sim_vehicle.py` (laptop
+  simulator's Pixhawk on a hull miswired on purpose), ops and a `vehicle` frame in `core/app.py`,
+  backends' `vehicle_port`, `web/views/vehicle.js` (view 11, key `-`), styles; omnix.py imports
+  the table from asv_common (C-021 amended).
+- Redirected: pixhawk_monitor reads the takeover channel from the mapping (parameter
+  `override_switch_channel` removed from pixhawk.yaml; re-read when the file changes);
+  pixhawk_probe adds a read-only *vehicle mapping* check; mavros.launch.py sim passes `--vehicle`;
+  ardupilot_link.yaml no longer claims frame and RC. No other code hard-codes a channel or output
+  (grep of src, tools, scripts).
+- ArduPilot, Rover-4.7.3 source and SITL (built in the sandbox, 7 min): motor test replaces the
+  motor outputs in `set_servos` whatever the mode; percent mode honours `SERVOn_REVERSED`; stop =
+  timeout 0; disarm does not stop it; overlapping tests run both motors; tests start on an armed
+  vehicle; motor function moves apply within 1 s when disarmed, RCMAP needs a reboot;
+  `RCn_REVERSED` applies to overrides; switch reversal needs `RC_OPTIONS` bit 7; `MODE_CH 0` = no
+  mode switch; OmniX counts as skid steering in MANUAL (throttle and steering scaled together);
+  `PILOT_STEER_TYPE 0` reverses the turn astern (E-035). `predict_outputs` equals SITL within 1 us
+  in 12 cases (now unit-test fixtures).
+- Verified: unit tests above; colcon test of the changed packages 0 failures; the ROS console node
+  against pixhawk_sim over MAVLink; Chrome clicks (laptop simulator): read, apply, 4 spins with
+  answers from the simulated hull, fix, apply, 4 spins all ✓, phone and night layouts, no page
+  errors; `sitl_vehicle.py` 20/20; `sim_e2e.py` 38 checks, 0 failures (the console now builds the
+  Vehicle panel at start); lint and check_repo clean.
+- Left: the boat steps (section 13); the gate (T-203) must take channels, reversal and
+  calibration from the mapping and check the Pixhawk before it engages; Q-029 (ESC range, mode
+  channel); the FlySky failsafe (Apon, later).
 
 ### 2026-12-24 (night) · T-413: console Hold view; E-034 launch arguments leaking (Claude, feature-integration chat)
 - Apon: the rover is flashed, check the chats for the status and whether T-203 is still
@@ -1961,6 +2065,20 @@ passed. After the fix the same run measured 0.36 m (the observer lag behind D-02
 computed first; unit test that an offset shows up. Status: fixed. Lesson: for every metric a test
 gates on, also test that the metric moves when the thing it measures does.
 
+### E-035 · Rover reversed the turn whenever the throttle was negative (PILOT_STEER_TYPE 0)
+Found 2026-12-25 (feature-integration chat) checking the Vehicle view's output model on
+ArduPilot Rover 4.7.3 SITL. With the default `PILOT_STEER_TYPE 0`, `Mode::get_pilot_input`
+reverses steering while the throttle is negative ("regular vehicles reverse their rotation
+direction when backing up"), RC overrides included. Sticks turn 1700 / throttle 1250 (turn right,
+astern): outputs 3-6 [1451, 1461, 1172, 1172], a LEFT turn; with 3: [1090, 1172, 1461, 1461]. The
+Jetson drives through RC overrides in MANUAL (D-002), so every command with negative surge and
+any yaw would have turned the wrong way: a candidate cause of "the boat navigated wrongly",
+beside PLAN.md 1.4's RC3_TRIM. Nothing caught it because our models (omnix.py, pixhawk_sim's
+mixer) modelled the mix, not Rover's pilot-input path. Fix: the vehicle mapping fixes
+`PILOT_STEER_TYPE 3` (written by Apply). Status: fixed in the mapping; reaches the boat at its
+first Apply. Lesson: model what the autopilot does to an input end to end, and check the model
+against SITL with real values.
+
 ### E-034 · The console could not start inside sim.launch.py or boat.launch.py
 Found 2026-12-24 (feature-integration chat) launching the sim stack with its console for the Hold
 view: `invalid literal for int() with base 10: '/dev/asv/vn200'`; the launch died and left the
@@ -2059,6 +2177,18 @@ Learned by us or seen in other teams' code. Check new work against this list.
 36. An included launch file's arguments stay visible to the includes after it unless the include
     is scoped (E-034): two files that both use `port` or `params` break each other silently.
     Umbrella files wrap each include in `GroupAction(scoped=True)`.
+37. Rover's `PILOT_STEER_TYPE 0` reverses the turn while the throttle is negative, RC overrides
+    included (E-035); the vehicle mapping sets 3.
+38. ArduPilot's motor test: a disarm (the arm switch) does NOT stop it; a second test sent while
+    one runs leaves the first motor running; it starts on an armed vehicle. Stop = the same command
+    with timeout 0; one test at a time on your own clock [SITL, docs/sensors/pixhawk.md 18].
+39. Rover's RC roles: steering = `RCMAP_ROLL`, throttle = `RCMAP_THROTTLE`, sideways =
+    `RCMAP_YAW`. `RCn_REVERSED` reverses the Jetson's overrides too; switches reverse only with
+    `RC_OPTIONS` bit 7, and Lua's `rc:get_pwm` ignores it: reverse switches on the transmitter.
+40. With `RCn_OPTION 46` and no receiver ever seen, ArduPilot refuses every override (the switch
+    reads LOW at boot) [SITL].
+41. In MANUAL an OmniX boat counts as skid steering: |steering| + |throttle| > 1 scales both down
+    before the mix (not lateral). The gate's allocation must expect it (T-203).
 
 ---
 
@@ -2093,6 +2223,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-025 | The synthetic-data kit (render_sprites.py, composite.py, ...; 2026-12-19/20 chat, delivered as zips) is not in the repo: add it under `tools/synthetic_data/` (Apon uploads the zip, or a chat re-exports it)? | F-18 reproducible, versioned with the class list | Apon | Phase 5 | open |
 | Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open; meanwhile USB is the link (C-020, 2026-12-21), so this no longer blocks T-105 |
 | Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
+| Q-029 | The thrusters' PWM range (`thruster_pwm` is a GUESS of 1100/1500/1900, the Blue Robotics Basic ESC range if those are the ESCs) and the mode channel: `MODE_CH 8` on a 6-channel FS-i6 reads a constant 1500 over i-BUS (mode slot 4). Keep 8, or none (0) and let control_switch.lua own the modes? | the vehicle mapping's GUESS values | Apon | before water tests | open |
 | Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | answered 2026-12-24 (Apon): console buttons (C-022, T-413; Hold view); missions will say which hold features they use; `task hold` and `task auto-hold` stay |
 
 ---
@@ -2101,12 +2232,21 @@ Learned by us or seen in other teams' code. Check new work against this list.
 
 Each item is a step with an exit check in the device's integration doc.
 
+- **Vehicle view on the boat (T-414)**, console README "Vehicle setup": MAVROS running, the probe
+  not; Take control, Vehicle (key `-`), Read Pixhawk; Apply with thruster power OFF (writes what
+  differs, at least `PILOT_STEER_TYPE 3`, E-035; reboots; reads back); thrusters powered, props
+  clear, *Thrusters clear*; Spin each (10 %, 2 s) and answer; if any was wrong: Put the fix in the
+  editor, Apply (power off), spin all four again. Sticks: wiggle each (right / up must read +;
+  else Reversed or Detect); switches show PILOT/JETSON and ARM/DISARM (reverse a backwards switch
+  on the FS-i6); Apply after any change. Exit check: all four thrusters ✓ and `pixhawk_probe`
+  says *vehicle mapping PASS*. The arm switch does not stop a motor test: keep the e-stop in reach.
+
 - **Hand-push test of the console hold (T-413)**, in this order (console README table): (1) the
   strict channel 6 switch passes its bench tests (thrusters off, `/mavros/rc/out` outputs 3-6:
   LOW + armed + throttle up -> they move; HIGH -> 1500 whatever the sticks do; LOW again -> 1500
   until the throttle is centred; transmitter off -> `practice_mode.py status` says PILOT side);
-  (2) each motor output spins the corner it names on the hull
-  (PLAN.md feature 3), `RC3_TRIM` 1500; (3) the actuator gate (T-203); (4) `/odometry/local` from
+  (2) the Vehicle view: all four thrusters spin-checked ✓ (T-414, above), `RC3_TRIM` 1500; (3) the
+  actuator gate (T-203); (4) `/odometry/local` from
   the VN-200 and UM982 (feature 1); (5) shadow, thruster power off: `boat.launch.py profile:=bench`,
   Hold here, push the hull by hand: the Hold view shows the distance, margin events, the
   controller's estimated push and inputs, and SHADOW; (6) live in the water with the transmitter
@@ -2223,14 +2363,14 @@ Checked against the repo on 2026-11-27.
 | --- | --- | --- | --- | --- |
 | `src/asv_interfaces` | `asv_interfaces` | implemented | 1 | `InertialStatus`, `CameraStatus`, `StreamStatus`, `GnssHeading`, `GnssStatus`, `AutopilotStatus` (T-105), `TaskStatus`, `MissionStatus`, action `RunMission` (C-017); v1 (T-008): `FeatureState(Array)`, `Health`, `SystemHealth`, `Event`, `Reference`, `ControlStatus`, `TrackedObject(Array)`, srv `AcquireFeatures`, `RenewLease`, `ReleaseFeatures` |
 | `src/asv_description` | `asv_description` | implemented | 1 | `asv.urdf.xacro` + `oak_d_lr.urdf.xacro`; mounting from `extrinsics.yaml` (`measured: false`); `gnss_main`/`gnss_aux` when present |
-| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `system.launch.py`, `boat.launch.py`, `sim.launch.py`, `config/features.yaml` (feature registry, D-022), `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, `config/cyclonedds.xml` (D-021), udev rules |
+| `src/asv_bringup` | `asv_bringup` | implemented | 1 | `vn200.launch.py`, `oak.launch.py`, `um982.launch.py`, `mavros.launch.py`, `sensors.launch.py` (`pixhawk:=true`), `console.launch.py`, `system.launch.py`, `boat.launch.py`, `sim.launch.py`, `config/features.yaml` (feature registry, D-022), `config/boat/extrinsics.yaml`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`, `config/boat/vehicle.yaml` (vehicle mapping design default, T-414), `config/missions/` (7 mission files), `config/course/sim_lake.yaml`, `config/cyclonedds.xml` (D-021), udev rules |
 | `src/asv_drivers/vn200_driver` | `vn200_driver` | sim-verified (Jetson bring-up in progress) | 1 | 46 tests + sim integration PASS (incl. magnetometer, port detection, non-root); probe PASS on the real unit |
 | `src/asv_drivers/attitude_tf` | `attitude_tf` | sim-verified | 1 | 4 tests |
 | `src/asv_drivers/component_runner` | `component_runner` | sim-verified | 1 | E-002 |
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
-| `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
+| `src/asv_common` | `asv_common` | implemented | 0 | 106 tests; `vehicle` (the vehicle mapping model, T-414, D-027; the OmniX table) |
 | `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 46 tests + sim integration 10/10 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
-| `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | USB probe bench-verified; USB relay sim-verified | 1-2 | 45 tests (22 core, 15 probe vs simulator, 5 relay, 3 devices); probe, relay (USB link, C-020), monitor, simulator; USB steps U0-U6 next (T-105) |
+| `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | USB probe bench-verified; USB relay sim-verified | 1-2 | 50 tests (22 core, 15 probe vs simulator, 5 relay, 3 devices, 5 vehicle link); probe (+ read-only vehicle mapping check), relay (USB link, C-020), monitor (takeover channel from the vehicle mapping), simulator (motor test, outputs from the model), `autopilot.py` (the Vehicle view's link, T-414), `test/sitl_vehicle.py`; USB steps U0-U6 next (T-105) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |
@@ -2245,7 +2385,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop (`Loop`, steppable; `simulate`), `/sim/boat`; 18 closed-loop tests |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
-| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 75 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028); Hold view (T-413, C-022: `core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`) |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 84 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028); Hold view (T-413, C-022: `core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`); Vehicle view (T-414, D-027, C-023: `core/vehicle.py`, `core/sim_vehicle.py`, `web/views/vehicle.js`) |
 | `src/asv_system` | `asv_system` | sim-verified | 0 | Python; feature registry + feature manager (leases), FeatureNode base, Health, EventLog, `features` CLI, demo features (D-022); 26 tests |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,

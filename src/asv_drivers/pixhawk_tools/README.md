@@ -1,10 +1,11 @@
 # pixhawk_tools
 
-Pixhawk V6X link (T-105): bench probe, link monitor and simulator around MAVROS (apt).
+Pixhawk V6X link (T-105): bench probe, link monitor and simulator around MAVROS (apt); the
+MAVLink link of the console's Vehicle view (T-414).
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| USB probe bench-verified (2026-12-10); MAVROS over USB via relay sim-verified | 1 (link), 2 (gate uses it) | T-105 | Python | monitor, relay, MAVROS: one process each (relay and MAVROS respawned) |
+| USB probe bench-verified (2026-12-10); MAVROS over USB via relay sim-verified; vehicle link (`autopilot.py`) sim-verified + checked on ArduPilot Rover 4.7.3 SITL (2026-12-25) | 1 (link), 2 (gate uses it) | T-105, T-414 | Python | monitor, relay, MAVROS: one process each (relay and MAVROS respawned); the vehicle link runs inside the console |
 
 Status ladder (docs/conventions.md): planned -> skeleton -> implemented -> sim-verified ->
 bench-verified -> water-verified. Only bench-verified or better runs in the boat launch.
@@ -29,8 +30,10 @@ hardware. Bring-up, wiring, troubleshooting and the argued design: `docs/sensors
 | `devices.py` | ROS-free | who holds a tty (`/proc/*/fd`): one tty, one reader |
 | `pixhawk_relay` | CLI, no ROS | USB/UART link (C-020): exclusive open, frames to MAVROS over UDP 127.0.0.1:14555 <-> 14556, reopens 0.2 s after the device returns (E-030) |
 | `pixhawk_monitor` | node, 1 Hz | `/pixhawk/status` (`AutopilotStatus`), `/diagnostics`; re-requests messages below 60 % of plan |
-| `pixhawk_sim` | CLI | ArduPilot-like link: USB (`--pty`, with `--unplug-at`) + network ports, hidden NET_ trees, reboots, overrides, faults |
+| `pixhawk_sim` | CLI | ArduPilot-like link: USB (`--pty`, with `--unplug-at`) + network ports, hidden NET_ trees, reboots, overrides, faults; outputs as Rover OmniX computes them in MANUAL (`asv_common.vehicle.predict_outputs`, SITL-checked); motor test (`MAV_CMD_DO_MOTOR_TEST`: arms, own timeout, timeout 0 stops, a disarm does not, an overlapping test leaves the first motor running); `--vehicle FILE` applies a vehicle mapping, `--rc-file FILE` moves the receiver's sticks, `--safety on` refuses motor tests |
+| `autopilot.py` | ROS-free link | the console Vehicle view's link (T-414): a thread owns one MavIO (MAVROS tools endpoint, else the free USB port), keeps HEARTBEAT / RC_CHANNELS / SERVO_OUTPUT_RAW / STATUSTEXT, runs one job at a time (read and write parameters with read-back, reboot and reconnect, motor test, stop first in the queue) |
 | `test/sitl_compare.py` | manual | the probe scenarios against real SITL |
+| `test/sitl_vehicle.py` | manual | the vehicle link and mapping model against ArduPilot Rover SITL: apply + reboot + read back, each corner's spin, reversal, stop, overlap, disarm, sticks vs `predict_outputs` (20 checks) |
 
 ## Interfaces
 
@@ -44,8 +47,11 @@ Calls: `/mavros/set_message_interval`. Publishes: `/pixhawk/status`, `/diagnosti
 - `asv_bringup/config/boat/ardupilot_link.yaml`: link type (`link.type: usb|eth|serial`),
   devices, relay ports, tools port, addresses, IDs, override timeout, hazard checks (probe,
   launch file and host script all read it).
-- `asv_bringup/config/boat/pixhawk.yaml`: monitor (`low_fraction`, `stale_after_s`,
-  `override_switch_channel`, warn levels).
+- `asv_bringup/config/boat/pixhawk.yaml`: monitor (`low_fraction`, `stale_after_s`, warn
+  levels). The takeover switch's channel comes from the vehicle mapping (`asv_common.vehicle`,
+  `~/asv_data/vehicle/active.yaml`, set only in the console's Vehicle view, T-414); the
+  monitor re-reads it when it changes. The probe reports whether the Pixhawk matches it
+  (*vehicle mapping* check, read only).
 - `asv_bringup/config/boat/mavros.yaml`: MAVROS IDs, plugin allowlist, timesync.
 
 ## Dependencies
@@ -63,6 +69,11 @@ pending, SITL), hazards, channel choice, packets, switch thresholds, refusal rea
 load, request backoff, meters, monitor decisions (requests, reboot, warnings, no receiver).
 `test_relay.py` (5): frame lengths, resync on junk, passes both ways, drops strangers, reopens
 within ~0.5 s of a replug. `test_devices.py` (3): holder detection, MAVROS/relay recognised.
+`test_autopilot.py` (5, needs pymavlink): the Vehicle view's link against the simulator: URL
+choice; read the mapping, plan, write with read-back, reboot and reconnect, read back equal;
+a motor test moves exactly its output (rear left = Motor3 = output 5 at 1540 us), arms, ends by
+the autopilot's own timeout; a long one stopped early; a reversed output spins the other way;
+refusals carry ArduPilot's reason; live sticks from `--rc-file`.
 `test_sim_probe.py` (14, needs pymavlink): USB over a pty (direct), refuses a held tty,
 unplug/replug; factory board configured over USB with reboots,
 linked board over the tools port, wrong GCS id, switch low, switch on the test channel, no

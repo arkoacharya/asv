@@ -3,7 +3,8 @@
 PLAN.md section 3, conflicts 2 and 3: the control study, our boat model and the Pixhawk
 simulator used three different motor orders, and our commands use different signs from
 ArduPilot's. Everything that needs either now imports this module (the boat simulator today,
-the actuator gate T-203 next, the vehicle setup panel later via config/boat/vehicle.yaml).
+the actuator gate T-203 next). The table is defined in asv_common.vehicle (T-414), which the
+console's Vehicle panel and the vehicle mapping (config/boat/vehicle.yaml) use.
 
 Firmware motor table **[SITL]** (ArduPilot Rover 4.7.3, AP_MotorsUGV OmniX), in ArduPilot's own
 convention: throttle forward +, steering turn-right (clockwise) +, lateral go-right +.
@@ -22,17 +23,14 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-CORNERS = ('front_right', 'rear_right', 'rear_left', 'front_left')
+# The table itself lives in asv_common.vehicle (T-414, D-027) next to the wiring it explains,
+# because the vehicle panel, the Pixhawk simulator and the gate read it there; these names stay
+# so existing imports keep working. One table, as C-021 decided.
+from asv_common.vehicle import CORNERS, OMNIX_MOTORS, motor_function, omni_mix
 
-# corner -> (ArduPilot motor number, throttle factor, steering factor, lateral factor)
-OMNIX_MOTORS: Dict[str, Tuple[int, int, int, int]] = {
-    'front_right': (1, +1, -1, -1),
-    'rear_right': (2, +1, -1, +1),
-    'rear_left': (3, +1, +1, -1),
-    'front_left': (4, +1, +1, +1),
-}
+__all__ = ['CORNERS', 'OMNIX_MOTORS', 'SERVO_FUNCTION', 'to_ardupilot', 'ardupilot_mix']
 
-SERVO_FUNCTION = {corner: 32 + m[0] for corner, m in OMNIX_MOTORS.items()}   # 33..36
+SERVO_FUNCTION = {corner: motor_function(corner) for corner in CORNERS}   # 33..36
 
 
 def to_ardupilot(surge: float, sway: float, yaw: float) -> Tuple[float, float, float]:
@@ -44,9 +42,6 @@ def to_ardupilot(surge: float, sway: float, yaw: float) -> Tuple[float, float, f
 def ardupilot_mix(throttle: float, steering: float, lateral: float) -> Dict[str, float]:
     """What AP_MotorsUGV::output_omni does with the three inputs: per motor the sum of input x
     factor; if any motor exceeds 1, every motor is scaled down by the same factor. Returns the
-    output per corner, -1..1."""
-    out = {c: t * throttle + s * steering + lt * lateral for c, (_, t, s, lt) in OMNIX_MOTORS.items()}
-    peak = max(abs(v) for v in out.values())
-    if peak > 1.0:
-        out = {c: v / peak for c, v in out.items()}
-    return out
+    output per corner, -1..1. (In MANUAL, Rover first scales throttle and steering down together
+    when |throttle| + |steering| > 1: asv_common.vehicle.predict_outputs models that too.)"""
+    return omni_mix(throttle, steering, lateral)

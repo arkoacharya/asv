@@ -9,8 +9,9 @@ System IDs (design decision "System IDs" in docs/sensors/pixhawk.md):
          joystick and MANUAL_CONTROL (handbook 5.3: no control from shore in autonomy).
 
 Component IDs inside the Jetson system: MAVROS 191 (MAV_COMP_ID_ONBOARD_COMPUTER), the
-bench probe 194 (ONBOARD_COMPUTER2), so both can be on the link at once without sharing a
-(sysid, compid) pair, which would confuse ArduPilot's routing table.
+bench probe 194 (ONBOARD_COMPUTER2), the console's Vehicle panel 195 (ONBOARD_COMPUTER3), so
+they can be on the link at once without sharing a (sysid, compid) pair, which would confuse
+ArduPilot's routing table.
 
 Values are plain ints so this module needs no pymavlink.
 """
@@ -20,6 +21,7 @@ VEHICLE_COMPID = 1          # MAV_COMP_ID_AUTOPILOT1
 JETSON_SYSID = 245
 MAVROS_COMPID = 191         # MAV_COMP_ID_ONBOARD_COMPUTER
 PROBE_COMPID = 194          # MAV_COMP_ID_ONBOARD_COMPUTER2
+CONSOLE_COMPID = 195        # MAV_COMP_ID_ONBOARD_COMPUTER3: the console's Vehicle panel (T-414)
 LAPTOP_GCS_SYSID = 255      # QGC / Mission Planner default; deliberately NOT the GCS id
 
 # MAV_AUTOPILOT

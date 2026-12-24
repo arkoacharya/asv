@@ -16,6 +16,8 @@ Frames (Server-Sent Events, see hub.py):
   diag      1 Hz: /diagnostics, newest status per name
   missions  on change: the catalogue
   hold      5 Hz: the console hold, guidance, controller, auto-hold, readiness, hold events (T-413)
+  vehicle   5 Hz while a browser shows the Vehicle view: mapping editor, Pixhawk read, live
+            sticks and outputs, spin tests and answers, files (T-414, core/vehicle.py)
   log/audit ring events
 """
 import io
@@ -32,6 +34,7 @@ import yaml
 from . import missions as msn
 from . import params as prm
 from . import hold as hld
+from . import vehicle as veh
 from . import render, verdicts
 from .authority import ABORT, LEASE, OPERATE, READ, SHORE, AuditLog, Authority
 from .backend import Backend
@@ -80,6 +83,13 @@ DEFAULTS: Dict[str, Any] = {
     'depth_range_m': [0.5, 30.0],
     'hold_max_s': 900.0,           # a console hold ends after this at the latest (T-413)
     'features_file': '',           # asv_bringup/config/features.yaml: which features move the boat
+    # Vehicle panel (T-414): mapping files, the autopilot link, spin-test limits (C-023)
+    'vehicle_dir': '',             # '' = asv_common.vehicle.vehicle_dir() (~/asv_data/vehicle)
+    'autopilot_url': 'auto',       # auto: MAVROS's tools endpoint, else the USB port if free
+    'spin_default_pct': 10.0,      # GUESS: a slow, visible spin of a T200
+    'spin_max_pct': 20.0,
+    'spin_default_s': 2.0,
+    'spin_max_s': 5.0,             # the Pixhawk ends a test by itself after this at the latest
 }
 
 # How long each telemetry key stays fresh (s); rates are the producers' nominal rates.
@@ -183,9 +193,21 @@ class App:
         self.hold_events: deque = deque(maxlen=60)
         self.motion = (hld.motion_features(expand(self.cfg['features_file'])) if self.cfg['features_file']
                        else hld.DEFAULT_MOTION)
+        try:
+            self.vehicle = veh.VehicleSetup(lambda: backend.vehicle_port(str(self.cfg['autopilot_url'])),
+                                            expand(self.cfg['vehicle_dir']) if self.cfg['vehicle_dir'] else '',
+                                            log=lambda level, msg: self.log(level, 'vehicle', msg),
+                                            spin_default_pct=float(self.cfg['spin_default_pct']),
+                                            spin_max_pct=float(self.cfg['spin_max_pct']),
+                                            spin_default_s=float(self.cfg['spin_default_s']),
+                                            spin_max_s=float(self.cfg['spin_max_s']))
+        except Exception as e:      # asv_common missing: the console runs, the panel says why not
+            self.vehicle = None
+            self.problems.append(f'Vehicle panel unavailable: {e}')
         self.ops: Dict[str, Tuple[str, Callable]] = self._op_table()
         if getattr(backend, 'simulated', False):
             self.ops['sim_fault'] = (OPERATE, self._op_sim_fault)
+            self.ops['sim_rc'] = (OPERATE, self._op_sim_rc)
         for p in self.problems:
             self.log(30, 'console', p)
 
@@ -199,6 +221,8 @@ class App:
     def stop(self) -> None:
         self._stop.set()
         self.hold.shutdown()
+        if self.vehicle:
+            self.vehicle.shutdown()
         if self.recorder.recording:
             self.recorder.stop('console shutting down')
         self.video_shutdown()
@@ -269,9 +293,14 @@ class App:
         self._sample_series(now)
         self._mission_watch(now)
         self.hold.tick()
+        if self.vehicle:
+            vctx = self._vehicle_ctx(now)
+            self.vehicle.tick(vctx)
         if n % 2 == 0:
             self.hub.publish('state', self._state_frame(now))
             self.hub.publish('hold', self._hold_frame(now))
+            if self.vehicle and (self.vehicle.port is not None or time.monotonic() < self.vehicle.watch_until):
+                self.hub.publish('vehicle', self.vehicle.frame(vctx))
             self._push_series()
         if n % 10 == 5:
             self.hub.publish('map', self._map_frame(now))
@@ -594,6 +623,31 @@ class App:
             'hold_stop': (ABORT, lambda a, c: self.hold.stop('released by the operator') + (None,)),
             'auto_hold_set': (OPERATE, lambda a, c: self.backend.auto_hold_set(bool(a.get('on'))) + (None,)),
             'sim_push': (OPERATE, self._op_sim_push),
+            # Vehicle panel (T-414, C-023): editing and files stay in the console (SHORE); Apply
+            # and spins reach the Pixhawk (OPERATE); stopping a spin is abort class
+            'vehicle_status': (READ, lambda a, c: self._veh(lambda v: (True, '', v.frame(self._vehicle_ctx())))),
+            'vehicle_watch': (READ, self._op_vehicle_watch),
+            'vehicle_saved': (READ, lambda a, c: self._veh(lambda v: (True, '', {'items': v.saved()}))),
+            'vehicle_read': (SHORE, lambda a, c: self._veh(lambda v: v.read(self._vehicle_ctx()) + (None,))),
+            'vehicle_apply': (OPERATE, lambda a, c: self._veh(
+                lambda v: v.apply(self._vehicle_ctx(), a.get('power_off') is True) + (None,))),
+            'vehicle_spin': (OPERATE, self._op_vehicle_spin),
+            'vehicle_stop': (ABORT, lambda a, c: self._veh(lambda v: v.spin_stop() + (None,))),
+            'vehicle_clear': (SHORE, lambda a, c: self._veh(lambda v: v.clear(a.get('on') is True) + (None,))),
+            'vehicle_observe': (SHORE, lambda a, c: self._veh(
+                lambda v: v.observe(str(a.get('seen', '')), str(a.get('push', 'unknown'))) + (None,))),
+            'vehicle_use_fix': (SHORE, lambda a, c: self._veh(lambda v: v.use_fix() + (None,))),
+            'vehicle_forget': (SHORE, lambda a, c: self._veh(lambda v: v.forget_answers() + (None,))),
+            'vehicle_edit': (SHORE, lambda a, c: self._veh(lambda v: v.edit(str(a.get('path', '')), a.get('value')) + (None,))),
+            'vehicle_take_pixhawk': (SHORE, lambda a, c: self._veh(lambda v: v.take_pixhawk() + (None,))),
+            'vehicle_revert': (SHORE, lambda a, c: self._veh(lambda v: v.revert() + (None,))),
+            'vehicle_reset': (SHORE, lambda a, c: self._veh(lambda v: v.reset() + (None,))),
+            'vehicle_detect': (SHORE, lambda a, c: self._veh(
+                lambda v: v.detect_cancel() + (None,) if a.get('cancel') else v.detect_start(str(a.get('function', ''))) + (None,))),
+            'vehicle_save': (SHORE, lambda a, c: self._veh(lambda v: v.save(str(a.get('name', '')), a.get('overwrite') is True)
+                                                           + (None,))),
+            'vehicle_load': (SHORE, lambda a, c: self._veh(lambda v: v.load(str(a.get('name', ''))) + (None,))),
+            'vehicle_delete': (SHORE, lambda a, c: self._veh(lambda v: v.delete(str(a.get('name', ''))) + (None,))),
         }
 
     def handle_op(self, op: str, args: Dict[str, Any], client: str, peer: str = '') -> Tuple[bool, str, Any]:
@@ -635,6 +689,9 @@ class App:
     def _op_competition(self, a, c):
         if a.get('on') and self.hold.active:
             return False, 'release the console hold first: in competition mode the console starts no hold', None
+        busy = self.vehicle.busy() if self.vehicle else ''
+        if a.get('on') and busy:
+            return False, f'{busy} is running in the Vehicle view: wait for it to end', None
         ok, msg = self.authority.set_competition_mode(bool(a.get('on')))
         return ok, msg, self.authority.state(c)
 
@@ -841,6 +898,9 @@ class App:
         mission runs, and while another task moves the boat; auto-hold steps aside by itself."""
         if self.authority.competition_mode:
             return False, 'competition mode: the console starts no hold (handbook 5.3; the mission decides)', None
+        busy = self.vehicle.busy() if self.vehicle else ''
+        if busy:
+            return False, f'{busy} is running in the Vehicle view: wait for it to end', None
         now = self.backend.now_ns()
         state = (self.telemetry.fresh('mission', now) or {}).get('state', 'IDLE')
         if state in ('RUNNING', 'WAITING_RUN_START'):
@@ -852,6 +912,45 @@ class App:
         if req is None:
             return False, why, None
         return self.hold.start(req) + (self.hold.status(),)
+
+    # ------------------------------------------------------------------------ vehicle panel
+    def _veh(self, fn):
+        if self.vehicle is None:
+            return False, 'the Vehicle panel is unavailable on this console (asv_common not found)', None
+        return fn(self.vehicle)
+
+    def _vehicle_ctx(self, now: Optional[int] = None) -> Dict[str, Any]:
+        now = self.backend.now_ns() if now is None else now
+        T = self.telemetry
+        gate = T.fresh('control.gate', now) or {}
+        return {'autonomous': self.authority.autonomous, 'why': self.authority.autonomous_why,
+                'competition': self.authority.competition_mode, 'holding': self.hold.active,
+                'movers': hld.movers(T.fresh('features', now), self.motion),
+                'mission_state': (T.fresh('mission', now) or {}).get('state', 'IDLE'),
+                'gate_active': bool(gate.get('active'))}
+
+    def _op_vehicle_watch(self, a, c):
+        if self.vehicle is None:
+            return False, 'the Vehicle panel is unavailable on this console (asv_common not found)', None
+        if self.authority.run_lock:
+            return False, 'RUN LOCK: no link to the Pixhawk from the console during a run', None
+        ctx = self._vehicle_ctx()
+        ok, why = self.vehicle.watch(ctx)
+        return True, '' if ok else why, self.vehicle.frame(ctx)
+
+    def _op_vehicle_spin(self, a, c):
+        try:
+            pct = float(a.get('pct', self.cfg['spin_default_pct']))
+            secs = float(a.get('seconds', self.cfg['spin_default_s']))
+        except (TypeError, ValueError):
+            return False, 'pct and seconds must be numbers', None
+        return self._veh(lambda v: v.spin_start(self._vehicle_ctx(), str(a.get('corner', '')), pct, secs) + (None,))
+
+    def _op_sim_rc(self, a, c):
+        try:
+            return self.backend.sim_rc(int(a.get('channel')), int(a.get('pwm'))) + (None,)
+        except (TypeError, ValueError):
+            return False, 'channel and pwm must be whole numbers', None
 
     def _op_sim_push(self, a, c):
         ok, why = self.backend.push_ready()
@@ -875,6 +974,9 @@ class App:
     def _op_mission_start(self, a, c):
         if self.hold.active:
             return False, 'the console is holding the boat: release the hold first', None
+        busy = self.vehicle.busy() if self.vehicle else ''
+        if busy:
+            return False, f'{busy} is running in the Vehicle view: wait for it to end', None
         m = self.catalogue.get(str(a.get('mission', '')))
         if m is None:
             return False, f'no mission {a.get("mission")!r}', None

@@ -2,11 +2,12 @@
 
 The operator console: one page in any browser on the boat's network to watch, tune and run
 the boat. Camera with detections and the heading tape, chart, navigation, missions with a
-preflight, every parameter of every node, processes, recordings and logs.
+preflight, every parameter of every node, processes, recordings and logs, and the one place the
+thruster and transmitter mapping is set (Vehicle view).
 
 | Status | Phase | Tasks | Language | Process |
 | --- | --- | --- | --- | --- |
-| sim-verified (tests; ROS node against the sensor simulators; Hold view against the sim stack, sim_e2e.py section 8) | 1+ (grows every phase) | T-112, T-413 | Python + HTML/JS | its own process on the Jetson |
+| sim-verified (tests; ROS node against the sensor simulators; Hold view against the sim stack, sim_e2e.py section 8; Vehicle view through the ROS node against pixhawk_sim, its link and model against ArduPilot SITL) | 1+ (grows every phase) | T-112, T-413, T-414 | Python + HTML/JS | its own process on the Jetson |
 
 ## Use
 
@@ -23,7 +24,7 @@ python3 -m asv_console.sim_main --fault gnss_heading       # practise with a fau
 ```
 
 Open the page, enter your name once, press **Take control** to change anything. Watching is
-free for any number of browsers (laptop, phone, a judge's tablet). Keys 1-9 and 0 switch views.
+free for any number of browsers (laptop, phone, a judge's tablet). Keys 1-9, 0 and - switch views.
 **Day / Dusk / Night** (top right) follow a ship's chart display: Day for a sunlit tent, Night
 keeps your eyes dark-adapted.
 
@@ -38,6 +39,7 @@ keeps your eyes dark-adapted.
 | 7 Tune | Curated panels (controller gains with gain sets, detector, tracker) and every parameter of every node from its own descriptor: set live, revert to first-seen values, export YAML |
 | 8 System | Console mode (practice / competition), processes (start what is missing; safety layers cannot be stopped from here), diagnostics, Jetson load and heat, the console's inputs and their rates, simulator faults |
 | 9 Logs | /rosout of every node, the audit log (every operation, allowed or refused), operator notes |
+| - Vehicle | **The only place the thruster and RC mapping is set** (T-414, below): the OmniX top view with each thruster's motor number (fixed by its corner), output pin, direction, label and spin-check; **Spin** one thruster at low throttle and say which one moved, the panel works out the corrected wiring; the transmitter's functions (turn, forward, sideways, mode, takeover, arm) with live values and **Detect**; **Read** / **Apply** (write, reboot, read back); save, load, reset; the Pixhawk's parameters next to the editor's |
 | 0 Record | rosbag2 sessions with presets (missions record themselves while RUNNING); **camera video** for a chosen length (10 s to 30 min, or minutes and seconds), with the videos on the boat to play, download or delete. While a video records: a red **● REC 0:42 / 1:00** badge in the header on every view (click: Record view), a red frame and the same badge on the camera picture, and ● REC in the browser tab title |
 
 The status rail across the top has one tile per subsystem: e-stop, autopilot, thrusters,
@@ -65,7 +67,11 @@ with its age. A missing input is never green.
    becomes a thrust. A console hold is refused in competition mode (the mission decides),
    while a mission runs and while another task moves the boat; it ends at its time limit
    (`hold_max_s`, 15 min) even with the laptop gone. Link loss does not stop it: the stops are
-   Release, the RC takeover and the e-stop.
+   Release, the RC takeover and the e-stop. The one other exception (C-023, Apon 2026-12-25)
+   is the Vehicle view's **spin test**: ArduPilot's own Motor Test, one thruster, at most
+   `spin_max_pct` (20 %) for at most `spin_max_s` (5 s) timed by the Pixhawk itself, only in
+   practice mode with the boat disarmed and nothing else moving it, after the operator ticks
+   *thrusters clear*. It exists to check the wiring, never to drive.
 4. **Safety layers are protected.** Processes marked `protected` (gate, supervisor) start from
    here but never stop from here; parameters of nodes in `protected_param_nodes` are read-only.
 5. **One owner per device.** A start is refused while the device's driver node (the `devices`
@@ -98,7 +104,7 @@ move the boat?* in the view says which is missing:
 | Needs | Today (2026-12-24) | Exit check |
 | --- | --- | --- |
 | RC receiver and the strict channel 6 switch (`control_switch.lua`) | receiver works; strict switch installed (practice mode), bench tests next | thrusters off, `/mavros/rc/out` outputs 3-6: ch6 HIGH -> 1500 whatever the sticks do; transmitter off -> `practice_mode.py status` says PILOT side |
-| Thruster outputs mapped to corners on the hull (PLAN.md feature 3) | saved params, unverified | each motor test spins the corner it names |
+| Thruster outputs mapped to corners on the hull (PLAN.md feature 3) | Vehicle view built (T-414); saved params, unverified on the hull | Vehicle view: all four thrusters spin-checked ✓ |
 | Actuator gate (T-203) | not started | `/control/autonomy_engaged` true only with the takeover released |
 | Odometry from the VN-200 and UM982 (PLAN.md feature 1) | not built | `/odometry/local` at 50 Hz, Odometry row green |
 | Feature statuses allowed by the profile | hold_fast and guidance are sim-verified: refused by profile boat | start with `boat.launch.py profile:=bench` for the shadow test |
@@ -108,6 +114,43 @@ the hull by hand, see the distance and the controller's push and inputs answer (
 SHADOW: nothing is sent); (2) **live** in the water once the gate exists: Hold here with the
 RC transmitter in hand, push on the hull away from the thrusters, Release or take over.
 Keep hands and lines clear of the T200 propellers.
+
+## Vehicle setup: thrusters and transmitter (T-414)
+
+Apon, 2026-12-25: the numbering and channel mixing were mixed up before and the boat navigated
+wrongly, so this view is **the only place the mapping is set**. Everything else reads it: the
+active mapping is `~/asv_data/vehicle/active.yaml`, written only after a successful Apply; the
+repo's `asv_bringup/config/boat/vehicle.yaml` is the design default (*Reset*). `pixhawk_monitor`
+takes the takeover channel from it, `pixhawk_probe` reports whether the Pixhawk still matches
+it, `mavros.launch.py sim:=true` gives it to the simulated Pixhawk, and the gate (T-203) will
+take its channels and stick reversal from it (`asv_common.vehicle.stick_pwm`).
+
+**On the boat, the first time** (MAVROS running, so the panel reaches the Pixhawk through
+MAVROS's tools endpoint; the probe must not run at the same time):
+
+1. Take control, open **Vehicle** (key `-`). *Pixhawk via MAVROS tools port* goes green.
+2. **Read Pixhawk**. The editor holds the design default; *Pixhawk differs* lists what Apply
+   would change (*Parameters: Pixhawk vs editor* at the bottom). If the Pixhawk's own mapping
+   is the one you believe in, **Take the Pixhawk's**.
+3. **Apply to Pixhawk…**: tick *thruster power is OFF*, Apply. It writes the differences, reboots
+   the Pixhawk (about 10 s; MAVROS reconnects) and reads everything back. It also sets
+   `PILOT_STEER_TYPE 3` (E-035: with the default 0, Rover reverses the turn whenever the
+   throttle is negative, so a Jetson command "astern while turning right" turns left).
+4. Power the thrusters, boat on its stand or tied in the water, nothing near the propellers.
+   Tick **Thrusters clear**. Press **Spin** on each row (10 %, 2 s). After each: click the
+   thruster that moved, then which way the water (or air) went. A correct one gets ✓.
+5. If any was wrong, **Put the fix in the editor** (after all four), Apply again (power off),
+   spin all four again. Done when all four show ✓.
+6. **Transmitter**: wiggle each stick; its row's bar and its channel below move. Pushing right
+   or up must show **+**; if a stick reads backwards, set it *Reversed* (the gate reverses its
+   commands the same way). Or press **Detect** and do what it says. Switches show their meaning
+   (takeover: PILOT side / JETSON side); a switch that reads backwards is reversed **on the
+   FS-i6** (`control_switch.lua` reads switches as raw PWM). Apply after any change.
+7. Optional whole-boat check: armed in MANUAL with the sticks, *Checks* says whether every
+   thruster output follows the sticks as the mapping says.
+
+The STOP button sends ArduPilot's stop (the test also stops by itself at its time). The arm
+switch does **not** stop a motor test (SITL, pitfall 38): thruster power and the e-stop do.
 
 ## Extending it (no code changes)
 
@@ -173,8 +216,23 @@ While a video records: `topics.colour_encoded` (`/oak/rgb/image_raw/ffmpeg`,
 `ffmpeg_image_transport_msgs/FFMPEGPacket`, QoS reliability copied from the camera), or the
 colour image when re-encoding.
 
+Vehicle view (T-414): MAVLink to the Pixhawk itself, not through ROS (MAVROS's parameter
+plugin is off, C-018): `pixhawk_tools.autopilot.AutopilotLink` on MAVROS's tools endpoint
+(`udpout:127.0.0.1:14561`, ardupilot_link.yaml) or, with MAVROS stopped, the USB port if nobody
+holds it (`autopilot_url`, default `auto`); system 245, component 195. Open only while a browser
+shows the view (`vehicle_watch` every 4 s, closed 20 s after), never while the boat is
+autonomous. Reads and writes the mapping parameters, reboots, sends MAV_CMD_DO_MOTOR_TEST.
+Files: `vehicle_dir` (`~/asv_data/vehicle`): `active.yaml`, `saved/<name>.yaml`,
+`history/<time>.yaml` (the previous active mapping at each Apply, last 30).
+Operations: `vehicle_watch`, `vehicle_status`, `vehicle_saved` (read); `vehicle_read`,
+`vehicle_edit`, `vehicle_take_pixhawk`, `vehicle_revert`, `vehicle_reset`, `vehicle_clear`,
+`vehicle_observe`, `vehicle_use_fix`, `vehicle_forget`, `vehicle_detect`, `vehicle_save`,
+`vehicle_load`, `vehicle_delete` (shore: lease, change only the console); `vehicle_apply`,
+`vehicle_spin` (operate); `vehicle_stop` (abort); `sim_rc` (simulator only).
+
 HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 5 Hz, hold
-5 Hz, map 1 Hz, series, nodes, diag, missions, course, log, audit, ping 1 Hz); `POST /api/op`
+5 Hz, vehicle 5 Hz while the view is open, map 1 Hz, series, nodes, diag, missions, course,
+log, audit, ping 1 Hz); `POST /api/op`
 (`{op, client, ...}` -> `{ok, msg, data}`); `/api/stream.mjpg?view=&w=&fps=`;
 `/api/frame.jpg`; `/api/depth?u=&v=`; `/api/download?what=params|audit`; `/api/video?file=&dl=1`
 (a recorded video, streamed in 1 MB chunks, Range requests so a browser can seek).
@@ -225,6 +283,12 @@ HTTP (port 8090): `/` the page; `/api/events` (Server-Sent Events: hello, state 
 | *Play* shows nothing for a camera video | The browser cannot decode H.265 on that laptop: *Download* and open it in VLC. Re-encoded videos are H.264 and play anywhere. |
 | A button needs several clicks | Fixed (E-023): pull and restart the console, then reload the page (Ctrl+Shift+R). |
 | Many browsers make the Jetson busy | Each camera view costs one JPEG render per period, shared by all browsers; lower `max_fps` or the stream width. |
+| Vehicle view: *no autopilot: udpout:127.0.0.1:14561: no heartbeat* | MAVROS is not running (`ros2 launch asv_bringup mavros.launch.py`), or `pixhawk_probe` is using the tools endpoint at the same time (it answers whoever sent last): stop the probe. With MAVROS stopped the panel opens the USB port itself if nobody holds it (`practice_mode.py` does). |
+| Spin refused: *the Pixhawk is ARMED* | Disarm with the arm switch. A motor test would take over a driven boat, so the panel never starts one on an armed Pixhawk. |
+| Spin: *motor test failed: Motor Test: Safety switch* / *RC not calibrated* / *PreArm: ...* | The Pixhawk refused to arm for the test: press the safety switch (or `BRD_SAFETY_DEFLT 0`), do the radio calibration, or fix what the PreArm message names. |
+| Two thrusters spin at once | A second motor test sent while one runs leaves the first motor running (SITL); the panel waits for each test's end plus 0.8 s. Another tool (Mission Planner's motor test) may be the cause: use one tool at a time. |
+| Apply: *the mapping is HALF written* | A parameter did not read back: Apply again, or Take the Pixhawk's to see what it holds. |
+| After Mission Planner or a params file was loaded | Read Pixhawk: *Pixhawk differs* shows what changed. Apply puts the active mapping back; Take the Pixhawk's adopts theirs. |
 
 ## Design decisions
 
@@ -348,6 +412,54 @@ the operator to stop from the console. `hold_stop` is an abort-class operation.
 ROS nodes use, and the real auto-hold policy. A toy model would have shown margin events that
 the boat never makes. Without the cores, hold and push are refused with the reason.
 
+**The vehicle mapping: one file, one writer, compared with the Pixhawk** (D-027, T-414).
+
+| | Pixhawk parameters only (Mission Planner screens) | A file only (nodes trust it) | **A file written only by this view + the Pixhawk's parameters written from it and compared** |
+| --- | --- | --- | --- |
+| How it went wrong before | any tool, any params file, any calibration changes it silently | the Pixhawk does something else and nobody sees | **every write is Apply (read back); a Read shows any drift; the probe reports it** |
+| Programs that need the channels | must read parameters at start (MAVROS's param plugin is off, C-018) | read the file | **read the file; the gate (T-203) also checks the Pixhawk before it engages** |
+| Simulators | need their own copy | read the file | **read the file (pixhawk_sim `--vehicle`)** |
+| Proof the hull matches | none | none | **a spin-check per thruster, kept until its output or direction changes** |
+
+**A thruster's number is its corner; the panel sets its output pin.** ArduPilot's OmniX mixer
+gives each motor number fixed factors (AP_MotorsUGV.cpp: Motor 1 is front right, ...), so a
+"number" set per thruster is either the same thing as the corner or a mixing error. What really
+gets mixed up is which ESC sits on which output pin, and its direction: those are what the panel
+edits (setting a pin another thruster uses swaps the two), with a free label for the team's own
+names. The spin test checks it against the hull, and four answers solve any of the 24 wirings x
+16 direction sets (`asv_common/test/test_vehicle.py`).
+
+**Spin test = ArduPilot's Motor Test, from the console** (C-023, changes C-017/C-022 rule 3).
+Alternatives: RC overrides from the console (a second writer of `/mavros/rc/override`, against
+conventions section 8, and it only moves sticks, not one thruster); `MAV_CMD_DO_SET_SERVO`
+(refused on outputs with a function, no timeout of its own); Mission Planner's Motor Test page
+(same command, but a second tool on the link and nobody records the answer). Motor Test drives
+one motor function by number, arms for its time and stops by itself even if the console dies;
+the panel adds the rules above. Facts it relies on, from ArduPilot Rover 4.7.3 SITL
+(`pixhawk_tools/test/sitl_vehicle.py`, 20/20): the right output moves, `SERVOn_REVERSED`
+applies in percent mode, a stop with timeout 0 ends it, a **disarm does not**, and a **second
+test sent while one runs leaves the first motor running**, so the panel times each test on its
+own clock and waits 0.8 s after its end. It also refuses an armed Pixhawk: ArduPilot would start
+a motor test on an armed, driven boat.
+
+**Reversal: sticks on the Pixhawk, switches on the transmitter.** `RCn_REVERSED` reverses the
+Jetson's overrides too (RC_Channel::update applies it after the override), so a stick reversed
+on the Pixhawk is recorded in the mapping and the gate reverses its commands the same way
+(`stick_pwm`). Switches would need `RC_OPTIONS` bit 7 on the ArduPilot side while
+`control_switch.lua` reads them as raw PWM: the two would disagree about who drives. So the panel
+refuses switch reversal and shows the switch's live meaning instead.
+
+**The Pixhawk link is the console's own, not a ROS service.** A `pixhawk_config` node owning
+the link (PLAN.md feature 3) would let the gate ask it too; it costs a node, interfaces and a
+second place for the rules, and the console still has to show live sticks. The link code lives
+in pixhawk_tools (`autopilot.py`), ROS-free, so such a node can wrap it later without changing
+the panel. Its cost: one tool at a time on the tools endpoint (the probe), which the
+troubleshooting row and the 20 s idle close handle.
+
+**Detect** learns a function's channel from a deliberate move (the channel that moved most,
+twice as far as any other, held 0.8 s) and its direction from the move's sign. Wiggle-and-watch
+is how the wiring is checked anyway; typing channel numbers is how it went wrong.
+
 **Vanilla ES modules, no build step**: the page loads from the boat with no internet at the
 lake, nothing to compile on the Jetson, readable in five years. Local fonts only (DIN-family
 stack with tabular figures).
@@ -385,3 +497,13 @@ resumes, competition mode refuses, push limits). The ROS path end to end is sect
 `asv_bringup/test/sim_e2e.py`.
 `test_stream_decode.py`: the console's H.265 decoder (from mid-GOP, at the asked rate; killed
 and restarted; overload drops to keyframes; no headers; wrong codec).
+`test_vehicle_panel.py`: the Vehicle view's runner on the simulated Pixhawk with a hull wired
+wrong on purpose: Read, Apply (refused without the power-off tick), four spins answered from the
+hull, the solved fix, Apply, four spins all confirmed and stamped in `active.yaml`, history;
+every spin guard (competition mode, hold, a moving task, mission, gate, autonomy, limits, one at
+a time, an unanswered spin, armed); the 0.8 s gap and why (both motors run on overlap); Detect
+for a reversed stick, a stick on another channel and a switch read backwards; edit swaps and
+refusals; save, load, reset, delete; the link closing when unwatched or autonomous; and the
+console operations with their classes (watch without a lease, edit needs one, competition mode
+refuses a spin, a hold is refused during a spin). The link itself: `pixhawk_tools/test/
+test_autopilot.py` against pixhawk_sim; against ArduPilot: `sitl_vehicle.py`.

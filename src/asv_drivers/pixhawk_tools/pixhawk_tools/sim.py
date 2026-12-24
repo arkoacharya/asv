@@ -18,6 +18,13 @@ What it models, each checked against ArduPilot Rover 4.7.2 SITL with the same pr
     Override Enable switch (LOW disables and clears), the switch's own channel never
     overridden; and with NO receiver ever seen, a channel keeps its last override value
   - reboot (MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN), TIMESYNC, AUTOPILOT_VERSION, SYSTEM_TIME
+  - outputs (SERVO_OUTPUT_RAW) as Rover OmniX computes them in MANUAL, from the parameters
+    and the RC inputs (asv_common.vehicle.predict_outputs, checked against SITL); motor test
+    (MAV_CMD_DO_MOTOR_TEST) as Rover/motor_test.cpp: arms, one motor, the autopilot's own
+    timeout (30 s at most), timeout 0 stops it, a disarm does NOT stop its output, and a second
+    test sent while one runs leaves the first motor running too [SITL]
+  - the vehicle mapping: --vehicle FILE applies a vehicle.yaml's parameters (T-414); the
+    receiver's sticks come from --rc-file (JSON {"1": 1500, ...}, re-read when it changes)
   - faults: --drop (packet loss), --silence-after, --reboot-after
 
     pixhawk_sim --usb 5770 --loopback                       # factory Pixhawk, USB only
@@ -37,7 +44,14 @@ from pymavlink import mavutil  # noqa: E402
 
 from .core import ids  # noqa: E402
 
+try:
+    from asv_common import vehicle as V  # noqa: E402
+except ImportError:      # a source checkout without the workspace sourced
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'asv_common'))
+    from asv_common import vehicle as V  # noqa: E402
+
 M = mavutil.mavlink
+MAV_CMD_DO_MOTOR_TEST = 209
 
 MODE_MANUAL = 0
 FW = {'4.7.2': (4, 7, 2), '4.6.3': (4, 6, 3), '4.5.7': (4, 5, 7), '4.4.4': (4, 4, 4)}
@@ -54,13 +68,29 @@ def factory_params(new_names=True):
         p.update({'MAV_SYSID': 1, 'MAV_GCS_SYSID': 255, 'MAV_GCS_SYSID_HI': 0, 'MAV_OPTIONS': 0})
     else:
         p.update({'SYSID_THISMAV': 1, 'SYSID_MYGCS': 255, 'SYSID_ENFORCE': 0})
+    p.update({'PILOT_STEER_TYPE': 0, 'MANUAL_STR_EXPO': 0, 'BRD_SAFETY_DEFLT': 0})
     for ch in range(1, 17):
         p['RC%d_OPTION' % ch] = 0
         p['RC%d_MIN' % ch], p['RC%d_MAX' % ch], p['RC%d_TRIM' % ch] = 1100, 1900, 1500
+        p['RC%d_REVERSED' % ch] = 0
+        p['RC%d_DZ' % ch] = 30 if ch in (1, 3, 4) else 0      # Rover's default dead zone on its control channels
     for n in range(1, 17):
         p['SERVO%d_FUNCTION' % n] = 0
+        p['SERVO%d_REVERSED' % n] = 0
+        p['SERVO%d_MIN' % n], p['SERVO%d_TRIM' % n], p['SERVO%d_MAX' % n] = 1100, 1500, 1900
+    # The simulated board's own starting state (probe tests rely on it); the boat's mapping comes
+    # from --vehicle (mavros.launch.py sim:=true passes the active vehicle mapping, T-414).
     p.update({'SERVO1_FUNCTION': 33, 'SERVO2_FUNCTION': 34, 'SERVO3_FUNCTION': 35, 'SERVO4_FUNCTION': 36})
     return p
+
+
+def apply_vehicle(p, path):
+    """The Pixhawk as the console's Vehicle panel leaves it after Apply (T-414)."""
+    cfg, problems = V.load(path)
+    if cfg is None:
+        raise SystemExit('pixhawk_sim: --vehicle %s: %s' % (path, '; '.join(problems)))
+    for name, (value, _) in V.expected_params(cfg, p).items():
+        p[name] = value
 
 
 NET_TREE = {
@@ -200,6 +230,8 @@ class PixhawkSim:
         self.t0 = time.monotonic()
         self.unplugged = False
         self.unplug_until = 0.0
+        self.mtest = None           # running motor test: {'motor', 'type', 'value', 'until'}
+        self._rc_file = (None, None)
         self._open_ports()
 
     # ---------------------------------------------------------------- params
@@ -211,6 +243,8 @@ class PixhawkSim:
         p = factory_params(self.new_names)
         if self.a.preset == 'linked':
             apply_preset_linked(p, self.a.jetson_ip, self.new_names)
+        if self.a.vehicle:
+            apply_vehicle(p, self.a.vehicle)
         for kv in self.a.param or []:
             k, v = kv.split('=')
             p[k] = float(v)
@@ -299,6 +333,7 @@ class PixhawkSim:
     def _finish_reboot(self):
         self.boot_t = time.monotonic()
         self.armed = False
+        self.mtest = None
         self.ovr = [0] * 18
         self.gcs_overrides_enabled = True
         self._open_ports()
@@ -314,12 +349,35 @@ class PixhawkSim:
         if self.a.rc != 'ok':
             return None
         v = [1500] * 16 + [0, 0]
-        v[int(self.params.get('MODE_CH', 8)) - 1] = 1100       # mode switch position 1 (MANUAL)
+        mode_ch = int(self.params.get('MODE_CH', 8))
+        if 1 <= mode_ch <= 16:
+            v[mode_ch - 1] = 1100                                 # mode switch position 1 (MANUAL)
         v[int(self.params.get('RCMAP_THROTTLE', 3)) - 1] = 1500
         for ch in range(1, 17):
             if int(self.params.get('RC%d_OPTION' % ch, 0)) == ids.RC_OPTION_RC_OVERRIDE_ENABLE:
                 v[ch - 1] = self.switch_pwm
+        for ch, pwm in self.rc_file_values().items():
+            if 1 <= ch <= 16:
+                v[ch - 1] = pwm
         return v
+
+    def rc_file_values(self):
+        """Sticks and switches from --rc-file, re-read when the file changes."""
+        path = self.a.rc_file
+        if not path:
+            return {}
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return {}
+        if self._rc_file[0] != mtime:
+            try:
+                with open(path) as f:
+                    vals = {int(k): int(v) for k, v in json.load(f).items()}
+                self._rc_file = (mtime, vals)
+            except (OSError, ValueError):
+                return self._rc_file[1] or {}
+        return self._rc_file[1] or {}
 
     def override_timeout(self):
         t = float(self.params.get('RC_OVERRIDE_TIME', 3.0))
@@ -401,7 +459,7 @@ class PixhawkSim:
         if mid == 33:
             return mv.global_position_int_encode(tb, -353632610, 1491652300, 584000, 0, 0, 0, 0, 2865)
         if mid == 36:
-            out = [1500] * 16 if not self.armed else self.mix()
+            out = self.outputs()
             return mv.servo_output_raw_encode(tb * 1000, 0, *out[:8], *out[8:16])
         if mid == 65:
             cc = 16 if self.a.rc == 'ok' else 0
@@ -413,14 +471,60 @@ class PixhawkSim:
             return mv.ekf_status_report_encode(0x1FF if self.a.gps else 0x07, 0.1, 0.1, 0.1, 0.1, 0.0)
         return None
 
-    def mix(self):
-        """Rough OmniX mix of steering (ch1), throttle (ch3), lateral (ch4) for SERVO_OUTPUT_RAW."""
-        def n(ch):
-            return max(-1.0, min(1.0, (self.radio_in[ch - 1] - 1500) / 400.0)) if self.radio_in[ch - 1] else 0.0
-        s, t, lat = n(int(self.params['RCMAP_ROLL'])), n(int(self.params['RCMAP_THROTTLE'])), n(int(self.params['RCMAP_YAW']))
-        motors = [t + lat + s, t - lat - s, t - lat + s, t + lat - s]
-        out = [int(1500 + 400 * max(-1, min(1, m))) for m in motors] + [0] * 12
+    def outputs(self):
+        """What the output pins carry: Rover OmniX in MANUAL from the parameters and RC
+        inputs, or the motor under test (asv_common.vehicle.predict_outputs, SITL-checked)."""
+        radio = [int(v or 0) for v in self.radio_in[:16]]
+        mt = self.mtest
+        if mt is not None and mt['type'] == 0:
+            out = V.predict_outputs(self.params, radio, False, motor_test=(mt['motor'], mt['value']))
+            for m, v in mt['stale'].items():           # a test started while another ran: both run
+                more = V.predict_outputs(self.params, radio, False, motor_test=(m, v))
+                out = [b if int(self.params.get('SERVO%d_FUNCTION' % (i + 1), 0)) == 32 + m else a
+                       for i, (a, b) in enumerate(zip(out, more))]
+            return out
+        out = V.predict_outputs(self.params, radio, self.armed and self.mode == MODE_MANUAL)
+        if mt is not None and mt['type'] == 1:        # PWM straight to the motor's outputs
+            for n in range(1, 17):
+                if int(self.params.get('SERVO%d_FUNCTION' % n, 0)) == 32 + mt['motor']:
+                    out[n - 1] = int(mt['value'])
         return out
+
+    def motor_test(self, msg, now):
+        """MAV_CMD_DO_MOTOR_TEST as Rover/motor_test.cpp: checks only when not running; arms;
+        the timeout is the autopilot's own (30 s at most); timeout 0 stops at the next loop."""
+        seq, typ = int(msg.param1), int(msg.param2)
+        val, tmo = int(msg.param3), float(msg.param4)
+        if self.mtest is None:
+            why = None
+            if self.a.safety == 'on':
+                why = 'Motor Test: Safety switch'
+            elif not 1 <= seq <= 4:
+                why = 'Motor Test: invalid motor (%d)' % seq
+            elif typ > 2:
+                why = 'Motor Test: invalid throttle type: %d' % typ
+            elif typ == 1 and val > 2200:
+                why = 'Motor Test: pwm (%d) too high' % val
+            elif typ == 0 and val > 100:
+                why = 'Motor Test: percentage (%d) too high' % val
+            if why:
+                self.statustext(why, 2)
+                return M.MAV_RESULT_FAILED
+            if not self.armed:
+                self.armed = True
+                self.statustext('Throttle armed')
+        stale = dict(self.mtest['stale']) if self.mtest else {}
+        if self.mtest and self.mtest['motor'] != seq and self.mtest['type'] == 0:
+            stale[self.mtest['motor']] = self.mtest['value']     # [SITL] the first motor keeps its value
+        stale.pop(seq, None)
+        self.mtest = {'motor': seq, 'type': typ, 'value': val, 'until': now + max(0.0, min(tmo, 30.0)), 'stale': stale}
+        return M.MAV_RESULT_ACCEPTED
+
+    def motor_test_tick(self, now):
+        if self.mtest is not None and now >= self.mtest['until']:
+            self.mtest = None
+            self.armed = False
+            self.statustext('Throttle disarmed')
 
     def heartbeat(self, port):
         base = ids.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED | (ids.MAV_MODE_FLAG_SAFETY_ARMED if self.armed else 0)
@@ -504,8 +608,13 @@ class PixhawkSim:
                 res = M.MAV_RESULT_DENIED
             elif int(msg.param1) == 1:
                 after = 'reboot'
-        elif c == 400:   # COMPONENT_ARM_DISARM
+        elif c == 400:   # COMPONENT_ARM_DISARM (a disarm does not end a running motor test [SITL])
+            was = self.armed
             self.armed = msg.param1 > 0.5
+            if was != self.armed:
+                self.statustext('Throttle armed' if self.armed else 'Throttle disarmed')
+        elif c == MAV_CMD_DO_MOTOR_TEST:
+            res = self.motor_test(msg, time.monotonic())
         elif c == 176:   # DO_SET_MODE
             self.mode = int(msg.param2)
         else:
@@ -552,6 +661,7 @@ class PixhawkSim:
                         continue
                     self.handle(p, msg, now)
             self.update_rc(now)
+            self.motor_test_tick(now)
             if self.silent:
                 time.sleep(0.005)
                 continue
@@ -587,6 +697,11 @@ def parse_args(argv=None):
     ap.add_argument('--param', action='append', help='NAME=VALUE at start (repeatable)')
     ap.add_argument('--rc', choices=['ok', 'none'], default='ok', help='RC receiver present or never seen')
     ap.add_argument('--switch', choices=['high', 'low', 'mid'], default='high', help='RC override switch position')
+    ap.add_argument('--rc-file', default='', help='JSON {"channel": pwm} for the receiver\'s sticks and switches, '
+                                                  're-read when it changes')
+    ap.add_argument('--vehicle', default='', help='apply this vehicle.yaml\'s mapping to the parameters at start (T-414)')
+    ap.add_argument('--safety', choices=['off', 'on'], default='off', help='hardware safety switch not pressed: '
+                                                                       'motor tests refused')
     ap.add_argument('--gps', action='store_true', help='report a 3D fix')
     ap.add_argument('--drop', type=float, default=0.0, help='probability of dropping each packet (both directions)')
     ap.add_argument('--silence-after', type=float, default=0.0, help='stop sending after this many seconds')

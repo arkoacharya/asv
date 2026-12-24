@@ -1,6 +1,8 @@
 # ArduPilot parameters for the Pixhawk <-> Jetson link (T-105). First part of the ArduPilot
-# baseline that T-201 completes (frame, failsafes, RC). Read by pixhawk_probe: it compares the
-# Pixhawk with this file and, with --apply-link-params, writes what differs (disarmed only).
+# baseline that T-201 completes (failsafes). Read by pixhawk_probe: it compares the Pixhawk
+# with this file and, with --apply-link-params, writes what differs (disarmed only).
+# The frame, thruster outputs and RC channel mapping are NOT here: they are the vehicle mapping
+# (config/boat/vehicle.yaml, T-414), set only from the console's Vehicle view.
 # Design and alternatives: docs/sensors/pixhawk.md ("Design decisions").
 #
 # Generated from this file by the probe (not listed below):

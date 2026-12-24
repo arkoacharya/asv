@@ -132,7 +132,14 @@ not sent (the actuator gate ignores it), and is compared with what the boat actu
 
 ## 8. Actuators and safety
 
-- **Only `actuator_gate` writes `/mavros/rc/override`.** Nothing else commands the thrusters.
+- **Only `actuator_gate` writes `/mavros/rc/override`.** Nothing else commands the thrusters,
+  with one bench exception (C-023): the console Vehicle view's spin test, ArduPilot's own Motor
+  Test for one thruster at low throttle, timed by the Pixhawk, on a disarmed boat in practice
+  mode.
+- **The vehicle mapping** (thruster outputs and directions, RC channels, frame) is set only in
+  the console's Vehicle view (T-414, D-027): it writes `~/asv_data/vehicle/active.yaml` and the
+  Pixhawk's parameters (read back). Code reads it through `asv_common.vehicle`; nothing else
+  hard-codes a channel or an output number.
 - The gate sends neutral on a stale command, a supervisor stop, a wrong ArduPilot mode or the
   override switch off (RCx_OPTION=46), and latches after an RC takeover until the operator
   re-enables autonomy (C-002).

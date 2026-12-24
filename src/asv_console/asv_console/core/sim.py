@@ -19,6 +19,8 @@ What it models, and how little:
   * a mission executive: RunMission goals, WAITING_RUN_START, task by task, abort
   * hold and push (T-413, sim_hold.py): the boat's own guidance, controller and boat model,
     when their ROS-free cores import; auto-hold with the real policy (off at start)
+  * the Vehicle panel's Pixhawk (T-414, sim_vehicle.py): parameters, motor tests and a
+    transmitter, on a hull wired wrong on purpose
 
 Fault injection (for practising the operator's side): `fault(name, on)` with names
 'gnss_heading', 'camera', 'imu', 'clock', 'estop'.
@@ -39,6 +41,7 @@ import yaml
 from .backend import Backend, Frame
 from .params import ParamRow, check
 from .sim_hold import SimDynamics, SimHoldPort
+from .sim_vehicle import SimAutopilot
 
 R_EARTH = 6378137.0
 CAM_W, CAM_H = 1280, 800
@@ -202,6 +205,7 @@ class SimBackend(Backend):
         self.estop = False
         self.dyn = SimDynamics(self)
         self._hold_port = SimHoldPort(self.dyn)
+        self._autopilot = None              # the Vehicle panel's simulated Pixhawk, made on first use
 
     # ------------------------------------------------------------------ course
     def _load_course(self, path: Optional[str]) -> Dict[str, Any]:
@@ -349,6 +353,16 @@ class SimBackend(Backend):
         except Exception as e:  # noqa: BLE001  HoldRefused, or the cores missing
             return False, str(e)
         return True, f'pushing {math.hypot(fx, fy):.0f} N' + (f', {mz:.0f} N m' if mz else '') + f' for {seconds:.0f} s'
+
+    def vehicle_port(self, url: str = 'auto'):
+        if self._autopilot is None:          # one board: its parameters survive the panel closing the link
+            self._autopilot = SimAutopilot()
+        return self._autopilot
+
+    def sim_rc(self, channel: int, pwm: int):
+        if self._autopilot is None:
+            return False, 'open the Vehicle view first'
+        return self._autopilot.set_rc(int(channel), int(pwm))
 
     def fault(self, name: str, on: bool) -> None:
         self.faults[name] = on

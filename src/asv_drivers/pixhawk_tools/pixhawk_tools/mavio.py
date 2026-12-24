@@ -46,6 +46,7 @@ class MavIO:
         self.last_hb = None             # last HEARTBEAT message from the vehicle autopilot
         self.last_hb_t: Optional[float] = None
         self.latest: Dict[str, object] = {}
+        self.latest_t: Dict[str, float] = {}     # when each `latest` message arrived (clock)
         self.statustext: List[Tuple[float, int, str]] = []
         self.others: Dict[Tuple[int, int], Tuple[int, float]] = {}   # other senders: (type, last seen)
         self._next_hb = 0.0
@@ -70,6 +71,7 @@ class MavIO:
         self.seq.add(src[0], src[1], msg.get_seq())
         self.rates.add(t, now)
         self.latest[t] = msg
+        self.latest_t[t] = now
         if t == 'HEARTBEAT':
             self.last_hb, self.last_hb_t = msg, now
         elif t == 'SYSTEM_TIME':

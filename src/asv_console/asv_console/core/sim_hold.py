@@ -34,7 +34,7 @@ def cores() -> Tuple[Optional[Dict[str, Any]], str]:
         from asv_sim.core.closed_loop import Loop                      # noqa: PLC0415
     except ImportError:
         src = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-        for pkg in ('asv_sim', 'asv_guidance', 'asv_control'):
+        for pkg in ('asv_sim', 'asv_guidance', 'asv_control', 'asv_common'):
             d = os.path.join(src, pkg)
             if os.path.isdir(os.path.join(d, pkg)) and d not in sys.path:
                 sys.path.append(d)

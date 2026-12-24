@@ -18,6 +18,8 @@
   <exec_depend>mavros_msgs</exec_depend>
   <exec_depend>asv_interfaces</exec_depend>
   <exec_depend>asv_system</exec_depend>  <!-- feature leases for the Hold view (T-413) -->
+  <exec_depend>asv_common</exec_depend>  <!-- vehicle mapping model for the Vehicle view (T-414) -->
+  <exec_depend>pixhawk_tools</exec_depend>  <!-- MAVLink link for the Vehicle view (T-414) -->
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>asv_viewer</exec_depend>
   <exec_depend>asv_bringup</exec_depend>

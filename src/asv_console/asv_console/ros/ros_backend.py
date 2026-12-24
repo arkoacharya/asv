@@ -307,6 +307,16 @@ class RosBackend(Backend):
         threading.Thread(target=run, name='sim-push', daemon=True).start()
         return True, f'pushing {math.hypot(fx, fy):.0f} N' + (f', {mz:.0f} N m' if mz else '') + f' for ~{max(2.0, seconds):.0f} s'
 
+    # ------------------------------------------------------------------ vehicle panel (T-414)
+    def vehicle_port(self, url: str = 'auto'):
+        """The Pixhawk over MAVLink (pixhawk_tools.autopilot): MAVROS's tools endpoint, or the USB
+        port when MAVROS is stopped. Not through ROS: MAVROS's parameter plugin is off (C-018)."""
+        try:
+            from pixhawk_tools.autopilot import AutopilotLink          # noqa: PLC0415
+        except ImportError as e:
+            raise RuntimeError(f'pixhawk_tools or pymavlink not installed ({e}): run scripts/setup_pixhawk_host.sh')
+        return AutopilotLink(url or 'auto', log=lambda msg: self.app.log(20, 'vehicle', msg) if self.app else None)
+
     def _on_log(self, m):
         if m.name == self.node.get_name():
             return

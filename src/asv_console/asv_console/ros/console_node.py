@@ -9,6 +9,8 @@ publishes to an actuator topic (only the actuator gate writes /mavros/rc/overrid
 conventions section 8); it can call services, the mission action and the hold action (a
 station_keep lease as holder `console`, T-413), each passing the console's authority rules
 (lease, run lock) first. Its one publisher is /sim/push, created only on a simulated boat.
+The Vehicle panel (T-414) talks MAVLink to the Pixhawk itself (pixhawk_tools.autopilot, the
+MAVROS tools endpoint): parameters, reboot and ArduPilot's motor test (C-023).
 """
 import os
 import shutil
@@ -84,6 +86,12 @@ class ConsoleNode(Node):
             'depth_range_m': p('depth_range_m', [0.5, 30.0], 'Depth colour scale'),
             'hold_max_s': p('hold_max_s', 900.0, 'A hold started from the console ends after this at the latest, s'),
             'features_file': p('features_file', os.path.join(b, 'features.yaml'), 'Feature registry (which features move the boat)'),
+            'vehicle_dir': p('vehicle_dir', '', 'Vehicle mappings (T-414); empty = ~/asv_data/vehicle (asv_common.vehicle)'),
+            'autopilot_url': p('autopilot_url', 'auto', 'Vehicle panel link: auto (MAVROS tools endpoint, else USB) or a pymavlink URL'),
+            'spin_default_pct': p('spin_default_pct', 10.0, 'Spin test throttle offered, percent'),
+            'spin_max_pct': p('spin_max_pct', 20.0, 'Spin test throttle allowed at most, percent (C-023)'),
+            'spin_default_s': p('spin_default_s', 2.0, 'Spin test time offered, s'),
+            'spin_max_s': p('spin_max_s', 5.0, 'Spin test time allowed at most, s (the Pixhawk ends it by itself)'),
         }
         self.topics = {k: p('topics.' + k, v, f'Topic for {k}') for k, v in TOPICS.items()}
         srv = (p('camera_stop_service', 'stop_driver', 'Driver service (relative to camera_node)'),
