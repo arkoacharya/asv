@@ -341,6 +341,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
 | T-412 | Auto-hold: station keeping whenever the boat should be still; hold margin, overpowered and re-anchor reports | `asv_guidance` (`/guidance/auto_hold`, reference generator) | doing: sim-verified 2026-12-24 (branch `feat/F-01-hold-heading-lock`); boat needs T-203 | D-026, E-033, Q-028 |
 | T-413 | Console Hold view: hold here / release / re-anchor, auto-hold switch, margin plot, controller read-out, readiness lines; push pad on the simulator | `asv_console` (`core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`), `GuidanceStatus` fields | doing: sim-verified 2026-12-24 (branch, `sim_e2e.py` section 8); boat needs T-203 + feature 1 | C-022, E-034 |
+| T-414 | Vehicle view: thruster output pins and directions, spin test per thruster, transmitter mapping; the only place the mapping is set (PLAN.md feature 3 step 1) | `asv_console`, `asv_common.vehicle`, `pixhawk_tools.autopilot` | doing: on branch `feat/F-01-hold-heading-lock` | D-028, C-023, E-040, Q-029 |
 | T-411 | `sysid` tool | `asv_tools` | todo | |
 
 ### Phase 5: see
@@ -746,6 +747,9 @@ mechanism, extended from `ardupilot_link.yaml`).
 ### D-027 · Camera for competition: H.265 on the camera, 5 Gbps USB, one recovery path
 2026-12-25 (T-102, viewer chat). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
 
+### D-028 · The vehicle mapping: one file written only by the console's Vehicle view, the Pixhawk written from it and compared (T-414)
+2026-12-25 (T-414). Stub reserving the ID; full entry on `feat/F-01-hold-heading-lock` (feature-integration chat).
+
 ---
 
 ### C-019 · Platform sprint before features (T-007..T-013)
@@ -798,6 +802,9 @@ a motion feature; a mission start and switching competition mode on are refused 
 `hold_max_s` (900 s) limit, link loss does not stop it; `hold_stop` is abort class; audited; the
 push pad only on profile sim. Which missions use the hold features: Apon, when missions are
 written. Answers Q-028.
+
+### C-023 · The console may spin one thruster with ArduPilot's Motor Test (changes C-017, C-022 rule 3 and conventions section 8)
+2026-12-25 (T-414). Stub reserving the ID; full entry on `feat/F-01-hold-heading-lock` (feature-integration chat).
 
 ## 9. Execution log
 
@@ -2056,6 +2063,9 @@ not only the path you follow.
 ### E-039 · Horizon exposure helper can send an exposure window past the sensor edge
 2026-12-25 (T-102). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
 
+### E-040 · The console's view rail hid its last views on a laptop window
+2026-12-25 (T-414). Stub reserving the ID; full entry on `feat/F-01-hold-heading-lock` (feature-integration chat).
+
 ## 11. Known pitfalls
 
 Learned by us or seen in other teams' code. Check new work against this list.
@@ -2163,6 +2173,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open; meanwhile USB is the link (C-020, 2026-12-21), so this no longer blocks T-105 |
 | Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
 | Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | answered 2026-12-24 (Apon): console buttons (C-022, T-413; Hold view); missions will say which hold features they use; `task hold` and `task auto-hold` stay |
+| Q-029 | The thrusters' PWM range and the mode channel (MODE_CH 8 or none) for the vehicle mapping | GUESS values in the mapping | Apon | before water tests | open; full row on `feat/F-01-hold-heading-lock` |
 
 ---
 
