@@ -77,7 +77,8 @@ nothing answering.
 - [x] MAVROS over USB via the relay: 12 s unplug recovered at replug (simulator pty, 2026-12-21)
 - [x] Bench U0-U1 over USB on the Jetson: check PASS, probe 0 loss, RTT p95 4.9 ms (2026-12-24)
 - [x] Bench U2: MAVROS over USB STREAMING, 0 dropped, RTT 1.9 ms (2026-12-24)
-- [ ] Bench: docs/sensors/pixhawk.md USB steps U3-U6 on the real V6X
+- [x] Bench U3-U4 (probe beside MAVROS; unplug = power cycle recovered, no restart) (2026-12-24)
+- [ ] Bench U6 (10 min, 0 loss); U5 again once the Pixhawk has its own 5 V
 - [ ] Boat: link through a 10-minute run with 0 loss; RC takeover seen in `/pixhawk/status`
 
 ## Design decisions

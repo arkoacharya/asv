@@ -686,6 +686,12 @@ Newest first.
   STREAMING, 13907 packets 0 dropped, RTT 1.9 ms, every stream at plan (ATTITUDE 10.00 Hz);
   only problem the absent RC receiver (Q-014). Monitor now logs state changes at the same
   severity too (STREAMING after CONFIGURING were both WARN, so it was silent).
+  U3 PASS (probe beside MAVROS through the tools endpoint: all params PASS, handshake 7 ms,
+  RESULT WARN = bench items only). U4 PASS: cable pulled ~5 s with MAVROS running -> relay
+  `reopens 2`, `dropped while down 108` (MAVROS->Pixhawk during the outage, correctly
+  discarded), `/pixhawk/status` STREAMING, `reconnects 1`, no restart. The Pixhawk is
+  USB-powered only, so that unplug was also a power cycle (U5 covered on the bench; repeat it
+  once the Pixhawk has its own 5 V).
 - Left: Apon's USB steps U0-U6 on the Jetson (section 13); Q-026 (Ethernet cable), Q-014 (RC
   receiver), failsafes back on and the override switch before water (pitfall 32, T-201).
 
