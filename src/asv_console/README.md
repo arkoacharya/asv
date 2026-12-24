@@ -374,13 +374,14 @@ detection bearings, diagnostics). `test_video.py`: both video paths against a re
 stream cut into per-frame packets like the driver's (joins mid-GOP, starts at a keyframe, 30 fps
 out; keyframes without headers -> re-encode; raw mode; refusals, cancel, no picture, file names),
 and over HTTP against the simulator (lease, one at a time, camera settings in the `.json`,
-Range requests, delete); `test_hold.py`: the console hold runner against a fake port (start,
-re-anchor under one lease, a goal ending by itself releases the lease, refusals leave nothing
-held, release while leasing, time limit), request rules, readiness lines, the converters, and
-through the app against the laptop simulator with the real cores (lease needed, push leaves
-the 1 m margin and comes back, mission and competition mode refused while holding, result,
-auto-hold yields and resumes, competition mode refuses, push limits). The ROS path end to end
-is section 8 of `asv_bringup/test/sim_e2e.py`; a camera dropout mid-recording (resumes at a keyframe, real length,
+Range requests, delete); a camera dropout mid-recording (resumes at a keyframe, real length,
 no decoder errors) and a live writer that dies (rebuilt from the backup).
+`test_hold.py`: the console hold runner against a fake port (start, re-anchor under one lease,
+a goal ending by itself releases the lease, refusals leave nothing held, release while
+leasing, time limit), request rules, readiness lines, the converters, and through the app
+against the laptop simulator with the real cores (lease needed, push leaves the 1 m margin and
+comes back, mission and competition mode refused while holding, result, auto-hold yields and
+resumes, competition mode refuses, push limits). The ROS path end to end is section 8 of
+`asv_bringup/test/sim_e2e.py`.
 `test_stream_decode.py`: the console's H.265 decoder (from mid-GOP, at the asked rate; killed
 and restarted; overload drops to keyframes; no headers; wrong codec).
