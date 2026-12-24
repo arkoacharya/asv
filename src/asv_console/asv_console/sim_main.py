@@ -69,6 +69,7 @@ def build_config(paths: Dict[str, Any], sim: bool) -> Dict[str, Any]:
         'mission_dirs': [os.path.join(b, 'missions')],
         'course_dirs': [os.path.join(b, 'course')],
         'tree_dirs': [paths['trees']],
+        'features_file': os.path.join(b, 'features.yaml'),
     }
     try:
         with open(os.path.join(c, 'console.yaml'), encoding='utf-8') as f:

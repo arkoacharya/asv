@@ -130,6 +130,9 @@ class Status:
     max_excursion: float = 0.0        # m, largest low-passed distance since the hold began
     time_outside: float = 0.0         # s, total since the hold began
     excursions: int = 0               # times the boat left the margin
+    target: Optional[Tuple[float, float, float]] = None   # HOLD: the hold point (x, y, psi), moved by a re-anchor
+    hold_position: bool = False       # HOLD: which axes are held (PLAN.md feature 4)
+    hold_heading: bool = False
     done: bool = False
     events: List[Tuple[str, str]] = dataclasses.field(default_factory=list)   # (kind, message) this step
 
@@ -309,6 +312,7 @@ class ReferenceGenerator:
     def _step_hold(self, nav: Nav, t: float, st: Status) -> Reference:
         x, y, psi = self.hold_pose
         hold_pos, hold_hdg = self.hold_axes
+        st.hold_position, st.hold_heading = hold_pos, hold_hdg
         if hold_pos:
             st.position_error = math.hypot(x - nav.x, y - nav.y)
             self._margin(st.position_error, t, st)
@@ -328,6 +332,7 @@ class ReferenceGenerator:
                 self._margin_out(st)
         else:
             x, y = nav.x, nav.y
+        st.target = (x, y, psi)
         if not hold_hdg:
             return Reference(x, y, nav.psi, heading_mode=HEADING_FREE, wave_filter=self.wave_filter,
                              max_speed=self.c.hold_return_speed)

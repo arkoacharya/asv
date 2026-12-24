@@ -36,6 +36,9 @@
     decode_width: 1280
     decode_fps: 15.0
     protected_param_nodes: [/actuator_gate, /supervisor, /collision_guard, /geofence]
+    # Hold view (T-413, C-022): a hold started from the console ends after this at the latest,
+    # even with the laptop gone (link loss does not stop it; the RC takeover and e-stop do)
+    hold_max_s: 900.0
     topics:
       colour: /oak/rgb/image_decoded      # H.265 decoded by image_transport republish (one core);
                                           # /perception/annotated once the detector publishes it (C-013)

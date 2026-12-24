@@ -44,7 +44,7 @@ ros2 run asv_guidance task path --square 20 --speed 0.8           # exit code 0 
 | `/guidance/hold` (action) | asv_interfaces/HoldPosition | `hold_position`, `hold_heading` (at least one), `use_current` or `pose`, `heading_lock`, `margin_m`, `wave_filter`, `duration_s`; result has the farthest excursion, time outside, excursions |
 | `/guidance/follow_path` (action) | asv_interfaces/FollowPath | odom waypoints, speed, `heading_lock`, `final_heading`, `hold_at_end` |
 | `/control/reference` (pub) | asv_interfaces/Reference | pose, velocity feed-forward, `heading_mode`, `position_mode`, wave filter |
-| `/guidance/status` (pub) | asv_interfaces/GuidanceStatus | mode, lock state and reason, segment, progress, cross-track, margin, inside, overpowered |
+| `/guidance/status` (pub) | asv_interfaces/GuidanceStatus | mode, lock state and reason, segment, progress, cross-track, margin, inside, overpowered, excursions, time outside; the hold point (`target`, moved by a re-anchor), the held axes and the heading error (added 2026-12-24 for the console's Hold view, T-413) |
 | `/guidance/auto_hold/status` (pub) | asv_interfaces/AutoHoldStatus | enabled, engaged, state (off, not_engaged, yielded, blocked, waiting, holding), reason |
 | `/guidance/auto_hold/enable` (srv) | std_srvs/SetBool | manual on/off |
 

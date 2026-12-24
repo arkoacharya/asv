@@ -17,6 +17,8 @@ What it models, and how little:
     as the real drivers (vn200_node, um982_node, depthai_ros_driver_v3 per oak.yaml), plus the
     planned control and perception nodes with the starting values of C-008
   * a mission executive: RunMission goals, WAITING_RUN_START, task by task, abort
+  * hold and push (T-413, sim_hold.py): the boat's own guidance, controller and boat model,
+    when their ROS-free cores import; auto-hold with the real policy (off at start)
 
 Fault injection (for practising the operator's side): `fault(name, on)` with names
 'gnss_heading', 'camera', 'imu', 'clock', 'estop'.
@@ -36,6 +38,7 @@ import yaml
 
 from .backend import Backend, Frame
 from .params import ParamRow, check
+from .sim_hold import SimDynamics, SimHoldPort
 
 R_EARTH = 6378137.0
 CAM_W, CAM_H = 1280, 800
@@ -197,6 +200,8 @@ class SimBackend(Backend):
         self._next_track = 1
         self.diag: Dict[str, Dict[str, Any]] = {}
         self.estop = False
+        self.dyn = SimDynamics(self)
+        self._hold_port = SimHoldPort(self.dyn)
 
     # ------------------------------------------------------------------ course
     def _load_course(self, path: Optional[str]) -> Dict[str, Any]:
@@ -325,6 +330,26 @@ class SimBackend(Backend):
         self.app.log(30, 'mission_executive', 'abort: SafeHold')
         return True, 'abort sent: the boat holds position'
 
+    # ------------------------------------------------------------------ hold (T-413)
+    def hold_port(self):
+        return self._hold_port
+
+    def auto_hold_set(self, on: bool):
+        return self.dyn.auto_set(on)
+
+    def push_ready(self):
+        ok, why = self.dyn.available()
+        if ok and self.dyn.mission_running():
+            return False, 'a mission is running: the simulator moves the boat kinematically during missions'
+        return ok, why
+
+    def push(self, fx, fy, mz, seconds):
+        try:
+            self.dyn.push(fx, fy, mz, seconds)
+        except Exception as e:  # noqa: BLE001  HoldRefused, or the cores missing
+            return False, str(e)
+        return True, f'pushing {math.hypot(fx, fy):.0f} N' + (f', {mz:.0f} N m' if mz else '') + f' for {seconds:.0f} s'
+
     def fault(self, name: str, on: bool) -> None:
         self.faults[name] = on
         if name == 'estop':
@@ -358,7 +383,10 @@ class SimBackend(Backend):
                 self._pub_fast(now)
             if k % 5 == 0:
                 self._pub_10hz(now)
+                self.dyn.publish(self.app.put)
                 self._render_if_leased(now)
+            if k % 10 == 0:
+                self.dyn.auto_tick()
             if k % 25 == 0:
                 self._pub_2hz(now)
             if k % 50 == 0:
@@ -415,6 +443,11 @@ class SimBackend(Backend):
                 m['message'] = 'all tasks done'
                 self.app.log(20, 'mission_executive', f'mission {m["mission"]} SUCCEEDED in {m["elapsed_s"]:.0f} s')
             m['tasks'] = [{k: t[k] for k in ('id', 'name', 'tier', 'state', 'detail')} for t in self._mission_plan]
+        if goal is not None and self.dyn.loop is not None:
+            self.dyn.drop('a mission took over the simulated boat')
+        elif self.dyn.step(dt):          # hold / push: the real cores move the boat (sim_hold.py)
+            self._waves(now, dt)
+            return
         # guidance + crude dynamics in the body frame
         if goal is not None and not self.estop:
             de, dn = goal[0] - self.e, goal[1] - self.n
@@ -431,6 +464,9 @@ class SimBackend(Backend):
         drift_e, drift_n = 0.05 * math.sin(now / 37.0), 0.04 * math.cos(now / 29.0)
         self.e += (self.u * math.cos(self.yaw) + drift_e) * dt
         self.n += (self.u * math.sin(self.yaw) + drift_n) * dt
+        self._waves(now, dt)
+
+    def _waves(self, now, dt):
         t = now - self.t0
         self.roll = 4.0 * math.sin(2 * math.pi * t / 3.1) + 1.5 * math.sin(2 * math.pi * t / 5.3 + 1) + self.nrng.normal(0, 0.15)
         self.pitch = 2.2 * math.sin(2 * math.pi * t / 4.3 + 0.5) + self.nrng.normal(0, 0.1)
@@ -504,12 +540,14 @@ class SimBackend(Backend):
                                {'name': 'rgb', 'rate_hz': rgb_rate, 'expected_hz': 30.0, 'age_p50_ms': 41.0, 'age_p95_ms': 55.0},
                                {'name': 'stereo', 'rate_hz': 0.0 if down else 9.9, 'expected_hz': 10.0, 'age_p50_ms': 234.0,
                                 'age_p95_ms': 260.0}]})
-        armed = mission.get('state') == 'RUNNING'
+        holding = self.dyn.goal is not None          # a hold drives the thrusters like a mission does
+        armed = mission.get('state') == 'RUNNING' or holding
         put('mav.state', {'connected': True, 'armed': armed, 'mode': 'MANUAL', 'guided': False})
         put('mav.battery', {'voltage': self.battery_v, 'current': 4.0 + 18.0 * abs(self.u), 'percent': None})
         put('safety.estop', {'engaged': self.estop, 'source': 'wireless' if self.estop else ''})
         put('control.gate', {'active': armed and not self.estop, 'latched': False, 'reason': '' if armed else 'no autonomy',
-                             'source': 'dp_controller' if armed else ''})
+                             'source': ('dp_controller (' + self.dyn.goal['holder'] + ')') if holding else
+                             ('dp_controller' if armed else '')})
         put('tracks', {'items': list(self.tracks.values())})
         put('loc.health', {'state': 'OK', 'detail': 'odom and map EKFs consistent (sim)'})
 

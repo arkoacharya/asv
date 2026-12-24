@@ -21,7 +21,7 @@ simulators (`vn200_sim.py`, `fake_oak`, the Pixhawk simulator) stay in their dri
 | Name | Kind | Job |
 | --- | --- | --- |
 | `core/boat_model.py` | core | Hull (mass, added mass, linear + quadratic drag), T200 thrust curve (fwd 51 N, rev 40 N, deadband, expo), OmniX layout by corner, waves (the hull rides the orbital motion), current, wind, gusts, yaw moment, hand pushes; noisy odometry and IMU |
-| `core/closed_loop.py` | core | `simulate()`: boat + guidance core + controller core at the nodes' rates (plant 100 Hz, control 50 Hz), with pushes, re-plans and odometry errors (GNSS jump, heading hand-over) |
+| `core/closed_loop.py` | core | `Loop`: boat + guidance core + controller core stepped one plant step at a time at the nodes' rates (plant 100 Hz, control 50 Hz); `simulate()` runs it flat out with pushes, re-plans and odometry errors (GNSS jump, heading hand-over); the console's laptop simulator steps it against the wall clock (T-413) |
 | `ros/boat_sim_node.py` | node `/sim/boat` | Subscribes `/control/command` (neutral if stale > 0.5 s or shadow) and `/sim/push`; publishes `/odometry/local`, `/sim/boat/imu`, `/sim/truth` |
 
 Under profile `sim` the registry lets `/sim/boat` stand in for `localization`, `actuator_gate`
@@ -31,6 +31,7 @@ and `autopilot_link` (`sim_nodes`, `sim_status`). The mixer goes through
 ```bash
 ros2 launch asv_bringup sim.launch.py console:=false
 ros2 topic pub --once /sim/push geometry_msgs/msg/Vector3 "{x: 40.0, y: 0.0, z: 0.0}"   # N, N, N.m for 2 s
+# or the push pad in the console's Hold view (a longer push is the same push repeated each second)
 ```
 
 ## Design decisions

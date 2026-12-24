@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-24 evening (Claude, feature-integration chat: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-24 night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,6 +121,23 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Console Hold view (T-413, 2026-12-24 night, same branch, not merged).** Apon: keep the hold
+  features "as a button on the console ... I'll lock position from console and then push the boat
+  by my hand". View 6 *Hold*: Hold here (position, heading or both; margin; heading lock; waves;
+  time limit), Release, re-anchor, auto-hold on/off, a top-down plot of the hold point, margin
+  and trail, the controller's estimated push and inputs, hold events, and *Can a hold move the
+  boat?*; on the simulator a push pad. The console leases station_keep as holder `console` and
+  sends one hold goal: no thrust from the page (C-022). Verified: console 75 tests (14 new),
+  `sim_e2e.py` 38 checks (new section 8 drives the console's HTTP API against the ROS sim stack),
+  Chrome clicks against both simulators. Found E-034: the console could not start inside
+  `sim.launch.py` or `boat.launch.py`. **Boat, from the "ASV ROS 2 feature plan" chat (not in the
+  repo):** Rover 4.7.3 flashed; probe: link params PASS, override handshake in 39 ms, 0 of 1069
+  lost, RTT 19.5 ms; the Pixhawk still sees no RC receiver (chancount 0, Q-014), so the takeover
+  is unproven; practice mode is on (`practice_no_tx.lua`, `SCR_ENABLE 1`, `~/practice_mode.py`, on
+  the Jetson only); `RC3_TRIM` must be 1500. **T-203 (actuator gate) is not started** (no code on
+  any branch). On the boat the Hold buttons reach no thruster until the takeover, the motor map,
+  T-203 and odometry (feature 1) exist; the first test is the shadow hand-push with
+  `profile:=bench` (section 13, console README).
 - **Auto-hold and hold margin (T-412, 2026-12-24 evening, same branch, not merged).** The boat now
   holds station by itself whenever it should be still and no task moves it (`/guidance/auto_hold`,
   boot feature; yields to any task with a motion feature, resumes after; `task auto-hold on|off`).
@@ -310,6 +327,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | T-409 | Landmark-relative pose | `asv_guidance` | todo | |
 | T-410 | Simulation boat model from T-401 | `asv_sim` | todo | |
 | T-412 | Auto-hold: station keeping whenever the boat should be still; hold margin, overpowered and re-anchor reports | `asv_guidance` (`/guidance/auto_hold`, reference generator) | doing: sim-verified 2026-12-24 (branch `feat/F-01-hold-heading-lock`); boat needs T-203 | D-026, E-033, Q-028 |
+| T-413 | Console Hold view: hold here / release / re-anchor, auto-hold switch, margin plot, controller read-out, readiness lines; push pad on the simulator | `asv_console` (`core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`), `GuidanceStatus` fields | doing: sim-verified 2026-12-24 (branch, `sim_e2e.py` section 8); boat needs T-203 + feature 1 | C-022, E-034 |
 | T-411 | `sysid` tool | `asv_tools` | todo | |
 
 ### Phase 5: see
@@ -739,9 +757,55 @@ the gate (T-203), the Pixhawk simulator (conflict 1, not yet changed: `pixhawk_t
 `mix()`) and the setup panel use it next. Registry: `localization` no longer requires `gnss`
 (the source selector handles a missing UM982, PLAN.md feature 1). Tests: one per axis.
 
+### C-022 · The console may ask the boat to hold (changes C-017 rule 3)
+2026-12-24 (feature-integration chat). Apon: "Just keep these features as a button on the console,
+and when writing mission codes, I'll mention which missions are gonna use these features ... I'll
+lock position from console and then push the boat by my hand". C-017 said the console never
+drives. Now it never *steers* (no thrust, setpoint or joystick operation), but it may hold the
+boat where it is the way a mission task does: lease station_keep as holder `console`, one
+`/guidance/hold` goal with use_current; Release cancels it; pressing Hold again re-anchors under
+the same lease; auto-hold yields and resumes by its own rules. Argued in the console README
+against setpoints from the page (driving by laptop, handbook 5.3; no margin logic) and against
+asking auto-hold to hold (two meanings for one rule). Rules: control lease; refused in
+competition mode (not only during runs: a console hold is autonomy that the run lock would then
+forbid the operator to stop from the console), while a mission runs and while another task holds
+a motion feature; a mission start and switching competition mode on are refused while it holds;
+`hold_max_s` (900 s) limit, link loss does not stop it; `hold_stop` is abort class; audited; the
+push pad only on profile sim. Which missions use the hold features: Apon, when missions are
+written. Answers Q-028.
+
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-24 (night) · T-413: console Hold view; E-034 launch arguments leaking (Claude, feature-integration chat)
+- Apon: the rover is flashed, check the chats for the status and whether T-203 is still
+  unfinished; keep the hold features as console buttons, test by locking position from the
+  console and pushing the boat by hand.
+- Chats: T-203 not started (no code on any branch; the PLAN chat parks it until the outputs are
+  checked corner by corner). Boat status as in section 5 (Rover 4.7.3, probe results, no RC
+  receiver, practice mode on, `RC3_TRIM`); that chat's three fixes and `practice_mode.py` are not
+  in the repo.
+- Built (C-022): `asv_console/core/hold.py` (runner: start, re-anchor, release, time limit, a
+  goal ending by itself releases the lease; request rules; readiness lines; who moves the boat),
+  `ros/ros_backend.py` (RosHoldPort: FeatureClient lease of station_keep's required features from
+  the registry, HoldPosition with feedback and result, SetBool to auto-hold, `/sim/push` only on
+  profile sim; subscriptions odometry, guidance, controller status and command at 10 Hz,
+  auto-hold, features, events), six converters, `core/sim_hold.py` (laptop simulator on the real
+  cores, D in the README), app ops `hold_status`, `hold_start`, `hold_stop`, `auto_hold_set`,
+  `sim_push`, SSE frame `hold` at 5 Hz, guards; `web/views/hold.js` (view 6; keys 1-9 and 0).
+  `asv_sim.core.closed_loop.Loop` (`simulate` now runs on it, results unchanged).
+  `GuidanceStatus`: hold point `target`, held axes, heading error, excursions, time outside;
+  HoldPosition feedback `elapsed_s` now set (was always 0). boat_sim logs one `sim.push` per push,
+  not one per repeat. E-034 fixed.
+- Verified: console 75 tests (`test_hold.py` 14, 3 runs in a row); guidance 41 and sim 18 after the
+  refactor; `sim_e2e.py` 38 checks pass (section 8: console over HTTP, guidance leased as
+  `console#N`, auto-hold yields, a 150 N push leaves the 1 m margin and is back in ~5 s, mission
+  start refused, release with the excursion in the result, auto-hold resumes); Chrome clicks at
+  human speed against the laptop simulator and the ROS sim stack (no page errors; day, dusk,
+  night; 420 px phone layout); CI lint and `check_repo.py` clean.
+- Left: the boat prerequisites (section 13: receiver and takeover, motor map, T-203, odometry),
+  then the shadow hand-push test with `profile:=bench`; merging the branch (Apon).
 
 ### 2026-12-24 (evening) · T-412: auto-hold and hold margin; E-033 controller speed bug (Claude, feature-integration chat)
 - Apon: hold "autonomously (and also manually) selected whenever this feature can help,
@@ -1887,6 +1951,17 @@ passed. After the fix the same run measured 0.36 m (the observer lag behind D-02
 computed first; unit test that an offset shows up. Status: fixed. Lesson: for every metric a test
 gates on, also test that the metric moves when the thing it measures does.
 
+### E-034 · The console could not start inside sim.launch.py or boat.launch.py
+Found 2026-12-24 (feature-integration chat) launching the sim stack with its console for the Hold
+view: `invalid literal for int() with base 10: '/dev/asv/vn200'`; the launch died and left the
+nodes it had started (pitfall 35). The sensor launch files declare `port` and `params`;
+`IncludeLaunchDescription` does not scope launch configurations, so after the sensors' include
+the console's `port` was the VN-200's serial device (and its `params` would have been another
+node's file). `sim_e2e.py` runs with `console:=false` and the console was always started alone, so
+nothing caught it. Fix: `boat.launch.py` and `sim.launch.py` wrap each include in
+`GroupAction(scoped=True)`. Status: fixed (branch `feat/F-01-hold-heading-lock`). Lesson: an
+umbrella launch file scopes every include; run it once with every optional part on.
+
 ### E-033 · Transits ran 20-30 % faster than commanded: two drag models in one controller
 Found 2026-12-24 (feature-integration chat) while measuring the hold's return speed (1.1 m/s against
 a 0.8 m/s limit). The feed-forward used linear + quadratic drag; the disturbance observer and the
@@ -1971,6 +2046,9 @@ Learned by us or seen in other teams' code. Check new work against this list.
     once, load 23 on 2 cores, controller at 20 Hz instead of 50, and tests failed for no code
     reason. Start launches with `start_new_session` and kill the group (as `sim_e2e.py` does), or
     `pkill -f /home/claude/asv/install/` before a run; check `uptime` when timings look wrong.
+36. An included launch file's arguments stay visible to the includes after it unless the include
+    is scoped (E-034): two files that both use `port` or `params` break each other silently.
+    Umbrella files wrap each include in `GroupAction(scoped=True)`.
 
 ---
 
@@ -2005,13 +2083,26 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-025 | The synthetic-data kit (render_sprites.py, composite.py, ...; 2026-12-19/20 chat, delivered as zips) is not in the repo: add it under `tools/synthetic_data/` (Apon uploads the zip, or a chat re-exports it)? | F-18 reproducible, versioned with the class list | Apon | Phase 5 | open |
 | Q-026 | Pixhawk Ethernet: `Link detected: no` with the home-made JST-GH-to-RJ45 cable while the Jetson jack works with a router cable: pinout (TX+/TX-/RX+/RX-) or a wire? Continue on USB (`link:=usb`) or TELEM2 serial meanwhile | D-020 transport | Apon (multimeter) | T-105 bench | open; meanwhile USB is the link (C-020, 2026-12-21), so this no longer blocks T-105 |
 | Q-027 | Heading lock on short legs: the 10 s now count from when the boat has settled after the turn, so after a 90 deg corner at 0.8 m/s a leg needs about 14 m to lock (a 12 m square locks only its first leg). Count from the end of the turn instead (a 12 m leg would lock for ~9 s)? | F-41 behaviour on Task 1-2 legs | Apon | before course tests | open; current rule kept (D-025) |
-| Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | open; today: `task hold`, `task auto-hold on|off` |
+| Q-028 | Manual hold control besides the terminal: a transmitter switch (FS-i6 channel 6) for "hold here" / auto-hold on-off, and/or a console control? Both are motion commands: the console has none by design (C-017), and the switch needs the RC channels (Q-014) and the gate (T-203) | how the pilot or operator selects station keeping by hand on the boat | Apon | before water tests of T-412 | answered 2026-12-24 (Apon): console buttons (C-022, T-413; Hold view); missions will say which hold features they use; `task hold` and `task auto-hold` stay |
 
 ---
 
 ## 13. Pending hardware checks
 
 Each item is a step with an exit check in the device's integration doc.
+
+- **Hand-push test of the console hold (T-413)**, in this order (console README table): (1) the
+  Pixhawk sees the RC receiver and the takeover is proven (Q-014: ch6 low -> override handshake
+  FAIL, high -> PASS, timeout ~0.5 s); (2) each motor output spins the corner it names on the hull
+  (PLAN.md feature 3), `RC3_TRIM` 1500; (3) the actuator gate (T-203); (4) `/odometry/local` from
+  the VN-200 and UM982 (feature 1); (5) shadow, thruster power off: `boat.launch.py profile:=bench`,
+  Hold here, push the hull by hand: the Hold view shows the distance, margin events, the
+  controller's estimated push and inputs, and SHADOW; (6) live in the water with the transmitter
+  in hand, pushing on the hull away from the thrusters.
+- **Practice mode off before any water run** (from the "ASV ROS 2 feature plan" chat):
+  `practice_no_tx.lua` (`SCR_ENABLE 1`) lets the Jetson drive with no transmitter heard. Remove it
+  once the receiver works; it and `~/practice_mode.py` exist only on the Jetson: bring them into
+  the repo or delete them.
 
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
@@ -2138,10 +2229,10 @@ Checked against the repo on 2026-11-27.
 | `src/asv_skills` | `asv_skills` | skeleton | 6 | Python |
 | `src/asv_mission` | `asv_mission` | skeleton | 7 | |
 | `src/asv_comms` | `asv_comms` | skeleton | 7 | Python |
-| `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop, `/sim/boat`; 18 closed-loop tests |
+| `src/asv_sim` | `asv_sim` | implemented (same branch) | 1+ | 3-DOF OmniX hull in waves, closed loop (`Loop`, steppable; `simulate`), `/sim/boat`; 18 closed-loop tests |
 | `src/asv_tools` | `asv_tools` | skeleton | 0+ | Python |
 | `src/asv_viewer` | `asv_viewer` | implemented (sim) | 1+ | Python; browser viewer (C-013); timed MP4 / bag recording; DDS setup check |
-| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 61 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028) |
+| `src/asv_console` | `asv_console` | sim-verified | 1+ | Python + HTML/JS; operator console, port 8090 (C-017); 75 tests; own simulator `console_sim`; camera video recording, own H.265 decoder (E-027, E-028); Hold view (T-413, C-022: `core/hold.py`, `core/sim_hold.py`, `web/views/hold.js`) |
 | `src/asv_system` | `asv_system` | sim-verified | 0 | Python; feature registry + feature manager (leases), FeatureNode base, Health, EventLog, `features` CLI, demo features (D-022); 26 tests |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,

@@ -19,3 +19,11 @@ float32 margin                # radius the boat should stay inside [m]
 bool inside_margin
 bool overpowered              # outside and not closing in: the push is stronger than the thrust
 float32 max_excursion         # largest low-passed distance from the hold point since the hold began [m]
+uint32 excursions             # times the boat left the margin since the hold began
+float32 time_outside          # total time outside the margin since the hold began [s]
+# what is held (added 2026-12-24 for the console, T-413)
+geometry_msgs/Pose2D target   # HOLD: the hold point, odom frame (moves when the hold re-anchors);
+                              # with hold_position false it follows the boat
+bool hold_position
+bool hold_heading
+float32 heading_error         # reference minus measured heading [rad]

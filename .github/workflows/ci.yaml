@@ -84,4 +84,5 @@ jobs:
           path: |
             log/
             /tmp/sim_e2e_launch.log
+            /tmp/sim_e2e_console.log
             build/*/test_results/

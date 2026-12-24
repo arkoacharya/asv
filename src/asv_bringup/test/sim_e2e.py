@@ -17,6 +17,10 @@ with `ros2 run asv_guidance task ...`, and checks:
   5. a push mid-hold through /sim/push: still done, position RMS < 0.5 m
   6. after the last task, within linger + 5 s, hold_fast and guidance are no longer ACTIVE
   7. `task auto-hold on`: holding again
+  8. the console's Hold buttons (T-413), through its HTTP API as the page calls it: Hold here with
+     a 1 m margin takes guidance as holder console and auto-hold yields; a 150 N push from the
+     console leaves the margin and comes back; a mission start is refused while it holds;
+     Release ends it with its statistics and auto-hold takes over again
 
 Run from a built and sourced workspace:  python3 src/asv_bringup/test/sim_e2e.py
 CI runs it after `colcon test`. Exit 0 = all passed. Thresholds are the README targets against a
@@ -25,6 +29,7 @@ model whose hull numbers are GUESS (T-401): this proves the wiring and the logic
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import signal
@@ -32,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 
 RESULT = re.compile(r'result: (\w+); (?:position|cross-track) RMS ([0-9.]+) m.*locked ([0-9]+) s(?: in ([0-9]+) lock)?')
 
@@ -114,6 +120,50 @@ def task(*args: str, timeout: float) -> tuple[int, str]:
     return p.returncode, out
 
 
+class Console:
+    """The operator console as a browser drives it: POST /api/op, control lease renewed."""
+
+    def __init__(self, port: int):
+        self.url = f'http://127.0.0.1:{port}/api/op'
+        self.stop = threading.Event()
+
+    def op(self, op_name: str, **args):
+        body = json.dumps(dict(args, op=op_name, client='sim_e2e')).encode()
+        req = urllib.request.Request(self.url, body, {'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+
+    def hold(self):
+        return self.op('hold_status')['data']
+
+    def up(self, timeout: float) -> bool:
+        t_end = time.time() + timeout
+        while time.time() < t_end:
+            try:
+                d = self.hold()
+                if d.get('station', {}).get('guidance') and d.get('odom'):
+                    return True
+            except OSError:
+                pass
+            time.sleep(1.0)
+        return False
+
+    def take_control(self) -> bool:
+        ok = self.op('lease_take', name='sim_e2e')['ok']
+
+        def renew():
+            while not self.stop.wait(2.0):
+                try:
+                    self.op('lease_renew')
+                except OSError:
+                    pass
+        threading.Thread(target=renew, daemon=True).start()
+        return ok
+
+    def events_since(self, t: float):
+        return [e['kind'] for e in self.hold()['events'] if e['t'] >= t]
+
+
 def parse(out: str):
     m = RESULT.search(out)
     if not m:
@@ -126,6 +176,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--domain', type=int, default=int(os.environ.get('ROS_DOMAIN_ID', '0')) or 57)
     ap.add_argument('--startup', type=float, default=30.0)
+    ap.add_argument('--console-port', type=int, default=8197)
     a = ap.parse_args()
     os.environ['ROS_DOMAIN_ID'] = str(a.domain)
     os.environ.setdefault('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
@@ -140,7 +191,7 @@ def main() -> int:
         if not ok:
             fails.append(what)
 
-    feats = None
+    feats = console = None
     try:
         feats = Features()
         t_end = time.time() + a.startup
@@ -227,7 +278,47 @@ def main() -> int:
         # ---- 7. auto-hold back on
         rc, out = task('auto-hold', 'on', timeout=30)
         check(rc == 0 and feats.wait(holding, 10.0), 'task auto-hold on: holding again')
+
+        # ---- 8. the console's Hold buttons (T-413), started only now: it costs CPU the timed
+        # sections above should not share
+        console = subprocess.Popen(['ros2', 'run', 'asv_console', 'console', '--ros-args', '-p', f'port:={a.console_port}',
+                                    '-p', 'data_dir:=/tmp/sim_e2e_console', '-p', 'bag_dir:=/tmp/sim_e2e_console/bags'],
+                                   stdout=open('/tmp/sim_e2e_console.log', 'w'), stderr=subprocess.STDOUT,
+                                   start_new_session=True)
+        c = Console(a.console_port)
+        check(c.up(40.0), 'console: up and seeing guidance and odometry')
+        check(c.take_control(), 'console: control lease taken')
+        r = c.op('hold_start', position=True, heading=True, margin_m=1.0, duration_s=120)
+        check(r['ok'], f'console: Hold here accepted ({r["msg"]})')
+        check(feats.wait(lambda: c.hold()['console']['state'] == 'holding', 20.0), 'console: holding')
+        check(feats.wait(lambda: any(h.startswith('console#') for h in feats.holders('guidance')), 5.0),
+              'console: guidance leased as holder console')
+        check(feats.wait(lambda: feats.auto is not None and feats.auto.state == 'yielded', 5.0),
+              'console: auto-hold stepped aside')
+        time.sleep(6.0)
+        t_push = time.time()
+        r = c.op('sim_push', toward_deg=90, force_n=150, seconds=2)
+        check(r['ok'], f'console: push 150 N east ({r["msg"]})')
+        check(feats.wait(lambda: 'hold.left_margin' in c.events_since(t_push), 8.0), 'console push: left the 1 m margin')
+        check(feats.wait(lambda: 'hold.recovered' in c.events_since(t_push), 20.0), 'console push: back inside the margin')
+        r = c.op('mission_start', mission='practice_hold')
+        check(not r['ok'] and 'release the hold' in r['msg'], 'console: a mission start is refused while it holds')
+        check(c.op('hold_stop')['ok'], 'console: Release accepted')
+        check(feats.wait(lambda: c.hold()['console']['state'] == 'idle', 10.0), 'console: released')
+        res = c.hold()['console']['result']
+        check(res.get('outcome') == 'canceled' and res.get('excursions', 0) >= 1,
+              f'console: hold result with the excursion ({res})')
+        check(feats.wait(holding, 10.0), 'console released: auto-hold holds again')
+        c.stop.set()
+    except Exception as e:  # noqa: BLE001  a test that raises is a failure, with the cleanup below
+        check(False, f'the test raised {e!r}')
     finally:
+        if console is not None:
+            os.killpg(console.pid, signal.SIGINT)
+            try:
+                console.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(console.pid, signal.SIGKILL)
         if feats is not None:
             feats.close()
         os.killpg(launch.pid, signal.SIGINT)

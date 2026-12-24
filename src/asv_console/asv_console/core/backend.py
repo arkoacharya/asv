@@ -86,6 +86,22 @@ class Backend:
     def mission_release(self) -> Tuple[bool, str]:
         return False, 'no mission executive'
 
+    # ---------------------------------------------------------------- hold (T-413, C-022)
+    def hold_port(self):
+        """A core.hold.HoldPort for the console's Hold buttons, or None if this backend cannot hold."""
+        return None
+
+    def auto_hold_set(self, on: bool) -> Tuple[bool, str]:
+        return False, 'no auto-hold in this backend'
+
+    def push_ready(self) -> Tuple[bool, str]:
+        """(can the console push the boat, why not): only a simulated boat can be pushed."""
+        return False, 'only a simulated boat can be pushed from the console: push the real one by hand'
+
+    def push(self, fx: float, fy: float, mz: float, seconds: float) -> Tuple[bool, str]:
+        """A hand push on the simulated boat: world force [N] east, north, yaw moment [N m]."""
+        return False, 'only a simulated boat can be pushed from the console'
+
     # ---------------------------------------------------------------- misc
     def info(self) -> Dict[str, Any]:
         return {'name': self.name, 'simulated': self.simulated}

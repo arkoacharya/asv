@@ -15,6 +15,7 @@ Frames (Server-Sent Events, see hub.py):
   nodes     1 Hz: ROS graph, processes, telemetry inputs
   diag      1 Hz: /diagnostics, newest status per name
   missions  on change: the catalogue
+  hold      5 Hz: the console hold, guidance, controller, auto-hold, readiness, hold events (T-413)
   log/audit ring events
 """
 import io
@@ -30,6 +31,7 @@ import yaml
 
 from . import missions as msn
 from . import params as prm
+from . import hold as hld
 from . import render, verdicts
 from .authority import ABORT, LEASE, OPERATE, READ, SHORE, AuditLog, Authority
 from .backend import Backend
@@ -76,6 +78,8 @@ DEFAULTS: Dict[str, Any] = {
     'hints': {},
     'trail_points': 900,
     'depth_range_m': [0.5, 30.0],
+    'hold_max_s': 900.0,           # a console hold ends after this at the latest (T-413)
+    'features_file': '',           # asv_bringup/config/features.yaml: which features move the boat
 }
 
 # How long each telemetry key stays fresh (s); rates are the producers' nominal rates.
@@ -83,7 +87,9 @@ MAX_AGES = {'imu': 0.5, 'imu.status': 3.0, 'imu.mag': 1.0, 'gnss.fix': 1.5, 'gns
             'gnss.vel': 1.5, 'gnss.status': 3.0, 'cam.status': 3.0, 'mav.state': 3.0, 'mav.battery': 5.0,
             'mission': 3.0, 'detections': 1.0, 'tracks': 2.0, 'odom': 1.0, 'sys': 5.0, 'rec': 5.0, 'video': 2.0,
             'diag': 10.0, 'safety.estop': 2.0, 'control.gate': 2.0, 'loc.health': 3.0, 'plan.path': 5.0,
-            'attitude': 0.5}
+            'attitude': 0.5, 'guidance': 1.0, 'control': 1.0, 'control.cmd': 0.5, 'auto_hold': 2.0,
+            'features': 3.0}
+HOLD_EVENT_PREFIXES = ('hold.', 'auto_hold.', 'guidance.', 'heading_lock.', 'sim.', 'console_hold.')
 
 
 def expand(path: str) -> str:
@@ -172,6 +178,11 @@ class App:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+        self.hold = hld.ConsoleHold(backend.hold_port(), float(self.cfg['hold_max_s']),
+                                    log=lambda level, msg: self.log(level, 'console_hold', msg))
+        self.hold_events: deque = deque(maxlen=60)
+        self.motion = (hld.motion_features(expand(self.cfg['features_file'])) if self.cfg['features_file']
+                       else hld.DEFAULT_MOTION)
         self.ops: Dict[str, Tuple[str, Callable]] = self._op_table()
         if getattr(backend, 'simulated', False):
             self.ops['sim_fault'] = (OPERATE, self._op_sim_fault)
@@ -187,6 +198,7 @@ class App:
 
     def stop(self) -> None:
         self._stop.set()
+        self.hold.shutdown()
         if self.recorder.recording:
             self.recorder.stop('console shutting down')
         self.video_shutdown()
@@ -207,6 +219,16 @@ class App:
 
     def put(self, key: str, value: Any, stamp_ns: Optional[int] = None) -> None:
         self.telemetry.put(key, value, self.backend.now_ns(), stamp_ns)
+
+    def event(self, source: str, kind: str, severity: int, message: str, task: str = '',
+              stamp: Optional[float] = None) -> None:
+        """A /system/events record (or the simulator's): the hold-related ones are kept for the
+        Hold view; all go to the log."""
+        rec = {'t': stamp or time.time(), 'source': source, 'kind': kind, 'severity': int(severity),
+               'message': str(message)[:500], 'task': task}
+        if kind.startswith(HOLD_EVENT_PREFIXES) or task.startswith(hld.HOLDER):
+            self.hold_events.append(rec)
+        self.log({0: 10, 1: 20, 2: 30, 3: 40}.get(int(severity), 20), source or 'event', f'[{kind}] {message}', rec['t'])
 
     def on_connect(self, cid: str) -> None:
         self._series_cursor.pop(cid, None)
@@ -246,8 +268,10 @@ class App:
         self._update_datum(now)
         self._sample_series(now)
         self._mission_watch(now)
+        self.hold.tick()
         if n % 2 == 0:
             self.hub.publish('state', self._state_frame(now))
+            self.hub.publish('hold', self._hold_frame(now))
             self._push_series()
         if n % 10 == 5:
             self.hub.publish('map', self._map_frame(now))
@@ -323,6 +347,20 @@ class App:
                 'gate': T.fresh('control.gate', now), 'clients': len(self.hub.client_ids()),
                 'detections': (T.fresh('detections', now) or {}).get('items', [])[:40],
                 'selected_mission': self.selected_mission}
+
+    def _hold_frame(self, now: int) -> Dict[str, Any]:
+        T = self.telemetry
+        odom, feats, ctl = T.fresh('odom', now), T.fresh('features', now), T.fresh('control', now)
+        mission = (T.fresh('mission', now) or {}).get('state', 'IDLE')
+        push_ok, push_why = self.backend.push_ready()
+        return {'t': time.time(), 'console': self.hold.status(), 'guidance': T.fresh('guidance', now),
+                'control': ctl, 'cmd': T.fresh('control.cmd', now), 'auto': T.fresh('auto_hold', now),
+                'odom': odom, 'profile': (feats or {}).get('profile', ''),
+                'movers': hld.movers(feats, self.motion),
+                'station': {n: (feats or {}).get('items', {}).get(n) for n in ('guidance', 'hold_fast', 'auto_hold')},
+                'ready': hld.readiness(odom, feats, ctl, T.fresh('control.gate', now),
+                                       self.authority.competition_mode, mission),
+                'push': {'ok': push_ok, 'why': push_why}, 'events': list(self.hold_events)[-15:]}
 
     def _map_frame(self, now: int) -> Dict[str, Any]:
         T = self.telemetry
@@ -551,6 +589,11 @@ class App:
             'note': (SHORE, self._op_note),
             'datum_reset': (SHORE, self._op_datum_reset),
             'audit': (READ, lambda a, c: (True, '', {'items': self.audit.recent(300)})),
+            'hold_status': (READ, lambda a, c: (True, '', self._hold_frame(self.backend.now_ns()))),
+            'hold_start': (OPERATE, self._op_hold_start),
+            'hold_stop': (ABORT, lambda a, c: self.hold.stop('released by the operator') + (None,)),
+            'auto_hold_set': (OPERATE, lambda a, c: self.backend.auto_hold_set(bool(a.get('on'))) + (None,)),
+            'sim_push': (OPERATE, self._op_sim_push),
         }
 
     def handle_op(self, op: str, args: Dict[str, Any], client: str, peer: str = '') -> Tuple[bool, str, Any]:
@@ -590,6 +633,8 @@ class App:
         return ok, msg, self.authority.state(c)
 
     def _op_competition(self, a, c):
+        if a.get('on') and self.hold.active:
+            return False, 'release the console hold first: in competition mode the console starts no hold', None
         ok, msg = self.authority.set_competition_mode(bool(a.get('on')))
         return ok, msg, self.authority.state(c)
 
@@ -790,7 +835,46 @@ class App:
         self.ticks.setdefault(mid, {})[key] = bool(a.get('value'))
         return True, f'{"ticked" if a.get("value") else "unticked"}: {m.checklist[int(key[5:])]}', self.ticks[mid]
 
+    # ------------------------------------------------------------------------ hold (T-413, C-022)
+    def _op_hold_start(self, a, c):
+        """Hold the boat where it is now. Refused in competition mode (the mission decides), while a
+        mission runs, and while another task moves the boat; auto-hold steps aside by itself."""
+        if self.authority.competition_mode:
+            return False, 'competition mode: the console starts no hold (handbook 5.3; the mission decides)', None
+        now = self.backend.now_ns()
+        state = (self.telemetry.fresh('mission', now) or {}).get('state', 'IDLE')
+        if state in ('RUNNING', 'WAITING_RUN_START'):
+            return False, f'a mission is {state.lower().replace("_", " ")}: abort it before holding from the console', None
+        others = hld.movers(self.telemetry.fresh('features', now), self.motion)
+        if others:
+            return False, f'{", ".join(others)} is moving the boat: stop it first (the console never fights a task)', None
+        req, why = hld.HoldRequest.parse(a, self.hold.max_s)
+        if req is None:
+            return False, why, None
+        return self.hold.start(req) + (self.hold.status(),)
+
+    def _op_sim_push(self, a, c):
+        ok, why = self.backend.push_ready()
+        if not ok:
+            return False, why, None
+        try:
+            force, seconds = float(a.get('force_n', 40.0)), float(a.get('seconds', 2.0))
+            toward = a.get('toward_deg')                   # compass direction the push moves the boat to
+            moment = float(a.get('moment_nm', 0.0))
+        except (TypeError, ValueError):
+            return False, 'force_n, seconds, toward_deg and moment_nm must be numbers', None
+        if not (0.0 <= force <= 400.0 and 0.2 <= seconds <= 30.0 and abs(moment) <= 100.0):
+            return False, 'push: force 0-400 N, 0.2-30 s, moment up to 100 N m', None
+        fx = fy = 0.0
+        if toward is not None and force > 0:
+            yaw = math.radians(90.0 - float(toward))       # compass -> ENU
+            fx, fy = force * math.cos(yaw), force * math.sin(yaw)
+        ok, msg = self.backend.push(fx, fy, moment, seconds)
+        return ok, msg, None
+
     def _op_mission_start(self, a, c):
+        if self.hold.active:
+            return False, 'the console is holding the boat: release the hold first', None
         m = self.catalogue.get(str(a.get('mission', '')))
         if m is None:
             return False, f'no mission {a.get("mission")!r}', None

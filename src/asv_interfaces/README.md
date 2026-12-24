@@ -16,7 +16,8 @@ Messages so far: `InertialStatus` (VN-200), `CameraStatus` + `StreamStatus` (OAK
 
 **Hold and path (F-01, F-41, branch `feat/F-01-hold-heading-lock`, 2026-12-24).** `ControlCommand`
 (controller -> gate: normalized surge/sway/yaw in our signs, sway left +, yaw CCW +; only
-`asv_control/core/omnix.py` converts to ArduPilot's, C-021), `GuidanceStatus`, actions
+`asv_control/core/omnix.py` converts to ArduPilot's, C-021), `GuidanceStatus` (with the hold
+point `target`, the held axes, heading error, excursions and time outside: T-413), actions
 `HoldPosition` (independent `hold_position` / `hold_heading`) and `FollowPath`; `Reference` gains
 `position_mode` (HOLD / TRACK / FREE) and `HEADING_LOCKED`; `ControlStatus` gains lock, observer
 and shadow fields. Rule: once on `main`,

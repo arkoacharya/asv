@@ -140,7 +140,10 @@ class ReferenceGeneratorNode(FeatureNode):
             g.segment, g.progress, g.remaining = st.segment, st.progress, st.remaining
             g.cross_track, g.speed_ref, g.position_error = st.cross_track, st.speed_ref, st.position_error
             g.margin, g.inside_margin, g.overpowered = st.margin, st.inside_margin, st.overpowered
-            g.max_excursion = st.max_excursion
+            g.max_excursion, g.excursions, g.time_outside = st.max_excursion, st.excursions, st.time_outside
+            if st.target is not None:
+                g.target.x, g.target.y, g.target.theta = st.target
+            g.hold_position, g.hold_heading, g.heading_error = st.hold_position, st.hold_heading, st.heading_error
             self.status_pub.publish(g)
 
     def _begin(self, kind: str) -> int:
@@ -195,14 +198,16 @@ class ReferenceGeneratorNode(FeatureNode):
                           hold_position=g.hold_position,
                           hold_heading=g.hold_heading)
         what = ' and '.join(w for w, on in ((f'position ({x:.2f}, {y:.2f})', g.hold_position),
-                                            (f'heading {math.degrees(psi):.1f} deg', g.hold_heading)) if on)
+                                            (f'heading {(90 - math.degrees(psi)) % 360:.0f} deg compass (yaw {math.degrees(psi):.1f} ENU)', g.hold_heading)) if on)
         self.events('guidance.hold', 'hold ' + what, task=self.goal_id)
+
+        t0 = time.monotonic()
 
         def fb(st):
             f = HoldPosition.Feedback()
             f.position_error, f.heading_error = st.position_error, st.heading_error
             f.heading_locked = st.lock == LOCKED
-            f.elapsed_s = 0.0
+            f.elapsed_s = time.monotonic() - t0
             f.inside_margin, f.overpowered = st.inside_margin, st.overpowered
             last['st'] = st
             return f

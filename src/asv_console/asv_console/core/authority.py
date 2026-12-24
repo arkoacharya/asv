@@ -16,9 +16,11 @@ page showed; the page only mirrors the answer. Three rules:
    depend on this console. Competition mode cannot be switched off during a run.
    In practice mode the operator may abort and tune during a run (logged).
 
-3. THE CONSOLE NEVER DRIVES. There is no thruster or setpoint operation at all (only the
+3. THE CONSOLE NEVER STEERS. There is no thruster, setpoint or joystick operation (only the
    actuator gate writes /mavros/rc/override, conventions section 8). Manual driving is the
    RC transmitter's job (handbook 5.3: driving through a laptop is strongly discouraged).
+   It may ask the boat to hold where it is, as a mission task does (C-022, core/hold.py):
+   a station_keep lease and one hold goal; guidance holds, the console sends no thrust.
 
 Every decision, allowed or refused, goes to the audit log.
 """

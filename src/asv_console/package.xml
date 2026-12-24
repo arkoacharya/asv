@@ -17,6 +17,8 @@
   <exec_depend>vision_msgs</exec_depend>
   <exec_depend>mavros_msgs</exec_depend>
   <exec_depend>asv_interfaces</exec_depend>
+  <exec_depend>asv_system</exec_depend>  <!-- feature leases for the Hold view (T-413) -->
+  <exec_depend>nav_msgs</exec_depend>
   <exec_depend>asv_viewer</exec_depend>
   <exec_depend>asv_bringup</exec_depend>
   <exec_depend>ros2bag</exec_depend>

@@ -66,8 +66,13 @@ class BoatSimNode(FeatureNode):
         self.last_cmd = (time.monotonic(), m)
 
     def _push(self, v: Vector3):
-        self.boat.push(v.x, v.y, v.z, self.push_s)
-        self.events('sim.push', f'push {v.x:.0f}, {v.y:.0f} N, {v.z:.1f} N m for {self.push_s:.1f} s')
+        b = self.boat
+        same = b.t < b.push_until and abs(b.push_f[0] - v.x) < 1e-6 and abs(b.push_f[1] - v.y) < 1e-6 \
+            and abs(b.push_n - v.z) < 1e-6
+        b.push(v.x, v.y, v.z, self.push_s)
+        if not same:                       # a long push is the same push repeated (console): one event
+            self.events('sim.push', f'push {v.x:.0f}, {v.y:.0f} N, {v.z:.1f} N m for {self.push_s:.1f} s '
+                        '(longer while it is repeated)')
 
     def _step(self):
         now = time.monotonic()
