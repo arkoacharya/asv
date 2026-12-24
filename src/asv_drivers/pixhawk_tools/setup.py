@@ -23,6 +23,7 @@ setup(
             "pixhawk_probe = pixhawk_tools.probe:main",
             "pixhawk_monitor = pixhawk_tools.ros.monitor_node:main",
             "pixhawk_sim = pixhawk_tools.sim:main",
+            "pixhawk_relay = pixhawk_tools.relay:main",
         ],
     },
 )

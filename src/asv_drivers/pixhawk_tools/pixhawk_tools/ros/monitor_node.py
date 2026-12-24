@@ -46,7 +46,7 @@ class PixhawkMonitor(Node):
         low = float(p('low_fraction', 0.6).value)
         stale = float(p('stale_after_s', 3.0).value)
         sw = int(p('override_switch_channel', 0).value)
-        rtt_warn = float(p('rtt_warn_ms', 20.0).value)
+        rtt_warn = float(p('rtt_warn_ms', 35.0).value)
         loss_warn = float(p('loss_warn_percent', 1.0).value)
         self.router_diag = p('router_diag_prefix', 'mavros_router: endpoint 1000').value
         self.core = MonitorCore(PLAN, low, stale, sw, manage_rates=manage, rtt_warn_ms=rtt_warn,
@@ -81,6 +81,7 @@ class PixhawkMonitor(Node):
         self._pending = {}
         self._queue = []
         self._last_level = None
+        self._last_state = None
         self.get_logger().info('watching %s, rates %s, status on %s' % (self.ns, 'managed' if manage else 'not managed', status_topic))
 
     @staticmethod
@@ -177,7 +178,7 @@ class PixhawkMonitor(Node):
             st.frames = int(h.frames)
             msg.streams.append(st)
         self.pub.publish(msg)
-        if snap.level != self._last_level:
+        if snap.level != self._last_level or snap.link != self._last_state:   # STREAMING+WARN after CONFIGURING+WARN too
             # One call site per severity: rclpy refuses a severity change at the same site.
             text = 'Pixhawk link: %s' % snap.message
             if snap.level == 0:
@@ -187,6 +188,7 @@ class PixhawkMonitor(Node):
             else:
                 self.get_logger().error(text)
             self._last_level = snap.level
+            self._last_state = snap.link
         self._publish_diag(snap, msg.header.stamp)
 
     def _publish_diag(self, snap, stamp):

@@ -16,7 +16,7 @@ class Check:
 
     def line(self, width: int = 34) -> str:
         s = '  %-4s  %-*s %s' % (self.level, width, self.name, self.value)
-        if self.detail and self.level in (WARN, FAIL):
+        if self.detail and self.level in (WARN, FAIL, INFO):
             s += '\n        -> ' + self.detail
         return s
 

@@ -289,7 +289,7 @@ def test_monitor_warnings():
     feed(c, 0.1, 8.0, r)
     c.on_router(1.0, 1000, 0)
     c.on_router(8.0, 1900, 100)
-    c.on_timesync(35.0)
+    c.on_timesync(50.0)                          # above rtt_warn_ms (35)
     c.on_rc_in(8.0, [1500] * 11 + [1000] + [1500] * 4)
     snap, req = c.tick(8.0)
     assert snap.level == 2 and 'RC_CHANNELS' in snap.message

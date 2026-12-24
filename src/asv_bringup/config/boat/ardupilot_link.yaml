@@ -10,6 +10,21 @@
 #   MAV_SYSID = vehicle_sysid, MAV_GCS_SYSID = jetson_sysid  (SYSID_THISMAV / SYSID_MYGCS
 #   before ArduPilot 4.7: the probe picks the name from the firmware version).
 
+# The link the boat uses now (C-020, 2026-12-21: USB while the Ethernet cable is open, Q-026).
+# mavros.launch.py and pixhawk_probe take their defaults from here; `link:=eth` still works.
+link:
+  type: usb                    # usb | eth | serial
+  usb_device: /dev/asv/pixhawk # udev name from scripts/setup_pixhawk_host.sh (by USB serial number)
+  serial_device: /dev/ttyTHS1  # TELEM2 on a Jetson UART (fallback)
+  serial_baud: 921600
+  mavros_tools_port: 14561     # MAVROS also listens on 127.0.0.1:14561 so the probe works while
+                               # the USB port is in use (a tty must have ONE reader)
+  # pixhawk_relay owns the tty and feeds MAVROS over UDP on localhost: MAVROS alone retries a
+  # vanished serial port only every 30 s (E-030); the relay reopens it within 0.2 s.
+  relay: true
+  relay_port: 14555            # relay on 127.0.0.1
+  mavros_local_port: 14556     # MAVROS's end on 127.0.0.1
+
 ids:
   vehicle_sysid: 1
   jetson_sysid: 245      # MAVROS and the probe send as this system; the only accepted GCS id

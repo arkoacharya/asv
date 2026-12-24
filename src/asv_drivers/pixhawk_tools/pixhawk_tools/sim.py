@@ -48,7 +48,7 @@ def factory_params(new_names=True):
         'FORMAT_VERSION': 16, 'FRAME_CLASS': 2, 'FRAME_TYPE': 0, 'RC_OVERRIDE_TIME': 3.0, 'RC_OPTIONS': 32,
         'FS_THR_ENABLE': 1, 'FS_ACTION': 2, 'FS_TIMEOUT': 1.5, 'FS_GCS_ENABLE': 0, 'MODE_CH': 8,
         'RCMAP_ROLL': 1, 'RCMAP_PITCH': 2, 'RCMAP_THROTTLE': 3, 'RCMAP_YAW': 4,
-        'NET_ENABLE': 0, 'SERIAL2_PROTOCOL': 2, 'SERIAL2_BAUD': 57,
+        'NET_ENABLE': 0, 'SERIAL0_PROTOCOL': 2, 'SERIAL2_PROTOCOL': 2, 'SERIAL2_BAUD': 57,
     }
     if new_names:
         p.update({'MAV_SYSID': 1, 'MAV_GCS_SYSID': 255, 'MAV_GCS_SYSID_HI': 0, 'MAV_OPTIONS': 0})
@@ -85,6 +85,65 @@ def apply_preset_linked(p, jetson_ip='192.168.144.10', new_names=True):
               'NET_P1_IP2': o[2], 'NET_P1_IP3': o[3], 'NET_P2_PROTOCOL': 2, 'NET_P2_PORT': 14560})
     p['MAV_GCS_SYSID' if new_names else 'SYSID_MYGCS'] = 245
     p['RC_OVERRIDE_TIME'] = 0.5
+
+
+class PtyConn:
+    """A pseudo-terminal standing in for the Pixhawk's USB CDC port: `link` (e.g.
+    /tmp/fake_pixhawk) points at the slave side, which MAVROS or the probe opens like
+    /dev/ttyACM0. close() removes the link and hangs the line up, like pulling the cable;
+    a new PtyConn on the same link gets a new /dev/pts/N, like the board re-enumerating."""
+
+    def __init__(self, link, sysid):
+        import pty
+        import tty
+        from pymavlink.dialects.v20 import ardupilotmega as dialect
+        self.link = link
+        self.master, self.slave = pty.openpty()
+        tty.setraw(self.slave)
+        os.set_blocking(self.master, False)
+        self.path = os.ttyname(self.slave)
+        try:
+            os.unlink(link)
+        except FileNotFoundError:
+            pass
+        os.symlink(self.path, link)
+        # Like a real CDC device, nobody on the host side holds the port until a reader opens
+        # it (the probe looks for other holders, devices.py). The master keeps the pty alive.
+        os.close(self.slave)
+        self.slave = None
+        self.mav = dialect.MAVLink(self, srcSystem=sysid, srcComponent=1)
+        self.mav.robust_parsing = True
+        self._queue = []
+
+    def write(self, buf):
+        try:
+            os.write(self.master, bytes(buf))
+        except (BlockingIOError, OSError):
+            pass
+
+    def recv_match(self, blocking=False):
+        if not self._queue:
+            try:
+                data = os.read(self.master, 4096)
+            except (BlockingIOError, OSError):
+                data = b''
+            if data:
+                self._queue.extend(m for m in (self.mav.parse_buffer(data) or []) if m is not None)
+        return self._queue.pop(0) if self._queue else None
+
+    def close(self):
+        try:
+            if os.path.islink(self.link) and os.readlink(self.link) == self.path:
+                os.unlink(self.link)
+        except OSError:
+            pass
+        for fd in (self.master, self.slave):
+            if fd is None:
+                continue
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 class Port:
@@ -139,6 +198,8 @@ class PixhawkSim:
         self.rebooting_until = 0.0
         self.reboots = 0
         self.t0 = time.monotonic()
+        self.unplugged = False
+        self.unplug_until = 0.0
         self._open_ports()
 
     # ---------------------------------------------------------------- params
@@ -181,6 +242,9 @@ class PixhawkSim:
         if self.a.usb:
             self.ports.append(Port('usb', mavutil.mavlink_connection('tcpin:0.0.0.0:%d' % self.a.usb,
                                                                      source_system=self.sysid, source_component=1), self))
+        if self.a.pty and not self.unplugged:
+            self.ports.append(Port('usb-pty', PtyConn(self.a.pty, self.sysid), self))
+            self.log('USB (pty) %s -> %s' % (self.a.pty, self.ports[-1].conn.path))
         net = self.params.get('NET_ENABLE', 0) and self.fw[:2] >= (4, 5)
         for n in (1, 2):
             typ = int(self.params.get('NET_P%d_TYPE' % n, 0)) if net else 0
@@ -209,6 +273,21 @@ class PixhawkSim:
             except Exception:
                 pass
         self.ports = []
+
+    def unplug(self):
+        """USB cable pulled: the pty disappears; the board itself keeps running (own power)."""
+        for p in [p for p in self.ports if p.name == 'usb-pty']:
+            p.conn.close()
+            self.ports.remove(p)
+        self.unplugged = True
+        self.unplug_until = time.monotonic() + self.a.replug_after
+        self.log('USB unplugged for %.1f s' % self.a.replug_after)
+
+    def replug(self):
+        self.unplugged = False
+        if self.a.pty:
+            self.ports.append(Port('usb-pty', PtyConn(self.a.pty, self.sysid), self))
+            self.log('USB replugged: %s -> %s' % (self.a.pty, self.ports[-1].conn.path))
 
     def reboot(self):
         self.reboots += 1
@@ -453,6 +532,10 @@ class PixhawkSim:
                     self._finish_reboot()
                 time.sleep(0.01)
                 continue
+            if self.a.unplug_at and not self.unplugged and self.unplug_until == 0.0 and now - self.t0 > self.a.unplug_at:
+                self.unplug()
+            if self.unplugged and now >= self.unplug_until:
+                self.replug()
             if self.a.reboot_after and now - self.t0 > self.a.reboot_after and self.reboots == 0:
                 self.reboot()
                 continue
@@ -492,6 +575,10 @@ class PixhawkSim:
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description='Simulated ArduPilot Rover link (T-105).')
     ap.add_argument('--usb', type=int, default=0, help='TCP port standing in for the USB port (0 = none)')
+    ap.add_argument('--pty', default='', help='serve the USB port on a pseudo-terminal linked here '
+                    '(e.g. /tmp/fake_pixhawk): MAVROS and the probe open it like /dev/ttyACM0')
+    ap.add_argument('--unplug-at', type=float, default=0.0, help='pull the (pty) USB cable after this many seconds')
+    ap.add_argument('--replug-after', type=float, default=3.0, help='... and plug it back in after this long')
     ap.add_argument('--firmware', choices=sorted(FW), default='4.7.2')
     ap.add_argument('--preset', choices=['factory', 'linked'], default='factory')
     ap.add_argument('--jetson-ip', default='192.168.144.10')

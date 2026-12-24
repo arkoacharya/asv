@@ -6,7 +6,7 @@ pixhawk_monitor:
     manage_rates: true           # the Jetson owns the message rates (SET_MESSAGE_INTERVAL)
     low_fraction: 0.6            # re-request a message arriving below 60 % of its plan
     stale_after_s: 3.0
-    rtt_warn_ms: 20.0            # TIMESYNC round trip; Ethernet should be a few ms
+    rtt_warn_ms: 35.0            # TIMESYNC round trip. MEASURED 2026-12-10 over USB: p50 19.9 / p95 21.0 ms (Rover answers once per 50 Hz loop); warn above ~1.5x that
     loss_warn_percent: 1.0
     # RC channel with RCx_OPTION 46 (RC Override Enable); 0 = not configured yet (T-201).
     # pixhawk_probe prints it ("override switch").

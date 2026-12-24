@@ -21,6 +21,7 @@ import os
 import sys
 import time
 
+from . import devices
 from .core import ids, override, params, streams
 from .core.report import FAIL, INFO, PASS, WARN, Check, render, worst
 
@@ -51,17 +52,44 @@ def usb_candidates():
     return out
 
 
-def url_for(a, base):
-    if a.url:
-        return a.url, a.baud
-    if a.transport == 'eth':
-        return 'udpout:%s:%d' % (base.pixhawk_ip if base else '192.168.144.14', base.tools_port if base else 14560), a.baud
-    if a.transport == 'usb':
+def mavros_url(base):
+    return 'udpout:127.0.0.1:%d' % base.mavros_tools_port
+
+
+def device_for(transport, a, base):
+    if transport == 'usb':
+        if os.path.exists(base.usb_device):
+            return base.usb_device
         c = usb_candidates()
-        if not c:
-            return None, a.baud
-        return c[0], 115200
-    return a.device, a.baud
+        return c[0] if c else None
+    return a.device or base.serial_device
+
+
+def choose_transport(a, base):
+    """-> (transport, url, baud, note). `auto` follows the boat's link (ardupilot_link.yaml):
+    Ethernet -> the Pixhawk's tools port; USB/serial -> the device itself if nobody holds it,
+    MAVROS's tools endpoint if MAVROS holds it, refuse if anything else does (devices.py)."""
+    if a.url:
+        return a.transport if a.transport != 'auto' else 'url', a.url, a.baud or 115200, ''
+    t = a.transport
+    if t == 'auto':
+        t = 'eth' if a.link == 'eth' else ('usb' if a.link == 'usb' else 'serial')
+    if t == 'eth':
+        return 'eth', 'udpout:%s:%d' % (base.pixhawk_ip, base.tools_port), 115200, ''
+    if t == 'mavros':
+        return 'mavros', mavros_url(base), 115200, ''
+    dev = device_for(t, a, base)
+    if dev is None:
+        return t, None, a.baud, 'No USB autopilot found (/dev/asv/pixhawk, /dev/serial/by-id, /dev/ttyACM*). Data-capable cable?'
+    held = devices.holders(dev)
+    if held:
+        if all(h.is_mavros for h in held) and a.transport == 'auto':
+            return 'mavros', mavros_url(base), 115200, '%s is held by MAVROS: going through its tools endpoint' % dev
+        return t, None, a.baud, ('%s is open in %s.\n  One tty, one reader: two readers split the bytes and both see '
+                                 'garbage. Stop it first, or use --transport mavros if it is MAVROS.'
+                                 % (dev, ', '.join(str(h) for h in held)))
+    baud = 115200 if t == 'usb' else (a.baud or base.serial_baud)
+    return t, dev, baud, ''
 
 
 # ------------------------------------------------------------------------- steps
@@ -207,14 +235,20 @@ def step_rates(io, seconds, checks, facts, transport, baud):
     checks.append(Check('rate HEARTBEAT', PASS if hb_r >= 0.8 else FAIL, '%.2f Hz' % hb_r))
     frac = lost / max(1, rec + lost)
     lvl = PASS if frac < 0.001 else WARN if frac < 0.01 else FAIL
+    detail = 'wired links should lose nothing: cable, connector, or a busy port'
+    if transport == 'mavros':
+        # MAVROS forwards a packet addressed to itself (acks, timesync replies) only to itself,
+        # so the probe sees gaps in the Pixhawk's sequence that are not loss on the wire.
+        lvl = INFO
+        detail = 'through MAVROS gaps include packets addressed to MAVROS; real loss: /pixhawk/status loss_percent'
     checks.append(Check('packet loss', lvl, '%d lost of %d (%.2f %%) over %.0f s' % (lost, rec + lost, 100 * frac, now - t1),
-                        'wired links should lose nothing: cable, connector, or a busy port'))
+                        detail))
     facts['loss'] = {'lost': lost, 'received': rec}
     p50, p95, pmax = io.rtt.percentile(50), io.rtt.percentile(95), io.rtt.percentile(100)
     if p50 is None:
         checks.append(Check('round trip', WARN, 'no TIMESYNC replies', 'MAVROS timesync will not work either'))
     else:
-        lvl = PASS if p95 < 20 else WARN if p95 < 60 else FAIL
+        lvl = PASS if p95 < 35 else WARN if p95 < 80 else FAIL   # board: ~20 ms (one Rover 50 Hz loop), MEASURED
         checks.append(Check('round trip', lvl, 'TIMESYNC p50 %.1f / p95 %.1f / max %.1f ms (%d)' % (p50, p95, pmax, len(io.rtt.samples)),
                             'override latency adds half of this'))
         facts['rtt_ms'] = {'p50': p50, 'p95': p95, 'max': pmax}
@@ -324,13 +358,15 @@ def step_override(io, values, version, checks, facts):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description='Bench test of the Pixhawk MAVLink link (T-105).')
-    ap.add_argument('--transport', choices=['eth', 'usb', 'serial'], default='eth',
-                    help='how the PROBE connects (eth: the tools port; usb: the USB cable; serial: a UART)')
-    ap.add_argument('--link', choices=['eth', 'serial'], default='eth',
-                    help='the link the BOAT uses (which baseline settings to check/apply); default eth')
+    ap.add_argument('--transport', choices=['auto', 'eth', 'usb', 'serial', 'mavros'], default='auto',
+                    help='how the PROBE connects. auto (default): the boat link from ardupilot_link.yaml; '
+                         'on USB/serial straight to the device, or through MAVROS if MAVROS holds it. '
+                         'eth: the Pixhawk tools port; mavros: MAVROS tools endpoint on 127.0.0.1')
+    ap.add_argument('--link', choices=['usb', 'eth', 'serial'], default=None,
+                    help='the link the BOAT uses (which baseline settings to check/apply); default link.type of the baseline')
     ap.add_argument('--url', help='pymavlink URL (udpout:IP:PORT, udpin:0.0.0.0:PORT, /dev/tty...,BAUD); overrides --transport')
-    ap.add_argument('--device', default='/dev/ttyTHS1', help='serial device for --transport serial')
-    ap.add_argument('--baud', type=int, default=921600)
+    ap.add_argument('--device', default=None, help='serial device for --transport serial (default link.serial_device)')
+    ap.add_argument('--baud', type=int, default=None)
     ap.add_argument('--baseline', default=None, help='ardupilot_link.yaml (default: from asv_bringup)')
     ap.add_argument('--seconds', type=float, default=10.0, help='rate measurement time')
     ap.add_argument('--sysid', type=int, default=ids.JETSON_SYSID)
@@ -356,6 +392,11 @@ def hints(transport, url):
             '  - link light / `ethtool <iface>`: "Link detected: yes", 100 Mb/s full duplex',
             '  - `ping 192.168.144.14` from the Jetson',
             '  - MAVROS port instead: --url udpin:0.0.0.0:14550 (stop MAVROS first)'])
+    if transport == 'mavros':
+        return '\n'.join(['No heartbeat through MAVROS (%s).' % url,
+                          '  - MAVROS running? `ros2 launch asv_bringup mavros.launch.py`',
+                          '  - launched with gcs_url:=...? That replaces the tools endpoint',
+                          '  - MAVROS connected? `ros2 topic echo /pixhawk/status --once`'])
     if transport == 'usb':
         return '\n'.join(['No heartbeat over USB (%s).' % url, common,
                           '  - `ls -l /dev/serial/by-id/`; user in group dialout (`groups`)',
@@ -369,8 +410,11 @@ def main(argv=None):
     base = params.load_baseline(base_path) if base_path and os.path.exists(base_path) else None
     if a.scan:
         print('USB autopilots:')
-        for d in usb_candidates() or ['  (none)']:
-            print('  ' + d)
+        cands = ([base.usb_device] if base and os.path.exists(base.usb_device) else []) + usb_candidates()
+        for d in list(dict.fromkeys(cands)) or ['(none)']:
+            held = devices.holders(d) if d.startswith('/dev/') else []
+            print('  %s%s%s' % (d, ' -> ' + (devices.resolve(d) or '?') if os.path.islink(d) else '',
+                                ('  held by ' + ', '.join(str(h) for h in held)) if held else ''))
         if base:
             print('Ethernet: tools port udpout:%s:%d, MAVROS port udpin:0.0.0.0:%d (Jetson %s)'
                   % (base.pixhawk_ip, base.tools_port, base.mavros_port, base.jetson_ip))
@@ -379,11 +423,13 @@ def main(argv=None):
         print('Baseline not found (%s): pass --baseline' % base_path)
         return 2
     from .mavio import MavIO
-    url, baud = url_for(a, base)
+    a.link = a.link or base.link_type
+    transport, url, baud, note = choose_transport(a, base)
     if url is None:
-        print('No USB autopilot found (/dev/serial/by-id, /dev/ttyACM*). Is the cable data-capable?')
+        print(note)
         return 2
-    transport = a.transport
+    if note:
+        print('  ' + note)
     print('pixhawk_probe: %s (probe over %s, boat link %s), as system %d component %d\n  baseline %s'
           % (url, transport, a.link, a.sysid, a.compid, base_path))
 
@@ -404,8 +450,12 @@ def main(argv=None):
             for rnd in range(4):
                 if not to_write and rnd > 0:
                     break
+                wrote = bool(to_write)
                 need_reboot = step_apply(io, base, a.link, to_write, version, a, checks) if to_write else False
                 if not need_reboot:
+                    if wrote:     # values take effect at once: re-read so the result judges the new values
+                        checks = [c for c in checks if c not in pchecks]
+                        values, to_write, version, pchecks = step_params(io, base, a.link, version, facts, checks, sitl)
                     break
                 if not a.reboot:
                     checks.append(Check('reboot', WARN, 'needed for NET_/SERIAL changes',
