@@ -1,8 +1,17 @@
 # DP controller and reference generator on the real boat (F-01, T-407, F-41).
-# Nodes start idle; the feature manager activates them only while a task holds them (D-022).
+# (and the actuator gate, T-203, a boot feature.) Nodes start idle; the feature manager activates them only while a task holds them (D-022).
+/control/actuator_gate:
+  ros__parameters:
+    # vehicle_file: config/boat/vehicle.yaml by default (RC channels and calibration)
+    shadow: false                 # true: engages, but always sends neutral
+    limit: 1.0                    # clip per axis, -1..1
+    engage_on_switch: true        # channel 6 moved from low to high engages; false: only the service
+    engage_timeout_s: 30.0        # how long to wait for the pilot to arm
+    command_timeout_s: 0.2
+
 /control/dp_controller:
   ros__parameters:
-    shadow: true                  # SHADOW until the actuator gate (T-203) and water tests: commands logged, never sent
+    shadow: true                  # SHADOW until water tests: the gate sends neutral for a shadow command
     topics.odometry: /odometry/local
     topics.imu: /vn200/imu
     rate_hz: 50.0
@@ -18,8 +27,8 @@
 
 /guidance/auto_hold:
   ros__parameters:
-    # T-412: OFF on the boat until the actuator gate (T-203) publishes /control/autonomy_engaged.
-    # It must never take the boat while the pilot holds the takeover switch.
+    # T-412: OFF on the boat until the controller has left shadow mode on the water. The gate now
+    # publishes engage_topic, so auto-hold can never take the boat while the pilot has it.
     enabled: false
     engage_source: topic
     engage_topic: /control/autonomy_engaged

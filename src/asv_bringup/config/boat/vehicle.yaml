@@ -1,0 +1,21 @@
+# How this boat is wired: which RC channel does what, which Pixhawk output drives which corner.
+# One source of truth (PLAN.md feature 3). The actuator gate reads `rc`; the setup panel, the
+# simulators and param_guard (T-202) will read the rest. Corner -> motor number and signs are
+# fixed by ArduPilot's OmniX mixer and live in asv_control/core/omnix.py, not here.
+vehicle:
+  rc:
+    # RCn_MIN / TRIM / MAX / DZ as calibrated on the Pixhawk [us]. MEASURED: parameter file of
+    # 2026-12-12; throttle trim corrected to 1500 on 2026-12-24 (it was 1064, the bottom of the
+    # stick, which made the Jetson's "stop" drive forward at 46 %). Update after a radio calibration.
+    steering: {channel: 1, min: 1049, trim: 1499, max: 1951, dz: 30}
+    throttle: {channel: 3, min: 1064, trim: 1500, max: 1958, dz: 30}
+    lateral:  {channel: 4, min: 1053, trim: 1500, max: 1974, dz: 30}
+    takeover_channel: 6       # RC6_OPTION 46: low = pilot, high = Jetson (control_switch.lua)
+    arm_channel: 5            # RC5_OPTION 153
+  thrusters:
+    # SERVOn_FUNCTION 33..36 on outputs 3..6 (same parameter file). The wiring on the hull is not
+    # checked yet: `ros2 run asv_control gate nudge` on each axis (T-208), then set the date.
+    front_right: {output: 3, reversed: false, verified: null}
+    rear_right:  {output: 4, reversed: false, verified: null}
+    rear_left:   {output: 5, reversed: false, verified: null}
+    front_left:  {output: 6, reversed: false, verified: null}

@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-24 night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-24 night (Claude, planning chat: actuator gate sim-verified with the real firmware, strict control switch on the Pixhawk (T-203), branch `feat/T-203-actuator-gate` on top of `feat/F-01-hold-heading-lock`, not merged); the same night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -121,6 +121,13 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 
 ## 5. Current status
 
+- **Actuator gate (T-203, 2026-12-24, planning chat), branch `feat/T-203-actuator-gate`, not merged.**
+  `/control/actuator_gate` is the only writer of `/mavros/rc/override`; `control_switch.lua` on the Pixhawk
+  decides who may drive. Channel 6 low = only the sticks, high = only the Jetson; low -> high engages; a
+  takeover, disarm, lost link or mode change latches; a task never resumes. Firmware in the loop
+  (`asv_bringup/test/sitl_gate.py`: Rover 4.7.3 + script + MAVROS + feature manager + gate) all PASS.
+  On the boat (Apon, 24 December): Rover 4.7.3 back on, FlySky FS-i6 heard, arming, manual driving and
+  switching sides work, **first strict script installed**; the gate itself has not run on the Jetson yet.
 - **Console Hold view (T-413, 2026-12-24 night, same branch, not merged).** Apon: keep the hold
   features "as a button on the console ... I'll lock position from console and then push the boat
   by my hand". View 6 *Hold*: Hold here (position, heading or both; margin; heading lock; waves;
@@ -300,7 +307,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | --- | --- | --- | --- | --- |
 | T-201 | ArduPilot parameter baseline: OmniX, MANUAL, override timeout, RCx_OPTION=46, failsafes | `asv_bringup/config/boat/` | todo | C-002 |
 | T-202 | `param_guard` + `preflight` | `asv_tools` | todo | C-007 |
-| T-203 | `actuator_gate`: only writer of RC override; stale -> neutral; latch after takeover; shadow mode | `asv_control` | todo | C-002 |
+| T-203 | `actuator_gate`: only writer of RC override; stale -> neutral; latch after takeover; shadow mode | `asv_control`, `pixhawk_tools` (`control_switch.lua`) | doing: sim-verified with the real firmware 2026-12-24 (branch `feat/T-203-actuator-gate`); Jetson bench next | C-002, PLAN.md feature 2 |
 | T-204 | Supervisor, minimal: health aggregation -> STOP | `asv_safety` | todo | |
 | T-205 | Collision guard (LiDAR) | `asv_safety` | todo | |
 | T-206 | Geofence | `asv_safety` | todo | |
@@ -595,6 +602,12 @@ safety pilot disable Jetson overrides instantly; the actuator gate latches after
 until the operator re-enables autonomy; the ELRS receiver's failsafe must be detected by
 ArduPilot, proven by a transmitter-off test (T-207). Affects `asv_control` (gate), T-201.
 
+Amended 2026-12-24 (T-203, Apon: "when it's pushed back to jetson even if it's arm it should not drive"):
+the switch is strict in both directions and enforced on the Pixhawk by `control_switch.lua`; a silent Jetson
+means stopped, no longer "the transmitter has control again". Re-enabling = moving channel 6 from low to high
+(or the engage service); old tasks are ended by the feature manager and block engaging while they command.
+Transmitter off: nobody drives (competition, handbook 5.3) or the Jetson may (practice mode, `SCR_USER1 1`).
+
 ### C-003 · MPPI deferred
 2026-11-21. Nav2 Smac + our guidance and DP controller cover path following; MPPI's omni model
 adds a tuning burden. Revisit only if moving obstacles need it.
@@ -784,6 +797,26 @@ written. Answers Q-028.
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-24 (night) · T-203: actuator gate and strict control switch (Claude, planning chat)
+- **Built:** `asv_control/core/gate.py` + `/control/actuator_gate` + `ros2 run asv_control gate`; `GateStatus`;
+  `config/boat/vehicle.yaml` (RC channels, outputs); `control_switch.lua` + installer `control_switch`;
+  `gate.launch.py`; feature manager ends every motion lease when the gate lets go.
+- **Found:** (1) ArduPilot returns the sticks 0.5 s after the Jetson goes quiet: with the switch on the Jetson
+  side the stick drove the boat (bench). (2) `RC3_TRIM 1064`: the Jetson's stop drove forward at 46 %.
+  (3) `PILOT_STEER_TYPE 0` turns the steering round in reverse. (4) A task never noticed a lost lease: the renew
+  reply was in the callback group of the timer waiting for it (`asv_system/ros/feature_client.py`), so it kept
+  going after a takeover; fixed, with a test that fails without the fix. (5) The manager declared a boot
+  feature failed if its process was half a second late and retried after 22 s; it now waits. (6) A MAVROS that
+  crashed and restarted was sometimes handed old overrides and the thrusters ran again for 0.5 s; closed in the
+  gate and in the script. These need E-IDs.
+- **Small fixes:** the probe FAILs on a vehicle that is not Rover; `pixhawk_sim` uses the firmware's OmniX table;
+  the console protects the safety nodes under their registry names.
+- **Verified:** unit tests (gate 35, manager and ROS integration 29, pixhawk_tools 46, console 76, guidance 41, sim 18);
+  `sitl_gate.py` all PASS (Fast DDS and Cyclone DDS); `sim_e2e.py` 40 checks PASS on top of T-413, two of them new
+  (a takeover ends a running hold). The console reads the gate (`/control/gate/status`): thruster tile, run lock.
+- **Left:** Jetson bench (section 13); thruster corners (T-208); FlySky failsafe presets (T-207); a check that the
+  Pixhawk's RC calibration still matches `vehicle.yaml` (setup panel, PLAN.md feature 3).
 
 ### 2026-12-24 (night) · T-413: console Hold view; E-034 launch arguments leaking (Claude, feature-integration chat)
 - Apon: the rover is flashed, check the chats for the status and whether T-203 is still
@@ -2079,7 +2112,7 @@ Learned by us or seen in other teams' code. Check new work against this list.
 | Q-011 | GitHub URL of the repo; connect GitHub to Claude | Agents work on the real repo | Apon | now | resolved 2026-11-27: <https://github.com/arkoacharya/asv>, connected |
 | Q-012 | Check section 15's "existing packages" against the real tree; is there already a `CLAUDE.md`? | Accurate repo map | agent | T-003 | resolved 2026-11-27: map checked against the uploaded repo; no earlier `CLAUDE.md` |
 | Q-013 | Tracker frame: `map` (architecture) or `odom` (smooth through GNSS jumps) | Tracker design | design (Phase 5) | Phase 5 | open |
-| Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | open; 2026-12-10: receiver bound, Pixhawk sees chancount 0 (likely CRSF on RC IN: needs the receiver model and port); 2026-11-29 an iBUS receiver was discussed (RC IN or TELEM3 `SERIAL5_PROTOCOL 23`) |
+| Q-014 | RC link: confirm ExpressLRS receiver and protocol to the Pixhawk | Failsafe behaviour (C-002) | Apon | Phase 2 | answered 2026-12-24: FlySky FS-i6 with an i-BUS receiver, on RC IN by the parameter file of 2026-12-12; channels reach the Pixhawk (manual driving works); history: 2026-12-10: receiver bound, Pixhawk sees chancount 0 (likely CRSF on RC IN: needs the receiver model and port); 2026-11-29 an iBUS receiver was discussed (RC IN or TELEM3 `SERIAL5_PROTOCOL 23`) |
 | Q-015 | UM982 board: firmware/authorization, USB bridge chip (serial number?), which receiver port the USB-C is, factory CONFIG | udev rule, rates allowed, owned settings | Apon (Jetson commands) | T-103 step 1 |resolved 2026-11-29: R4.10Build25623, HRPT00-S10C-P, FTDI FT230X with serial, USB-C = COM1, factory CONFIG in `docs/sensors/um982.md` |
 | Q-016 | PPS: which Jetson header pin, overlay mechanism on JetPack 7.2.1 | chrony PPS (D-019) | Apon + agent | T-103 step 5 | resolved 2026-11-29: header pin 7 (PAC.06) via `setup_um982_pps.sh` (extlinux entry + overlay); hardware check pending |
 | Q-017 | UM982 antennas: model, mounting positions, baseline (tape) | heading quality, extrinsics, C-005 check | Apon | T-103 step 3-4 | open; 2026-12-13 ranking (UM982 chat): two identical Waveshare "GPS External Antenna (E)" (L1/L2/L5, 45 mA, IP67) > two u-blox ANN-MB-00 (L1+L2) > Bingfu multi-band; each on a 10-15 cm metal plate; check the ELT0213 antenna supply limit (~100 mA: per port or total) |
@@ -2120,6 +2153,12 @@ Each item is a step with an exit check in the device's integration doc.
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
   `pixhawk_probe` (step 2) and a transmitter-off test (T-207).
+- **Actuator gate on the Jetson (T-203)**, thruster power off first: `sudo apt install ros-jazzy-mavros-extras`,
+  build, `ros2 run pixhawk_tools control_switch competition` (new script), `ros2 launch asv_bringup gate.launch.py`,
+  `ros2 run asv_control gate status`; channel 6 low -> high must give ENGAGED; `gate nudge --surge 0.15`, `--sway`,
+  `--yaw`; takeover during a nudge. Then the same with thrusters in water to check the corners (T-208).
+- **FlySky failsafe presets (T-207):** channels 1, 3, 4 centred, 5 and 6 low; transmitter off while the Jetson drives
+  must stop the thrusters (handbook 5.3). Not done as of 2026-12-24.
 - **Auto-hold on the boat (T-412)**, once the gate (T-203) publishes `/control/autonomy_engaged`:
   `enabled: true` in `config/boat/control.yaml`; on the bench with thruster power off check that a
   transmitter takeover makes auto-hold `not_engaged` at once and that it never re-takes the boat

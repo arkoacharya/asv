@@ -21,6 +21,8 @@ PASS on the Jetson); Ethernet sim- and SITL-verified, no link on the bench yet (
 | `pixhawk_probe` | `pixhawk_tools` (pymavlink, no ROS) | Bench test; `--apply-link-params` writes the link baseline |
 | `pixhawk_monitor` | `pixhawk_tools` (rclpy) | `/pixhawk/status`, `/diagnostics`; re-requests any message below plan |
 | `pixhawk_relay` | `pixhawk_tools` (no ROS) | USB/UART link: the one reader of the tty (exclusive), MAVLink frames to MAVROS over UDP on 127.0.0.1, reopens the port 0.2 s after it comes back |
+| `control_switch.lua` | `pixhawk_tools`, runs on the Pixhawk | Who may drive (channel 6), motors stopped while the Jetson is silent, throttle centred before the pilot gets control (T-203) |
+| `control_switch` | `pixhawk_tools` (no ROS) | Installs it over USB: `ros2 run pixhawk_tools control_switch competition \| practice \| status` (stop MAVROS first) |
 | `pixhawk_sim` | `pixhawk_tools` | ArduPilot-like link: ports (incl. a pty standing in for USB), parameters, overrides, reboots, unplugs, faults |
 | MAVROS config | `src/asv_bringup/config/boat/mavros.yaml` | IDs, plugin allowlist, timesync |
 | Launch | `src/asv_bringup/launch/mavros.launch.py` | link from the YAML (or `link:=`), relay for USB/serial, tools endpoint, `sim:=true` |

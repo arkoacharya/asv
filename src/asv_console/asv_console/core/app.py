@@ -71,7 +71,7 @@ DEFAULTS: Dict[str, Any] = {
     'profiles_file': '',
     'processes_file': '',
     'record_presets_file': '',
-    'protected_param_nodes': ['/actuator_gate', '/supervisor', '/collision_guard', '/geofence'],
+    'protected_param_nodes': ['/control/actuator_gate', '/safety/supervisor', '/safety/collision_guard', '/safety/geofence'],
     'camera_node': '/oak',
     'thresholds': {},
     'max_age_s': {},

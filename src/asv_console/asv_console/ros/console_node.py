@@ -78,7 +78,7 @@ class ConsoleNode(Node):
             'profiles_file': p('profiles_file', os.path.join(c, 'profiles.yaml'), 'Stock profiles (read-only)'),
             'processes_file': p('processes_file', os.path.join(c, 'processes.yaml'), 'What the console may start'),
             'record_presets_file': p('record_presets_file', os.path.join(c, 'record_presets.yaml'), 'Recording presets'),
-            'protected_param_nodes': p('protected_param_nodes', ['/actuator_gate', '/supervisor', '/collision_guard', '/geofence'],
+            'protected_param_nodes': p('protected_param_nodes', ['/control/actuator_gate', '/safety/supervisor', '/safety/collision_guard', '/safety/geofence'],
                                        'Nodes whose parameters the console never sets'),
             'camera_node': p('camera_node', '/oak', 'Camera driver node (restart, panels)'),
             'depth_range_m': p('depth_range_m', [0.5, 30.0], 'Depth colour scale'),

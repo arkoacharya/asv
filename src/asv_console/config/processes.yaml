@@ -99,15 +99,14 @@ processes:
     group: safety
     command: ros2 launch asv_bringup control.launch.py
     protected: true
-    planned: T-203
-    nodes: [/actuator_gate]
+    nodes: [/control/actuator_gate]
   - name: safety
     title: Supervisor, collision guard, geofence
     group: safety
     command: ros2 launch asv_bringup safety.launch.py
     protected: true
     planned: T-204
-    nodes: [/supervisor, /collision_guard, /geofence]
+    nodes: [/safety/supervisor, /safety/collision_guard, /safety/geofence]
 
   - name: localization
     title: Localization (gnss_frontend, 2 EKFs, monitor)

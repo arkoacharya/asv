@@ -114,7 +114,7 @@ def test_params_set_range_readonly_protected(console):
     assert not r['ok'] and 'outside' in r['msg']
     r = op(srv, 'params_set', node='/vn200/vn200', values={'baud': 115200})
     assert not r['ok'] and 'read-only' in r['msg']
-    r = op(srv, 'params_set', node='/actuator_gate', values={'stale_command_s': 0.5})
+    r = op(srv, 'params_set', node='/control/actuator_gate', values={'stale_command_s': 0.5})
     assert not r['ok'] and 'safety node' in r['msg']
     rows = op(srv, 'params_list', node='/detector')['data']['rows']
     assert next(x for x in rows if x['name'] == 'conf_threshold')['changed']

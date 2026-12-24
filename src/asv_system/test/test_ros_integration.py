@@ -113,6 +113,18 @@ def test_lease_of_a_crashed_holder_expires(system):
     assert 'lease.expired' in s['seen']['events']
 
 
+def test_a_task_learns_that_its_lease_was_taken_away(system):
+    """Before: the renew reply could not be delivered (same callback group as the timer waiting for
+    it), so `lease.lost` stayed empty for ever and a task kept going after a pilot takeover."""
+    s = system
+    lease = s['client'].acquire(['demo_sensor'], holder='mover', ttl_s=1.0)
+    time.sleep(1.5)
+    assert not lease.lost
+    s['mgr'].core.release(lease.id, why='autonomy ended: the actuator gate let go')
+    assert wait_for(lambda: lease.lost, 2.0) and 'autonomy ended' in lease.lost
+    lease.release()
+
+
 def test_refusal_names_the_reason(system):
     s = system
     with pytest.raises(FeatureUnavailable, match='fail_setup|configure'):

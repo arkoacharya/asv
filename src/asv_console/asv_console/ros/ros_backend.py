@@ -67,11 +67,11 @@ try:
     from geometry_msgs.msg import Vector3
     from std_srvs.srv import SetBool
     from asv_interfaces.msg import (AutoHoldStatus, ControlCommand, ControlStatus, Event, FeatureStateArray,
-                                    GuidanceStatus)
+                                    GateStatus, GuidanceStatus)
     from asv_interfaces.action import HoldPosition
 except ImportError:  # pragma: no cover
     Odometry = Vector3 = SetBool = AutoHoldStatus = ControlCommand = ControlStatus = Event = None
-    FeatureStateArray = GuidanceStatus = HoldPosition = None
+    FeatureStateArray = GateStatus = GuidanceStatus = HoldPosition = None
 try:
     from asv_system.core.registry import load as load_registry
     from asv_system.ros.feature_client import FeatureClient, FeatureUnavailable
@@ -179,6 +179,7 @@ class RosBackend(Backend):
         # hold view (T-413): what guidance, the controller and auto-hold are doing, who holds what
         sub(Odometry, t.get('odom', '/odometry/local'), lambda m: app.put('odom', convert.odometry(m), convert.stamp_ns(m)))
         sub(GuidanceStatus, t.get('guidance_status', '/guidance/status'), lambda m: app.put('guidance', convert.guidance_status(m)), rel)
+        sub(GateStatus, t.get('gate_status', '/control/gate/status'), lambda m: app.put('control.gate', convert.gate_status(m)), rel)
         sub(ControlStatus, t.get('control_status', '/control/status'), lambda m: app.put('control', convert.control_status(m)), rel)
         sub(ControlCommand, t.get('control_command', '/control/command'), self._on_cmd, rel)
         sub(AutoHoldStatus, t.get('auto_hold_status', '/guidance/auto_hold/status'),

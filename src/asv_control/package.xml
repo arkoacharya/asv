@@ -3,7 +3,7 @@
 <package format="3">
   <name>asv_control</name>
   <version>0.1.0</version>
-  <description>Hold-Fast DP controller (F-01) with the heading-lock profile; feature node /control/dp_controller.</description>
+  <description>DP controller (F-01, /control/dp_controller) and actuator gate (T-203, /control/actuator_gate).</description>
   <maintainer email="arkoach01@gmail.com">Apon</maintainer>
   <license>TBD</license>
 
@@ -12,6 +12,10 @@
   <exec_depend>asv_system</exec_depend>
   <exec_depend>asv_common</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 

@@ -293,3 +293,41 @@ def test_the_repo_registry_is_valid():
     assert reg.features and reg.skills
     for s in reg.skills:                                   # every skill names real features
         reg.skill_features(s, 'sim')
+
+
+def test_a_takeover_ends_only_the_tasks_that_move_the_boat():
+    clock = Clock()
+    hold = {**REG['features']['hold_fast'], 'status': 'bench-verified'}
+    reg = parse({**REG, 'features': {**REG['features'], 'hold_fast': hold}})
+    events = []
+    drv = FakeDriver(clock, nodes=['/localization/ekf', '/perception/blob', '/perception/yolo', '/perception/seg',
+                                   '/world/tracker', '/control/dp'], plain=['/vn200/vn200'])
+    core = M.FeatureManagerCore(reg, 'boat', drv, clock, emit=lambda kind, *a, **k: events.append(kind))
+    drv.core = core
+    core.boot()
+    ok, move, msg, _ = core.acquire(['hold_fast'], 'square')
+    assert ok, msg
+    ok, look, msg, _ = core.acquire(['detector_classical'], 'look')
+    assert ok, msg
+    assert core.revoke_motion('the pilot took over') == ['square']
+    assert core.renew(move) == (False, 'the pilot took over')    # the mover is told why at its next renew
+    assert core.renew(look)[0]
+    assert 'lease.revoked' in events and core.revoke_motion('again') == []
+
+
+def test_boot_waits_for_a_node_that_is_still_starting():
+    """The actuator gate's process came up 0.3 s after the manager looked: it was declared failed
+    and retried only 22 s later, after the timeouts of every missing sensor (T-203, SITL)."""
+    clock = Clock()
+    drv = FakeDriver(clock, nodes=['/perception/blob', '/perception/yolo', '/perception/seg', '/world/tracker',
+                                   '/control/dp'], plain=['/vn200/vn200'])
+    core = M.FeatureManagerCore(parse(REG), 'bench', drv, clock)
+    drv.core = core
+
+    def wait(s):
+        clock.t += s
+        if clock.t > 100.35:
+            drv.state.setdefault('/localization/ekf', M.L_UNCONFIGURED)
+    core._wait = wait
+    problems = core.boot()
+    assert core.rt['localization'].state == M.ACTIVE and not any('localization' in p for p in problems)
