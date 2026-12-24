@@ -18,6 +18,23 @@ What runs:
 | `oak.launch.py`, `sensors.launch.py` | `src/asv_bringup/launch` | OAK alone, or every integrated sensor with one robot description; `sim:=true` |
 | `setup_oak_host.sh`, `99-asv-oak.rules` | `scripts/`, `asv_bringup/udev` | udev rule, USB autosuspend off, probe venv |
 
+## At competition (D-027)
+
+One setup, no choices on the day:
+
+- **Colour as H.265, encoded on the camera** (`oak.launch.py`, default `rgb:=h265`). 2.5 MB/s
+  over USB instead of ~150, nothing for the Jetson to convert, the lowest delay we measured
+  (39 ms capture -> ROS, against 81 ms in raw mode), and the log is exactly what the detector
+  sees. Raw mode (`rgb:=raw`) is for bench data captures only.
+- **USB at 5 Gbps** (`i_usb_speed: SUPER`): 8x the bandwidth this needs; more signal margin
+  than 10 Gbps through the dev kit's internal hub. Short USB 3 cable, straight into the
+  Jetson, strain-relieved so the hull's vibration cannot work it loose.
+- **One recovery path:** after a camera crash the driver reopens it on its own; depthai's 10 s
+  reconnect is off and `camera_monitor` only steps in after 25 s (a hung driver).
+- **Console picture at once:** it keeps the last second of the camera's packets and starts its
+  decoder from them: live picture ~0.3 s after opening the camera view (was up to 1.2 s).
+- **When it drops:** `./scripts/oak_doctor.sh --soak 10` and send the file it writes.
+
 ## Topics and frames
 
 | Topic | Type | Rate | Notes |
@@ -178,6 +195,7 @@ is the recovery path that matters on a vibrating boat.
 | `no OAK device found` | `lsusb -d 03e7:` empty: cable or power. Present: the ROS driver (or another probe) owns it; only one process can |
 | No line at all in `dmesg` when plugging in | No electrical connection: the cable. Use a short USB 3 cable with a screw lock |
 | `link USB HIGH` / 480 Mbit/s | Cable, port or hub is USB 2. Colour + depth needs USB 3 |
+| Picture drops, `X_LINK_ERROR` on every stream, then "Device ... has crashed" | The camera's firmware crashed (E-018). `./scripts/oak_doctor.sh --soak 10` runs the boat mode 10 min, times every crash and recovery, reads the crash dumps (firmware file/line) and packs one file to send. Exposure-window cause fixed (E-039); USB resets in its kernel-log part point at cable/USB (then Ethernet, D-027) |
 | Disconnects as soon as streaming starts (X_LINK errors) | Power. The LR draws ~3-4.5 W (base 2.5-3 W, stereo and encoder up to 0.5 W each), the limit of a USB 3 port. Use a powered USB 3 hub or Y-cable; a PoE unit gets power over Ethernet |
 | `Device is already booted in different process` | Another driver or probe is running: stop it |
 | Colour 15 fps instead of 30 | USB 2, or the camera is overloaded (probe: device CPU). Lower `stereo.i_fps` first |
@@ -213,7 +231,14 @@ watchdog, exposure strategy, simulation, bench test) is built around it without 
 Its one real gap is raw and H.265 colour at once, which the next decision makes unnecessary
 for now. The Jazzy apt repository ships v3 (3.3 at the time of writing); v2 is in maintenance.
 
-### Colour stream: H.265 on the camera (default), raw as an option
+### Colour stream: H.265 on the camera, for competition (D-027)
+
+Measured on the Jetson 2026-12-11: raw mode delivered colour at 18.5 Hz of 30 (the driver
+converting and publishing 6.9 MB frames), 81 ms old; H.265 mode 39 ms (2026-11-28). The
+camera crashed in both modes (E-018), so the mode does not decide stability; it decides
+load, delay and what the log holds, and H.265 wins all three. The table below is the
+original comparison.
+
 
 | | Raw NV12 -> bgr8 | H.265 on the camera |
 | --- | --- | --- |
@@ -229,6 +254,21 @@ the detector can use. Risk: compression may cost the 10-px buoys at 20 m. When t
 exists, compare its recall on raw vs decoded frames of the same scenes (`rgb:=raw` is one
 launch argument). If raw wins, the detector moves into the driver's process as a second
 component and receives raw frames zero-copy, while a reduced-rate stream is logged.
+
+### Link: USB at 5 Gbps now; Ethernet (PoE) only if the USB link itself fails (D-027)
+
+| | USB 3, 5 Gbps (chosen) | USB 3, 10 Gbps | Ethernet, PoE 1 Gbps |
+| --- | --- | --- | --- |
+| Bandwidth vs need (~50 MB/s) | ~8x | ~16x | ~2x; raw colour impossible |
+| Delay | lowest | lowest | higher (camera CPU runs the network stack) |
+| Signal margin | good | needs Gen 2 cable, dev kit hub | best (and galvanic isolation) |
+| Connector on a boat | USB-C push-in: strain relief needed | same | M12 screw lock |
+| Extra hardware | none | Gen 2 cable | PoE switch or injector (also fixes Q-021) |
+
+Evidence 2026-12-11: the kernel log showed the link clean (10 Gbps, no resets or
+over-current) while the camera's firmware crashed and wrote crash dumps; extra power changed
+nothing. Ethernet does not fix a firmware crash, so it waits: switch only if
+`oak_doctor.sh` shows USB resets or disconnects mid-run with a good short cable.
 
 ### Resolution, rates and what they buy
 
@@ -299,6 +339,16 @@ several frames to settle and chasing the waves would make the brightness pump. T
 exposure time is capped at 3 ms: at 25 deg/s of roll that is ~1.5 px of blur; in dim light
 gain rises instead. Simulation shows the effect: `fake_oak` meters the same region.
 
+The driver sends the camera a whole window after **each** parameter change, built from the
+new value and the stored other one. So the order of the two calls matters: moving the band
+down by setting the start row first briefly asks for rows past the bottom of the sensor (e.g.
+700-1300 of 1200). `geometry.plan_region_update` always picks an order whose every step fits
+(one of the two always does), and starts from row 0 when what the driver holds is unknown (at
+start, and after a camera gap, when the driver may have restarted with its file values). The
+simulator counts every window the camera would see; the old order sent 2 past the edge in 30 s
+of pitching, the new one none (E-039). Whether those windows crashed the real camera is not
+proven; they were sent in every run that crashed.
+
 Alternatives considered: fixed manual exposure (fails as clouds pass), HDR modes (not
 exposed by the driver), a fixed region (fails when the hull pitches 10 deg: the band moves ~200
 px). A circular polarizer over each lens is a cheap hardware complement against glare
@@ -312,11 +362,15 @@ px). A circular polarizer over each lens is a cheap hardware complement against 
    advertising the dead container's service. Tried here with a demo component: reloading
    from launch failed on the first respawn (and, with a delay added, on the second);
    `component_runner` came back 3 of 3 times in 2-5 s.
-2. **Camera stops reporting** (USB drop): the driver rebuilds its pipeline from its own
-   diagnostics (`i_restart_on_diagnostics_error`).
+2. **Camera stops reporting** (crash, USB drop): the driver rebuilds its pipeline from its own
+   diagnostics (`i_restart_on_diagnostics_error`). depthai's own reconnect is off
+   (`DEPTHAI_RECONNECT_TIMEOUT=0`, D-027): after a crash the camera reboots anyway, and its 10 s
+   of reconnect attempts only delayed the driver's restart.
 3. **Driver alive but silent:** `camera_monitor` calls `/oak/stop_driver` and
-   `/oak/start_driver` after 10 s of silence, with backoff (10 s doubling to 120 s) so a dead
-   camera cannot cause a restart storm.
+   `/oak/start_driver` after 25 s of silence (10 s in simulation, where it is the only
+   recovery), with backoff (10 s doubling to 120 s) so a dead camera cannot cause a restart
+   storm. It was 10 s: on 2026-12-11 it fired in the middle of the driver's own restart, the
+   two restarts collided ("MessageQueue was closed") and the picture was gone ~30 s per crash.
 
 The multi-threaded executor matters: the driver blocks a callback while it waits for the
 USB device, and with one thread its parameter and start/stop services would stop answering

@@ -62,7 +62,8 @@ def launch_setup(context):
         actions.append(Node(
             package="oak_tools", executable="fake_oak", name="oak", output="screen",
             parameters=[{"publish_attitude": internal}]))
-        monitor_overrides = {"expected_hz": [10.0, 5.0], "startup_grace_s": 15.0}
+        # fake_oak has no restart of its own: the monitor is its only recovery, so it acts sooner
+        monitor_overrides = {"expected_hz": [10.0, 5.0], "startup_grace_s": 15.0, "restart_after_s": 10.0}
     else:
         overrides = {}
         if device_id:
@@ -76,6 +77,11 @@ def launch_setup(context):
             remaps = [("/oak/rgb/image_raw/compressed", "/oak/rgb/image_raw/ffmpeg")]
         # Telemetry off: the boat is offline and nothing should try the network at runtime.
         actions.append(SetEnvironmentVariable("DEPTHAI_TELEMETRY", "0"))
+        # One recovery path (D-027): after a camera crash depthai would spend 10 s trying to
+        # reconnect to a device that is rebooting anyway, while the driver and camera_monitor
+        # start their own restarts. 0 = no reconnect: the device closes at once and the driver's
+        # own restart (i_restart_on_diagnostics_error) reopens it when it is back.
+        actions.append(SetEnvironmentVariable("DEPTHAI_RECONNECT_TIMEOUT", "0"))
         actions.append(Node(
             package="component_runner", executable="component_runner", name="oak", output="screen",
             arguments=["depthai_ros_driver_v3", "depthai_ros_driver::Driver"],

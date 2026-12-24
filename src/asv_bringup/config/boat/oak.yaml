@@ -15,7 +15,10 @@
     driver:
       i_device_id: ""                  # pin this unit once there are several cameras (oak_probe --list)
       i_ip: ""                         # PoE: the camera's address instead
-      i_usb_speed: SUPER_PLUS          # ask for the fastest link; anything below USB 3 is flagged
+      # 5 Gbps, not 10 (D-027): the boat mode needs ~50 MB/s (H.265 ~2.5 + depth ~46), raw ~150;
+      # 5 Gbps carries ~400. The 10 Gbps link needs a Gen 2 cable and margin through the dev kit's
+      # internal hub; less speed = more signal margin, nothing lost. Below USB 3 is still flagged.
+      i_usb_speed: SUPER
       i_publish_tf_from_calibration: false  # asv_description owns every frame
       i_enable_ir: false               # the LR has no IR projector or flood light
       i_restart_on_diagnostics_error: true  # rebuild the pipeline if the device stops reporting
@@ -113,7 +116,11 @@
     driver_diag_name: "oak: sys_logger"
     restart_enabled: true
     stale_s: 1.0
-    restart_after_s: 10.0       # the driver's own diagnostics restart acts first (~6 s)
+    # Backstop only (D-027). The driver restarts itself when the device stops reporting; with
+    # depthai's own 10 s reconnect off (oak.launch.py) that starts at once. At 10 s this watchdog
+    # fired in the middle of the driver's own restart (Jetson log 2026-12-11): two restarts at
+    # once, "MessageQueue was closed", three more cycles, ~30 s without picture.
+    restart_after_s: 25.0
     startup_grace_s: 45.0       # USB boot + pipeline build takes 5-15 s
     restart_grace_s: 30.0
     backoff_initial_s: 10.0

@@ -32,7 +32,7 @@ from std_srvs.srv import Trigger
 
 from ..core.backend import Backend, Frame
 from ..core.image_source import SourcePicker
-from ..core.stream_decode import StreamDecoder
+from ..core.stream_decode import GopCache, StreamDecoder
 from ..core.params import TYPE_NAMES, ParamRow
 from . import convert
 
@@ -120,6 +120,9 @@ class RosBackend(Backend):
         self.decode = dict(decode or {})
         self.encoded = topics.get('colour_encoded', '') if self.decode.get('ffmpeg') else ''
         self._decoder: Optional[StreamDecoder] = None
+        # last GOP of the camera's H.265, kept while nobody watches: a page shows the picture at
+        # once instead of waiting up to a keyframe interval (D-027). No decoding until a page asks.
+        self._gop = GopCache()
         # one subscription to the camera's packets, shared by the picture decoder and the video
         # recorder: a recording joins a stream that is already flowing (no ROS matching delay)
         self._pkt_sub = None
@@ -197,7 +200,7 @@ class RosBackend(Backend):
                 self._registry = load_registry(default_registry())
             except Exception as e:  # noqa: BLE001  the console must start without it
                 app.log(30, 'console', f'feature registry not loaded ({e}): holds lease guidance only')
-        n.create_timer(0.5, self._reconcile_images, callback_group=self.cb)
+        n.create_timer(0.25, self._reconcile_images, callback_group=self.cb)   # page opens -> decoder within 0.25 s
         missing = [k for k, v in (('asv_interfaces', InertialStatus), ('mission interfaces', RunMission),
                                   ('diagnostic_msgs', DiagnosticArray), ('mavros_msgs', MavState),
                                   ('vision_msgs', Detection2DArray), ('asv_viewer', overlay),
@@ -412,6 +415,7 @@ class RosBackend(Backend):
             self._warn_once('overlay', 'no camera picture: asv_viewer.core.overlay did not import '
                                        '(is asv_viewer built and sourced?)')
         now = time.monotonic()
+        self._keep_gop()
         for kind in ('colour', 'depth'):
             pick = self._pick[kind]
             want = now - self._lease[kind] < LEASE_S and overlay is not None
@@ -427,7 +431,8 @@ class RosBackend(Backend):
                             self._decoder = StreamDecoder(d['ffmpeg'], int(d.get('width', 1280)), float(d.get('fps', 15)),
                                                           on_frame=self._on_decoded)
                             dec = self._decoder
-                            self._listen('decoder', actual, pubs, lambda data, key, st, enc, w, h: dec.feed(data, key, enc, w, h, st))
+                            self._keep_gop()
+                            self._gop.attach('decoder', lambda data, key, st, enc, w, h: dec.feed(data, key, enc, w, h, st))
                             self._sub_topic[kind] = target
                     elif target:
                         self._img_sub[kind] = self.node.create_subscription(      # in order: own group
@@ -440,6 +445,18 @@ class RosBackend(Backend):
                 self._unsubscribe(kind)
                 with self._lock:
                     pick.current = None            # next time: pick again (silent ones stay given up)
+
+    def _keep_gop(self) -> None:
+        """Cache the camera's packets while they are its own H.265; let go otherwise (raw mode:
+        a subscription to /ffmpeg would start the driver's on-demand CPU encoder, E-024)."""
+        if not self.encoded:
+            return
+        pubs, _why, actual = self._camera_h265(self.encoded)
+        listening = 'gop' in self._pkt_listeners
+        if pubs and not listening:
+            self._listen('gop', actual, pubs, self._gop.add)
+        elif not pubs and listening:
+            self._listen('gop', None)
 
     def stop(self) -> None:
         if self._decoder is not None:
@@ -459,7 +476,7 @@ class RosBackend(Backend):
 
     def _unsubscribe(self, kind):
         if kind == 'colour' and self._decoder is not None:
-            self._listen('decoder', None)
+            self._gop.detach('decoder')
             self._decoder.close()
             self._decoder = None
         if self._img_sub[kind] is not None:

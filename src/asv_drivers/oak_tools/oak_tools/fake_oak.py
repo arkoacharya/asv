@@ -98,6 +98,8 @@ class FakeOak(Node):
         self.roll_amp = math.radians(p("wave.roll_amp_deg", 6.0).value)
         self.pitch_amp = math.radians(p("wave.pitch_amp_deg", 4.0).value)
         self.wave_period = p("wave.period_s", 2.5).value
+        # runtime: tilt the bow (deg, + = bow down) to move the horizon a lot, e.g. a big wave
+        self.pitch_offset = math.radians(p("wave.pitch_offset_deg", 0.0).value)
         self.draw_ae = p("draw_ae_region", True).value
         self.stall_after_s = p("fault.stall_after_s", 0.0).value
         scene = p("scene_file", os.path.join(get_package_share_directory("oak_tools"), "config", "sim_scene.yaml")).value
@@ -109,6 +111,7 @@ class FakeOak(Node):
             "rgb.r_auto_exp_region_width": p("rgb.r_auto_exp_region_width", lr_specs.SENSOR_WIDTH).value,
             "rgb.r_auto_exp_region_height": p("rgb.r_auto_exp_region_height", 500).value,
         }
+        self.bad_ae_windows = 0
         self.add_on_set_parameters_callback(self._on_params)
 
         self.buoys = load_scene(scene)
@@ -148,7 +151,22 @@ class FakeOak(Node):
         for prm in params:
             if prm.name in self.ae:
                 self.ae[prm.name] = prm.value
+                self._check_ae_window(prm.name)
+            elif prm.name == "wave.pitch_offset_deg":
+                self.pitch_offset = math.radians(prm.value)
         return SetParametersResult(successful=True)
+
+    def _check_ae_window(self, changed):
+        # The real driver sends the camera a full window after each single parameter change,
+        # built from the new value and the stored others (E-039). Count every window the
+        # real camera would get that runs past the sensor edge; sim_integration expects none.
+        a = self.ae
+        x, y = a["rgb.r_auto_exp_region_start_x"], a["rgb.r_auto_exp_region_start_y"]
+        w, h = a["rgb.r_auto_exp_region_width"], a["rgb.r_auto_exp_region_height"]
+        if x < 0 or y < 0 or w < 1 or h < 1 or x + w > lr_specs.SENSOR_WIDTH or y + h > lr_specs.SENSOR_HEIGHT:
+            self.bad_ae_windows += 1
+            self.get_logger().error("out-of-range AE window after %s: x %d y %d w %d h %d (sensor %dx%d)" % (
+                changed, x, y, w, h, lr_specs.SENSOR_WIDTH, lr_specs.SENSOR_HEIGHT))
 
     def _ae_region(self, w, h):
         if not self.ae["rgb.r_set_auto_exp_region"]:
@@ -186,7 +204,7 @@ class FakeOak(Node):
         t = time.monotonic() - self.t0
         w = 2 * math.pi / self.wave_period
         roll = self.roll_amp * math.sin(w * t)
-        pitch = self.pitch_amp * math.sin(w * t * 0.83 + 1.0)
+        pitch = self.pitch_offset + self.pitch_amp * math.sin(w * t * 0.83 + 1.0)
         q = rot_to_quat(rpy_to_matrix(roll, pitch, 0.0))
         m = TransformStamped()
         m.header.stamp = self.get_clock().now().to_msg()
@@ -270,7 +288,8 @@ class FakeOak(Node):
         st.values = [KeyValue(key="Average Chip Temperature", value="%.2f" % temp),
                      KeyValue(key="Leon CSS CPU Usage", value="21.0"),
                      KeyValue(key="Leon MSS CPU Usage", value="17.0"),
-                     KeyValue(key="Ddr Memory Usage", value="120.0")]
+                     KeyValue(key="Ddr Memory Usage", value="120.0"),
+                     KeyValue(key="Out-of-range AE windows", value=str(self.bad_ae_windows))]
         arr = DiagnosticArray()
         arr.header.stamp = self.get_clock().now().to_msg()
         arr.status = [st]

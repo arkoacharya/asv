@@ -194,6 +194,37 @@ def water_distance(k, r_level_cam, cam_height_m, u, v):
     return float(math.hypot(r[0] * t, r[1] * t))
 
 
+def plan_region_update(old, new, sensor_h):
+    """Parameter steps that move the AE window from `old` (y, h) to `new` (y, h) so that the
+    window the camera receives after EVERY step lies inside the sensor (E-039).
+
+    The driver sends a full window to the camera after each single parameter change, built
+    from the new value and the stored other one. Start row first is safe iff new_y + old_h
+    <= sensor_h; height first iff old_y + new_h <= sensor_h. Both can't fail together: their
+    sum would exceed 2 * sensor_h while each valid window is <= sensor_h. With `old` unknown
+    (first update, or the driver may have restarted with its file values), start row 0 first:
+    any valid height fits at row 0. Returns [('y'|'h', value), ...].
+    """
+    ny, nh = int(new[0]), int(new[1])
+    if ny < 0 or nh < 1 or ny + nh > sensor_h:
+        raise ValueError("AE window %r does not fit a %d-row sensor" % ((ny, nh), sensor_h))
+    if old is None:
+        return [("y", 0), ("h", nh), ("y", ny)] if ny else [("y", 0), ("h", nh)]
+    oy, oh = int(old[0]), int(old[1])
+    steps = []
+    if ny + oh <= sensor_h:
+        if ny != oy:
+            steps.append(("y", ny))
+        if nh != oh:
+            steps.append(("h", nh))
+    else:
+        if nh != oh:
+            steps.append(("h", nh))
+        if ny != oy:
+            steps.append(("y", ny))
+    return steps
+
+
 class BandSmoother:
     """Union of recent bands with a deadband, so the exposure region is stable in waves.
 

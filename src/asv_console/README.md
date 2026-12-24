@@ -276,6 +276,20 @@ smeared picture); a dead ffmpeg restarts at the next keyframe. `-analyzeduration
 default" (5 s) to ffmpeg: measured 1.7 s to the first frame; `-probesize 32 -analyzeduration 1`
 gives 0.2 s. Cost measured in the sandbox (x86): ~60 % of one core for 1920 x 1200 x 30.
 
+**Picture at once: the last GOP is cached** (`GopCache`, D-027). Started only when a page asks,
+the decoder had to wait for the camera's next keyframe (up to 1 s at `frame_freq` 30), so the
+picture took up to 1.2 s to appear. Alternatives: decode all the time (~0.6 core forever,
+for a view nobody may open); keyframes every 0.25 s (4x the keyframe bitrate on the camera,
+worse picture at the same 20 Mbit/s). Chosen: the console always keeps the camera's packets
+since the last keyframe (no decoding; ~2.5 MB) and the stream headers it has seen, and starts a
+decoder from them: replay and live packets pass under one lock, none lost or doubled. A cache
+older than 2 s is not replayed (an old picture must not look live). Only while the packets are
+the camera's own H.265: in raw mode a subscription to `/ffmpeg` would start the driver's CPU
+encoder (E-024). Measured with the real console node and a stand-in camera publishing real
+1920 x 1200 H.265 at 30 Hz, a keyframe per second, view opened 8 times at different points of the
+GOP: first newly decoded picture median 0.32 s, max 0.43 s (was 0.74 s, max 1.22 s). The reconcile
+timer that starts the decoder runs every 0.25 s (was 0.5 s).
+
 **Camera video: the camera's own H.265, timed as it arrived; re-encode only without it**
 (`core/video.py`). A rosbag of the camera topic is not a video anyone can open. Decoding and
 re-encoding on the Jetson costs several CPU cores at 1920 x 1200 x 30 (the Orin Nano has no
@@ -366,7 +380,9 @@ on the Jetson, switches refused without their value, profile layering, mission v
 overrides, preflight, lease expiry and takeover, run lock in both modes, audit file, event
 hub (latest-wins, replay, cut-off), process protection and device conflicts (incl. outside
 the console, registry names against the launch files), recorder metadata, colour source
-choice (H.265, raw, idle decoder, restarts, all silent). `test_app_sim.py`: the HTTP API against the simulator (page, path traversal,
+choice (H.265, raw, idle decoder, restarts, all silent). `test_stream_decode.py` also: the GOP cache
+(picture < 0.35 s after a mid-GOP open vs > 0.8 s live-only; headers sent once; no packet lost or
+doubled at attach; no stale replay). `test_app_sim.py`: the HTTP API against the simulator (page, path traversal,
 event stream, camera views, depth, lease, parameter refusals, profiles, export, the whole
 mission flow with preflight, competition-mode run lock and audit). `test_convert.py`: the ROS
 converters with plain objects (quaternions, tilt-compensated magnetic heading, sigmas, NaN,

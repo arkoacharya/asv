@@ -1,6 +1,6 @@
 # PROJECT_MEMORY: RoboBoat 2027 ASV
 
-Last updated: 2026-12-25 (Claude, planning chat: actuator gate and control switch work on the real Pixhawk (Apon's bench run); `feat/T-203-actuator-gate` and with it `feat/F-01-hold-heading-lock` merged into `main` (T-203, T-413, T-412, F-01, F-41)); the same night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
+Last updated: 2026-12-25 (Claude, viewer chat: camera made solid for competition, branch `feat/T-102-camera-solid`, not merged: D-027 H.265 + 5 Gbps + one recovery path, E-039 exposure window past the sensor edge fixed, console picture at once (GOP cache), `oak_doctor.sh`); earlier Claude, planning chat: actuator gate and control switch work on the real Pixhawk (Apon's bench run); `feat/T-203-actuator-gate` and with it `feat/F-01-hold-heading-lock` merged into `main` (T-203, T-413, T-412, F-01, F-41)); the same night (Claude, feature-integration chat: console Hold view (hold, release, auto-hold switch, simulator push pad) sim-verified through the ROS sim stack, launch-argument leak fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-413, C-022, E-034; Q-028 answered)); earlier that evening: auto-hold + hold margin sim-verified, controller speed bug fixed, same branch `feat/F-01-hold-heading-lock`, not merged (T-412, D-026, E-033, Q-028)); earlier: position hold + heading lock sim-verified (F-01, F-41, T-403..T-407, D-023..D-025, C-021); earlier the same day: Pixhawk chat, MAVLink over USB bench-verified U0-U4 (T-105, C-020, E-030)
 
 The single source of truth for **what we are building, what was decided and why, what is
 done, what broke, and what is next**. Every chat and agent reads it before working and updates
@@ -290,7 +290,7 @@ while a task holds a lease; health on /system/health, decisions on /system/event
 | ID | Task | Where | Status | Notes |
 | --- | --- | --- | --- | --- |
 | T-101 | VN-200 driver, attitude TF, probe, simulator; bring-up on the Jetson; publish and log **all** its data (add magnetometer output + topic) | `vn200_driver`, `attitude_tf` | doing: bench bring-up on the Jetson done 2026-11-29 (steps 0-2, 4); left: roll sign, outdoor INS/GNSS, bench bag, step 3 mount, step 5 water, HSI calibration | `docs/sensors/vn200.md` steps 0-5; D-004 note |
-| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); depth accuracy, ROS checks, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5 |
+| T-102 | OAK-D LR: vendor driver config, monitor, horizon AE, probe, fake camera | `oak_tools`, `component_runner` | doing: host setup + probe PASS 2026-11-28 (depth 10 fps, C-012); camera crashes (E-018) open: E-039 fixed, D-027 setup, `oak_doctor.sh --soak` on the Jetson next; depth accuracy, unplug test left | `docs/sensors/oak_d_lr.md` steps 2-5, "At competition"; D-027 |
 | T-103 | UM982 driver + probe + simulator; PPS -> chrony; `gnss_main`/`gnss_aux` in URDF | `um982_driver`, `scripts/`, `asv_description` | doing: code + sim PASS; steps 1-2 PASS on the Jetson 2026-11-29 (E-015/E-016 fixed); left: PPS pin + overlay, step 3 (host, probe, antennas), PPS pin + overlay, steps 4-7, Pixhawk port (Phase 2) | `docs/sensors/um982.md`; C-005, D-018, D-019, C-015, C-016 |
 | T-104 | Livox Mid-360: `livox_ros_driver2` config, upside-down mount in URDF, time sync, network | `asv_bringup`, `asv_description` | todo | C-004 |
 | T-105 | MAVROS link to the Pixhawk, topics at rate, health | `pixhawk_tools`, `asv_bringup` (`mavros.launch.py`, `config/boat/{ardupilot_link,mavros,pixhawk}.yaml`), `scripts/setup_pixhawk_host.sh` | doing: code + sim + SITL PASS 2026-11-30; USB probe PASS on the bench 2026-12-10; USB link via relay sim PASS 2026-12-21; bench U0-U4 PASS over USB 2026-12-24; U6 (10 min) next | `docs/sensors/pixhawk.md`; D-020, C-018, C-020, E-020, E-021, E-030; Q-014, Q-021, Q-022, Q-026 |
@@ -744,7 +744,23 @@ mechanism, extended from `ardupilot_link.yaml`).
 
 
 ### D-027 · Camera for competition: H.265 on the camera, 5 Gbps USB, one recovery path
-2026-12-25 (T-102, viewer chat). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
+2026-12-25 (T-102, viewer chat). Apon: "I don't wanna think about h.264 or raw mode, decide
+which is best for the competition and make the camera system super solid". Confirms D-009 with
+measurements and adds the link, recovery and console parts. **Mode** alternatives: raw (NV12 ->
+BGR on the Jetson: measured 18.5 of 30 Hz delivered, 81 ms old, ~150 MB/s over USB, cannot be
+logged); H.265 on the camera (39 ms, 2.5 MB/s, the log is what the detector sees); both at once
+(the Luxonis driver cannot, E-003). The camera crashed in both modes (E-018), so stability does
+not choose: load, delay and logging do -> H.265; raw only for bench captures; T-502 still
+compares detector recall raw vs H.265 (20 Mbit/s). **Link** alternatives: USB 10 Gbps (Gen 2
+cable, margin through the dev kit's hub), USB 5 Gbps (8x the ~50 MB/s needed), Ethernet PoE 1 Gbps
+(M12 lock, isolation, but higher delay, no raw, a PoE switch; does not fix a firmware crash,
+and the kernel log showed the USB link clean) -> `i_usb_speed: SUPER`; Ethernet only if
+`oak_doctor.sh` shows USB resets mid-run. **Recovery**: depthai's own 10 s reconnect off
+(`DEPTHAI_RECONNECT_TIMEOUT=0`, oak.launch.py), the driver's diagnostics restart is the one
+path, `camera_monitor` a backstop at 25 s (10 s collided with the driver's own restart: ~30 s
+without picture per crash, Jetson log 2026-12-11; 10 s kept in sim, where it is the only
+recovery), launch respawn for a dead process. **Console**: GOP cache, picture 0.32 s median after
+opening (was 0.74 s, max 1.22 s). Doc: `docs/sensors/oak_d_lr.md` "At competition".
 
 ---
 
@@ -802,6 +818,35 @@ written. Answers Q-028.
 ## 9. Execution log
 
 Newest first.
+
+### 2026-12-25 · T-102: camera made solid for competition (D-027, E-039) (Claude, viewer chat)
+- Apon: the camera drops often even with extra power; Ethernet?; the console must show the feed
+  at once; "decide which one will be best for our competition ... make this whole camera system
+  super solid". The crash dumps and 2026-12-11 tests asked for were never collected.
+- Decided D-027: H.265 on the camera (raw for bench captures only), USB 5 Gbps, Ethernet only if
+  the USB link itself fails, one recovery path (depthai reconnect off, monitor backstop 25 s).
+- Found E-039 (exposure window past the sensor edge between two parameter calls) by reading what
+  every crashing run shared; fixed in `horizon_ae` + `geometry.plan_region_update`; `fake_oak` now
+  checks every window; sim pitches the bow +-10 deg.
+- Console: `GopCache` (`core/stream_decode.py`) keeps the camera's last GOP; a page's decoder starts
+  from it; reconcile timer 0.5 -> 0.25 s.
+- New `scripts/oak_doctor.sh` (+ `oak_crash_summary.py`): versions, apt history, DDS, ffmpeg, USB,
+  kernel log, crash-dump summary, optional timed soak in the boat mode -> one `.tgz`.
+- Verified (sandbox, RoboStack): oak_tools + viewer colcon 96 tests 0 failures (+ exhaustive planner,
+  crash summary on a depthai-layout dump and Apon's 2026-12-11 log: ran 4 s, 31 s without picture);
+  OAK `sim_integration.py` with the old helper FAIL (2 windows past the edge), new PASS (the only
+  other failure seen: the simulator's frame rate on 2 cores, E-008); console pytest 79 passed;
+  real console node + stand-in camera (real 1920x1200 H.265, 30 Hz, keyframe/s), view opened 8x:
+  first newly decoded picture median 0.32 s, max 0.43 s (main: 0.74 s, max 1.22 s);
+  `oak_doctor.sh` facts and soak paths run (no camera here).
+- Not verified: anything on the real camera (whether E-039 caused the crashes, recovery time
+  with reconnect off, 5 Gbps link). Section 13.
+- Shared files touched: `asv_console` (decoder cache, why: the console's camera view),
+  `asv_bringup` (`oak.yaml`, `oak.launch.py`, `features.yaml` note), `scripts/` (two new),
+  `docs/sensors/oak_d_lr.md`.
+- IDs: D-027 and E-039 reserved on `main` (`413b4b1`). `origin/feat/F-01-hold-heading-lock`
+  (`d7aca50`, the console Vehicle view, not on `main`) uses D-027 and E-035 locally: renumber both
+  before merging (its E-035 also collides with `main`'s E-035); `check_repo.py` warns.
 
 ### 2026-12-24 (night) · T-203: actuator gate and strict control switch (Claude, planning chat)
 - **Built:** `asv_control/core/gate.py` + `/control/actuator_gate` + `ros2 run asv_control gate`; `GateStatus`;
@@ -1849,6 +1894,11 @@ firmware fault with raw colour + 1920x1200 aligned depth. Needed: the crash dump
 around 03:23, how the camera is powered; then a fix and a 30-min soak in H.265 mode counting
 `/oak/status` outages/restarts, plus a forced unplug. Status: open. Raw mode was only a
 workaround; H.265 is the boat mode.
+Update 2026-12-25: one candidate trigger found and fixed (E-039); setup changed by D-027 (5 Gbps,
+one recovery path). The crash dumps were never received: `scripts/oak_doctor.sh --soak 10` now
+collects versions, kernel log, a readable crash-dump summary (firmware file/line) and a timed
+soak in one file. Next: Apon runs it on `feat/T-102-camera-solid`; if crashes remain, the dump
+location decides (Luxonis report, driver version from apt history, or the USB link).
 
 ### E-019 · Console process registry named the sensor drivers by short names
 Reported 2026-11-30 by the other chat (code reading). `processes.yaml` had `/vn200`, `/um982`;
@@ -2054,7 +2104,21 @@ physical model per controller, used by every block that predicts; test the speed
 not only the path you follow.
 
 ### E-039 · Horizon exposure helper can send an exposure window past the sensor edge
-2026-12-25 (T-102). Stub reserving the ID; full entry follows on `feat/T-102-camera-solid`.
+Found 2026-12-25 (T-102, viewer chat) reading code while looking for what the crashing runs of
+E-018 shared. `horizon_ae` sets the AE window in two calls (start row, then height); the driver
+sends the camera a whole window after each call, built from the new value and the stored
+other one. Moving the band down therefore briefly asked for rows past the sensor (e.g. 700-1300
+of 1200); at start the driver's file values (380, 500) were assumed nowhere. `fake_oak` accepted
+anything, so the simulator could not see it. Fix: `geometry.plan_region_update` picks an order
+whose every step fits (one always does: both failing would need the two windows to exceed
+twice the sensor height), from row 0 when what the driver holds is unknown (start, after a
+camera gap, after a failed call); `fake_oak` counts windows past the edge (diagnostics), and
+`sim_integration.py` tilts the bow +-10 deg and requires none. Verified: exhaustive planner
+test over all windows on a 50-px grid; sim with the old helper: 2 windows past the edge in 30 s
+(FAIL), new: 0 in 4 runs. Status: fixed on `feat/T-102-camera-solid`; whether these windows
+crashed the real camera is not proven (they were sent in every run that crashed). Lessons: a
+simulator that accepts what the device may not (pitfall 16) hides exactly this; when one
+change is applied in parts, every intermediate state is a real command to the device.
 
 ## 11. Known pitfalls
 
@@ -2128,6 +2192,9 @@ Learned by us or seen in other teams' code. Check new work against this list.
 36. An included launch file's arguments stay visible to the includes after it unless the include
     is scoped (E-034): two files that both use `port` or `params` break each other silently.
     Umbrella files wrap each include in `GroupAction(scoped=True)`.
+37. A setting applied in several calls sends every intermediate state to the device (E-039): order
+    the calls so each step is valid, and start from a known state when the device's is unknown.
+    Two recovery mechanisms with similar timers fight each other (D-027): give recovery one owner.
 
 ---
 
@@ -2220,6 +2287,10 @@ Each item is a step with an exit check in the device's integration doc.
   ROS topics at rate incl. `/vn200/mag` 50 Hz; 2-min bench bag; mount near CG away from
   thruster cables, extrinsics measured; INS TRACKING outdoors; gravity angle < 2 deg in waves;
   10-minute log as first replay fixture; heading study thrusters off/on (T-111).
+- **OAK-D LR crashes (E-018, D-027):** on `feat/T-102-camera-solid`, `./scripts/oak_doctor.sh --soak 10`:
+  pass = 0 link errors and 0 new crash dumps in 10 min; if any: time to recover <= ~15 s, and the
+  dump's firmware location; send the `.tgz`. Then 30 min soak, a forced unplug, console camera
+  view opens with a live picture in < 0.5 s.
 - **OAK-D LR** (`docs/sensors/oak_d_lr.md`): USB 3 at 5000 Mbit/s; probe PASS
   incl. depth accuracy at 3 m and 8 m; aligned depth really 1280x800; colour 30 + stereo 15 fps
   fit; exposure region works in sensor pixels; USB or PoE (Q-008); unplug recovery ~20 s;
@@ -2327,7 +2398,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_system` | `asv_system` | sim-verified | 0 | Python; feature registry + feature manager (leases), FeatureNode base, Health, EventLog, `features` CLI, demo features (D-022); 26 tests |
 
 Other folders: `scripts/` (`install_ros2_jazzy.sh`, `setup_vn200_host.sh`, `record_vn200.sh`,
-`setup_oak_host.sh`, `oak_probe.sh`, `setup_dds_host.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
+`setup_oak_host.sh`, `oak_probe.sh`, `oak_doctor.sh`, `oak_crash_summary.py`, `setup_dds_host.sh`, `setup_um982_host.sh`, `setup_um982_time.sh`, `setup_um982_pps.sh`, `setup_pixhawk_host.sh`), `docs/sensors/` (`vn200.md`, `oak_d_lr.md`, `um982.md`, `pixhawk.md`), `tools/` (`check_repo.py`, `studies/`), `docs/`,
 `docker/`, `firmware/safety_mcu/`, `models/`, `data/`, `.github/workflows/`.
 
 ---

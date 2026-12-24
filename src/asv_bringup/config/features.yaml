@@ -88,7 +88,7 @@ features:
     nodes: [/oak, /oak_monitor, /oak_horizon_ae]
     status: sim-verified
     resources: {cpu_cores: 0.3}
-    note: ros2 launch asv_bringup oak.launch.py (E-018 crash open)
+    note: "ros2 launch asv_bringup oak.launch.py (H.265, 5 Gbps, one recovery path, D-027; E-018 crash open, E-039 fixed; scripts/oak_doctor.sh)"
   autopilot_link:
     id: T-105
     title: Pixhawk link (USB via pixhawk_relay, MAVROS allowlist, pixhawk_monitor; C-020)

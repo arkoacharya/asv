@@ -8,9 +8,13 @@ smooths it over a few seconds of waves, and gives it to the driver as the AE reg
 
 It talks to the driver only through its runtime parameters (rgb.r_auto_exp_region_*), so
 the same node works with depthai_ros_driver_v3 and with fake_oak. The two edges are set
-in two sequential calls on purpose: the driver rebuilds the region from its stored values
+in sequential calls on purpose: the driver rebuilds the region from its stored values
 for each parameter, so setting both in one call would combine the new height with the
-old start row.
+old start row. For the same reason the ORDER matters: the window after each call must lie
+inside the sensor, or the camera gets an out-of-range exposure window (E-039, a candidate
+for the E-018 firmware crashes). `geometry.plan_region_update` picks a safe order; when
+what the driver holds is unknown (first update, or after a camera gap, when the driver may
+have restarted with its file values) it moves the start row to 0 first.
 """
 
 import rclpy
@@ -22,7 +26,8 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, RegionOfInterest
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from .geometry import BandSmoother, clip_band, k_from_camera_info, quat_to_matrix, water_band_rows
+from .geometry import (BandSmoother, clip_band, k_from_camera_info, plan_region_update, quat_to_matrix,
+                       water_band_rows)
 
 
 def _int_param(name, value):
@@ -58,9 +63,20 @@ class HorizonAe(Node):
         self.busy_since = 0.0
         self.updates = 0
         self._warned = set()
+        # (y, h) the driver holds, as far as we know; None = unknown -> safe 3-step update
+        self.applied = None
+        self.gap_s = p("camera_gap_s", 2.0).value
+        self._last_info = None
         self.create_timer(1.0 / max(0.2, p("rate_hz", 2.0).value), self._tick)
 
     def _on_info(self, msg):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if self._last_info is not None and now - self._last_info > self.gap_s:
+            # The camera was silent: the driver may have restarted and reloaded its file
+            # values, so what it holds is unknown again. Resend from a safe state.
+            self.applied = None
+            self.smoother.mark_sent(None)
+        self._last_info = now
         if msg.k[0] > 0:
             self.info = msg
 
@@ -120,33 +136,45 @@ class HorizonAe(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         if self.busy and now - self.busy_since > 5.0:
             # The driver blocks its executor while it re-connects to the camera; a call made
-            # then may never be answered. Give up on it and try again.
+            # then may never be answered. Give up on it and try again, from a safe state.
             self.busy = False
+            self.applied = None
         if self.busy or not self.smoother.update_due(region[1:4:2]):
             return
         if not self.cli.service_is_ready():
             self._warn_once("srv", "driver parameter service not available yet")
             return
+        _, y, _, h = region
+        steps = plan_region_update(self.applied, (y, h), self.sensor_h)
+        if not steps:
+            self.smoother.mark_sent((y, h))
+            return
         self.busy = True
         self.busy_since = now
-        _, y, _, h = region
+        names = {"y": self.prefix + ".r_auto_exp_region_start_y", "h": self.prefix + ".r_auto_exp_region_height"}
 
-        def second(fut):
-            self.busy = False
-            if fut.result() is not None and all(r.successful for r in fut.result().results):
+        def run(i):
+            if i == len(steps):
+                self.busy = False
+                self.applied = (y, h)
                 self.smoother.mark_sent((y, h))
                 self.updates += 1
                 self.get_logger().debug("AE region rows %d-%d" % (y, y + h))
-
-        def first(fut):
-            if fut.result() is None:
-                self.busy = False
                 return
-            req = SetParameters.Request(parameters=[_int_param(self.prefix + ".r_auto_exp_region_height", h)])
-            self.cli.call_async(req).add_done_callback(second)
+            key, value = steps[i]
 
-        req = SetParameters.Request(parameters=[_int_param(self.prefix + ".r_auto_exp_region_start_y", y)])
-        self.cli.call_async(req).add_done_callback(first)
+            def done(fut):
+                res = fut.result()
+                if res is None or not all(r.successful for r in res.results):
+                    self.busy = False
+                    self.applied = None        # partly applied: resend from a safe state
+                    return
+                run(i + 1)
+
+            req = SetParameters.Request(parameters=[_int_param(names[key], value)])
+            self.cli.call_async(req).add_done_callback(done)
+
+        run(0)
 
 
 def main(args=None):

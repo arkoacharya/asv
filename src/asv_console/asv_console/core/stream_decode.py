@@ -26,6 +26,81 @@ from .backend import Frame
 from .video import HEVC, _HEADERS, _KEYS, codec_of, nal_type, split_nals
 
 
+class GopCache:
+    """The camera's packets since the last keyframe, kept while nobody watches, so a decoder
+    started later begins at once instead of waiting up to a keyframe interval (D-027).
+
+    Cheap: no decoding, ~2.5 MB/s through ROS, at most one GOP (~1 s, ~2.5 MB) held. A decoder
+    `attach`es: the cached packets are replayed to it (the stream headers first if the keyframe
+    lacks them), then every new packet is forwarded, all under one lock so none is lost or
+    doubled at the switch. A cache older than `max_age_s` (camera stopped) is not replayed: an
+    old picture must not look live.
+    """
+
+    def __init__(self, max_packets: int = 150, max_bytes: int = 16_000_000, max_age_s: float = 2.0,
+                 clock=time.monotonic):
+        self.max_packets, self.max_bytes, self.max_age_s = max_packets, max_bytes, max_age_s
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._gop = []                    # [(data, keyframe, stamp_ns, encoding, w, h)]
+        self._bytes = 0
+        self._last = 0.0
+        self._headers: Dict[int, bytes] = {}
+        self._subs: Dict[str, Callable] = {}
+        self.stats = {'packets': 0, 'gops': 0, 'replayed': 0}
+
+    def add(self, data: bytes, keyframe: bool, stamp_ns: int, encoding: str, w: int, h: int) -> None:
+        codec = codec_of(encoding)
+        key = keyframe
+        if codec is not None:
+            nals = split_nals(data)
+            types = [nal_type(data, a, b, codec) for a, b in nals]
+            key = key or bool(_KEYS[codec] & set(types))
+        with self._lock:
+            self.stats['packets'] += 1
+            self._last = self._clock()
+            if codec is not None:
+                for (a, b), t in zip(nals, types):
+                    if t in _HEADERS[codec]:
+                        self._headers[t] = data[a:b]
+            pkt = (data, key, stamp_ns, encoding, w, h)
+            if key:
+                self._gop, self._bytes = [pkt], len(data)
+                self.stats['gops'] += 1
+            elif self._gop and len(self._gop) < self.max_packets and self._bytes + len(data) <= self.max_bytes:
+                self._gop.append(pkt)
+                self._bytes += len(data)
+            else:
+                self._gop, self._bytes = [], 0   # no keyframe yet, or too long: wait for the next
+            for fn in list(self._subs.values()):
+                fn(*pkt)
+
+    def attach(self, name: str, fn: Callable) -> int:
+        """Replay the cached GOP to fn(data, keyframe, stamp_ns, encoding, w, h), then forward
+        new packets. Returns how many packets were replayed."""
+        with self._lock:
+            gop = self._gop if self._gop and self._clock() - self._last <= self.max_age_s else []
+            for i, (data, key, st, enc, w, h) in enumerate(gop):
+                if i == 0:
+                    codec = codec_of(enc)
+                    have = {nal_type(data, a, b, codec) for a, b in split_nals(data)} if codec else set()
+                    missing = [self._headers[t] for t in sorted(_HEADERS.get(codec, ())) if t in self._headers
+                               and t not in have]
+                    data = b''.join(missing) + data
+                fn(data, key, st, enc, w, h)
+            self._subs[name] = fn
+            self.stats['replayed'] += len(gop)
+            return len(gop)
+
+    def detach(self, name: str) -> None:
+        with self._lock:
+            self._subs.pop(name, None)
+
+    def status(self) -> Dict:
+        with self._lock:
+            return dict(self.stats, cached=len(self._gop), age_s=round(self._clock() - self._last, 2) if self._last else None)
+
+
 class StreamDecoder:
 
     def __init__(self, ffmpeg: Optional[str], width: int = 1280, fps: float = 15.0, threads: int = 2,

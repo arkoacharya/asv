@@ -83,3 +83,80 @@ def test_no_headers_and_wrong_codec_say_why(tmp_path):
     assert 'not H.265' in dec.status()['error']
     dec.close()
     assert 'not installed' in StreamDecoder(None).status()['error']
+
+
+def _live(cache, packets, stop_at, rate=30.0, t_attach=None, on_attach=None):
+    """Camera at `rate` into the cache; at packet t_attach call on_attach() (a page opens)."""
+    t0 = time.monotonic()
+    for k in range(stop_at):
+        if k == t_attach and on_attach:
+            on_attach()
+        data, key = packets[k % len(packets)]
+        cache.add(data, key, int(1e9 * k / rate), 'hevc', 320, 200)
+        time.sleep(max(0.0, t0 + (k + 1) / rate - time.monotonic()))
+
+
+def _headers_once(pk):
+    """Stream headers (VPS/SPS/PPS) on the first keyframe only, as some encoders send them."""
+    from asv_console.core.video import HEVC, nal_type, split_nals
+    out = []
+    for i, (d, key) in enumerate(pk):
+        if i and key:
+            d = b''.join(d[a:b] for a, b in split_nals(d) if nal_type(d, a, b, HEVC) not in (32, 33, 34))
+        out.append((d, key))
+    return out
+
+
+def _first_frame_after_open(tmp_path, use_cache, headers_once=False):
+    from asv_console.core.stream_decode import GopCache
+    pk = hevc_stream(tmp_path, True, frames=90)
+    pk = _headers_once(pk) if headers_once else pk
+    cache, got, opened = GopCache(), [], {}
+    dec = StreamDecoder(FFMPEG, width=320, fps=15, on_frame=lambda f: got.append(time.monotonic()))
+
+    def open_page():
+        opened['t'] = time.monotonic()
+        fn = lambda d, k, st, enc, w, h: dec.feed(d, k, enc, w, h, st)   # noqa: E731
+        if use_cache:
+            opened['replayed'] = cache.attach('decoder', fn)
+        else:                               # what the console did before: live packets only
+            cache._subs['decoder'] = fn
+    _live(cache, pk, stop_at=110, t_attach=34, on_attach=open_page)      # page opens 4 frames into GOP 2
+    time.sleep(0.4)
+    dec.close()
+    return (got[0] - opened['t']) if got else None, opened.get('replayed')
+
+
+def test_cache_shows_the_picture_at_once(tmp_path):
+    with_cache, replayed = _first_frame_after_open(tmp_path, True)
+    without, _ = _first_frame_after_open(tmp_path, False)
+    assert replayed == 4                                    # GOP 2's keyframe + 3 P-frames
+    assert with_cache is not None and with_cache < 0.35, with_cache
+    assert without is not None and without > 0.8, without   # waited for the next keyframe (26 frames)
+
+
+def test_cache_supplies_headers_the_keyframe_lacks(tmp_path):
+    # headers only on the stream's first keyframe: a decoder joining later never sees them,
+    # the cache remembers them and puts them in front of the replayed keyframe
+    with_cache, replayed = _first_frame_after_open(tmp_path, True, headers_once=True)
+    assert replayed == 4 and with_cache is not None and with_cache < 0.35, with_cache
+    without, _ = _first_frame_after_open(tmp_path, False, headers_once=True)
+    # live packets alone: no picture until the clip loops back to its first keyframe (~1.9 s
+    # here); a camera that sends headers once would never come round to it
+    assert without is None or without > 1.5, without
+
+
+def test_cache_no_loss_or_double_at_attach_and_no_stale_replay(tmp_path):
+    from asv_console.core.stream_decode import GopCache
+    pk = hevc_stream(tmp_path, True, frames=60)
+    now = [0.0]
+    cache, seen = GopCache(clock=lambda: now[0]), []
+    for k in range(40):                     # GOP 2 holds packets 30..39
+        cache.add(pk[k][0], pk[k][1], k, 'hevc', 320, 200)
+    assert cache.attach('a', lambda d, key, st, *_: seen.append(st)) == 10
+    for k in range(40, 45):
+        cache.add(pk[k][0], pk[k][1], k, 'hevc', 320, 200)
+    assert seen == list(range(30, 45))      # replay then live, each packet once, in order
+    cache.detach('a')
+    now[0] = 5.0                            # camera silent for 5 s
+    assert cache.attach('b', lambda *a: None) == 0     # an old picture is not replayed as live

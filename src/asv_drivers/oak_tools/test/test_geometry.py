@@ -120,3 +120,44 @@ def test_quaternion_and_rpy_agree():
     cr, sr = math.cos(0.1), math.sin(0.1)
     q = (sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
     assert np.allclose(quat_to_matrix(*q), r, atol=1e-12)
+
+
+def _apply(old, steps, sensor_h):
+    """Windows the camera would receive, one per step (the driver combines new + stored)."""
+    y, h = old if old is not None else (380, 500)       # unknown: whatever the driver holds
+    seen = []
+    for key, v in steps:
+        if key == "y":
+            y = v
+        else:
+            h = v
+        seen.append((y, h))
+    return (y, h), seen
+
+
+def test_region_update_never_leaves_the_sensor():
+    from oak_tools.geometry import plan_region_update
+    H = 1200
+    windows = [(y, h) for y in range(0, H, 50) for h in range(50, H + 1, 50) if y + h <= H]
+    for old in windows + [None]:
+        unknown_holds = [(380, 500), (0, 1200), (1100, 100), (0, 50)] if old is None else [old]
+        for new in windows:
+            steps = plan_region_update(old, new, H)
+            for held in unknown_holds:
+                final, seen = _apply(held if old is None else old, steps, H)
+                assert final == new, (old, held, new, steps)
+                assert all(0 <= y and h >= 1 and y + h <= H for y, h in seen), (old, held, new, steps, seen)
+
+
+def test_region_update_examples():
+    from oak_tools.geometry import plan_region_update
+    # moving down: start row first would give rows 700-1300 (E-039) -> height first
+    _, old_order = _apply((400, 600), [("y", 700), ("h", 400)], 1200)   # what horizon_ae used to send
+    assert old_order[0] == (700, 600)                                      # rows 700-1300: past the edge
+    assert plan_region_update((400, 600), (700, 400), 1200) == [("h", 400), ("y", 700)]
+    # moving up: start row first is safe
+    assert plan_region_update((700, 400), (300, 800), 1200) == [("y", 300), ("h", 800)]
+    assert plan_region_update((300, 500), (300, 500), 1200) == []
+    assert plan_region_update(None, (380, 500), 1200) == [("y", 0), ("h", 500), ("y", 380)]
+    with pytest.raises(ValueError):
+        plan_region_update((0, 100), (900, 400), 1200)
