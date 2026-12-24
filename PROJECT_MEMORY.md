@@ -675,8 +675,14 @@ Newest first.
 - Verified (sandbox, simulator pty): MAVROS direct on the tty 12 s unplug -> back only 23 s
   after the replug (E-030); with the relay -> CONFIGURING at the replug, STREAMING +5 s; probe
   auto through the endpoint PASS (handshake 31 ms); `--check-usb` names the relay as the one
-  reader. `colcon test` pixhawk_tools **44 passed** (22 core, 14 sim probe, 5 relay, 3
+  reader. `colcon test` pixhawk_tools **45 passed** (22 core, 15 sim probe, 5 relay, 3
   devices); ruff E9,F clean; check_repo 0 errors.
+- Bench 2026-12-24 (Jetson, USB): `--check` all PASS (`/dev/asv/pixhawk -> /dev/ttyACM0`);
+  probe 0 lost of 1747, RTT p50 3.9 / p95 4.9 ms (MEASURED; 12-10's ~20 ms was not the floor);
+  `MAV_GCS_SYSID` 255 and `RC_OVERRIDE_TIME` 3 were back at defaults (cause unknown, asked
+  Apon); `--apply-link-params` set both, handshake PASS (17 ms), but RESULT stayed FAIL on the
+  values read before the write: probe now re-reads after a write that needs no reboot (test
+  added, 45 tests).
 - Left: Apon's USB steps U0-U6 on the Jetson (section 13); Q-026 (Ethernet cable), Q-014 (RC
   receiver), failsafes back on and the override switch before water (pitfall 32, T-201).
 
@@ -1929,7 +1935,7 @@ Checked against the repo on 2026-11-27.
 | `src/asv_drivers/oak_tools` | `oak_tools` | sim-verified | 1 | 39 tests + sim integration PASS |
 | `src/asv_common` | `asv_common` | implemented | 0 | 32 tests |
 | `src/asv_drivers/um982_driver` | `um982_driver` | sim-verified | 1 | 46 tests + sim integration 10/10 PASS (non-root); probe, simulator, bag report; bench next (T-103) |
-| `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | USB probe bench-verified; USB relay sim-verified | 1-2 | 44 tests (22 core, 14 probe vs simulator, 5 relay, 3 devices); probe, relay (USB link, C-020), monitor, simulator; USB steps U0-U6 next (T-105) |
+| `src/asv_drivers/pixhawk_tools` | `pixhawk_tools` | USB probe bench-verified; USB relay sim-verified | 1-2 | 45 tests (22 core, 15 probe vs simulator, 5 relay, 3 devices); probe, relay (USB link, C-020), monitor, simulator; USB steps U0-U6 next (T-105) |
 | `src/asv_drivers/safety_mcu_bridge` | `safety_mcu_bridge` | skeleton | 1-2 | T-106 |
 | `src/asv_localization` | `asv_localization` | skeleton | 3 | |
 | `src/asv_perception` | `asv_perception` | skeleton | 5 | |

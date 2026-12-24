@@ -450,8 +450,12 @@ def main(argv=None):
             for rnd in range(4):
                 if not to_write and rnd > 0:
                     break
+                wrote = bool(to_write)
                 need_reboot = step_apply(io, base, a.link, to_write, version, a, checks) if to_write else False
                 if not need_reboot:
+                    if wrote:     # values take effect at once: re-read so the result judges the new values
+                        checks = [c for c in checks if c not in pchecks]
+                        values, to_write, version, pchecks = step_params(io, base, a.link, version, facts, checks, sitl)
                     break
                 if not a.reboot:
                     checks.append(Check('reboot', WARN, 'needed for NET_/SERIAL changes',

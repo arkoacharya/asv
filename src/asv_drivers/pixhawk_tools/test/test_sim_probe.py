@@ -128,6 +128,17 @@ def test_override_refused_wrong_gcs_id(tmp_path, sim_factory):
     assert c['param MAV_GCS_SYSID']['level'] == 'FAIL'
 
 
+def test_apply_without_reboot_judges_the_new_values(tmp_path, sim_factory):
+    # bench 2026-12-24: params set "ok" but RESULT stayed FAIL on the values read before the write
+    s = sim_factory('--param', 'MAV_GCS_SYSID=255', '--param', 'RC_OVERRIDE_TIME=3', linked=True)
+    rc, c, _ = run_probe(tmp_path, 'udpout:127.0.0.1:%d' % s.p2, '--apply-link-params', transport='eth',
+                         baseline=s.baseline)
+    assert c['set MAV_GCS_SYSID']['level'] == 'PASS' and c['set RC_OVERRIDE_TIME']['level'] == 'PASS'
+    assert c['param MAV_GCS_SYSID']['level'] == 'PASS' and c['param RC_OVERRIDE_TIME']['level'] == 'PASS'
+    assert c['hazard RC_OVERRIDE_TIME']['level'] == 'PASS'
+    assert c['override handshake']['level'] == 'PASS' and rc == 0
+
+
 def test_override_refused_switch_low(tmp_path, sim_factory):
     s = sim_factory('--param', 'RC12_OPTION=46', '--switch', 'low', linked=True)
     rc, c, f = run_probe(tmp_path, 'udpout:127.0.0.1:%d' % s.p2, transport='eth', baseline=s.baseline)

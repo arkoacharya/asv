@@ -75,7 +75,8 @@ nothing answering.
 - [x] MAVROS + monitor STREAMING against SITL; FCU reboot recovered (simulator)
 - [x] Bench: probe over USB on our V6X, link params applied, override handshake PASS (2026-12-10)
 - [x] MAVROS over USB via the relay: 12 s unplug recovered at replug (simulator pty, 2026-12-21)
-- [ ] Bench: docs/sensors/pixhawk.md USB steps U0-U6 on the real V6X
+- [x] Bench U0-U1 over USB on the Jetson: check PASS, probe 0 loss, RTT p95 4.9 ms (2026-12-24)
+- [ ] Bench: docs/sensors/pixhawk.md USB steps U2-U6 on the real V6X
 - [ ] Boat: link through a 10-minute run with 0 loss; RC takeover seen in `/pixhawk/status`
 
 ## Design decisions
