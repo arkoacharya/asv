@@ -632,6 +632,8 @@ Before features: sync the repo (T-007), interface contracts v1 (T-008), feature 
 registry is the unit of planning and switching. Alternative argued: one package per feature
 (features share maths and state: duplication or cross-imports).
 
+### C-020 · Pixhawk link over USB through `pixhawk_relay` (reserved, T-105 Pixhawk chat; full entry on feat/T-105-usb-link)
+
 ## 9. Execution log
 
 Newest first.
@@ -1667,6 +1669,8 @@ its own E-025/E-026 to a branch. Fix: the edits were replayed from the chat tran
 push or leave a patch before a chat ends (conventions section 11, CLAUDE.md); `check_repo.py`
 warns on IDs defined differently on fetched branches. Status: fixed. Lesson: a sandbox is not
 storage; the Project memory saying "done" is not the repo having it.
+
+### E-030 · MAVROS reconnects a vanished serial port only every 30 s (reserved, T-105 Pixhawk chat; full entry on feat/T-105-usb-link)
 
 ## 11. Known pitfalls
 
