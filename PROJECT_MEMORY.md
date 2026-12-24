@@ -132,11 +132,16 @@ while a task holds a lease; health on /system/health, decisions on /system/event
   Chrome clicks against both simulators. Found E-034: the console could not start inside
   `sim.launch.py` or `boat.launch.py`. **Boat, from the "ASV ROS 2 feature plan" chat (not in the
   repo):** Rover 4.7.3 flashed; probe: link params PASS, override handshake in 39 ms, 0 of 1069
-  lost, RTT 19.5 ms; the Pixhawk still sees no RC receiver (chancount 0, Q-014), so the takeover
-  is unproven; practice mode is on (`practice_no_tx.lua`, `SCR_ENABLE 1`, `~/practice_mode.py`, on
-  the Jetson only); `RC3_TRIM` must be 1500. **T-203 (actuator gate) is not started** (no code on
-  any branch). On the boat the Hold buttons reach no thruster until the takeover, the motor map,
-  T-203 and odometry (feature 1) exist; the first test is the shadow hand-push with
+  lost, RTT 19.5 ms. Later that evening (same chat): the receiver works (manual arming, driving and
+  switching sides on channel 6); the first script let the sticks drive with channel 6 HIGH while
+  the Jetson was silent, so the strict `control_switch.lua` replaced it (LOW: only the sticks; HIGH:
+  only the Jetson; Jetson silent: HOLD, motors stopped), installed on the real Pixhawk in practice
+  mode with `~/practice_mode.py on` (`SCR_ENABLE 1`, `SCR_USER1` 1 practice / 0 competition),
+  SITL-tested; its four bench tests (thrusters off) and the FlySky failsafe check are next. Neither
+  script is in the repo. The gate must send steering, throttle and sideways together, each within
+  0.4 s, or the script stops the motors. `RC3_TRIM` must be 1500. **T-203 (actuator gate) is not
+  started** (no code on any branch). On the boat the Hold buttons reach no thruster until the motor
+  map, T-203 and odometry (feature 1) exist; the first test is the shadow hand-push with
   `profile:=bench` (section 13, console README).
 - **Auto-hold and hold margin (T-412, 2026-12-24 evening, same branch, not merged).** The boat now
   holds station by itself whenever it should be still and no task moves it (`/guidance/auto_hold`,
@@ -806,8 +811,11 @@ Newest first.
   start refused, release with the excursion in the result, auto-hold resumes); Chrome clicks at
   human speed against the laptop simulator and the ROS sim stack (no page errors; day, dusk,
   night; 420 px phone layout); CI lint and `check_repo.py` clean.
-- Left: the boat prerequisites (section 13: receiver and takeover, motor map, T-203, odometry),
+- Left: the boat prerequisites (section 13: switch bench tests, motor map, T-203, odometry),
   then the shadow hand-push test with `profile:=bench`; merging the branch (Apon).
+- 23:30: boat status corrected from the "ASV ROS 2 feature plan" chat (it had moved on since
+  22:36): the receiver works and the strict `control_switch.lua` is installed; sections 5 and 13
+  and the console README table updated. T-203 still not started anywhere.
 
 ### 2026-12-24 (evening) · T-412: auto-hold and hold margin; E-033 controller speed bug (Claude, feature-integration chat)
 - Apon: hold "autonomously (and also manually) selected whenever this feature can help,
@@ -2094,17 +2102,20 @@ Learned by us or seen in other teams' code. Check new work against this list.
 Each item is a step with an exit check in the device's integration doc.
 
 - **Hand-push test of the console hold (T-413)**, in this order (console README table): (1) the
-  Pixhawk sees the RC receiver and the takeover is proven (Q-014: ch6 low -> override handshake
-  FAIL, high -> PASS, timeout ~0.5 s); (2) each motor output spins the corner it names on the hull
+  strict channel 6 switch passes its bench tests (thrusters off, `/mavros/rc/out` outputs 3-6:
+  LOW + armed + throttle up -> they move; HIGH -> 1500 whatever the sticks do; LOW again -> 1500
+  until the throttle is centred; transmitter off -> `practice_mode.py status` says PILOT side);
+  (2) each motor output spins the corner it names on the hull
   (PLAN.md feature 3), `RC3_TRIM` 1500; (3) the actuator gate (T-203); (4) `/odometry/local` from
   the VN-200 and UM982 (feature 1); (5) shadow, thruster power off: `boat.launch.py profile:=bench`,
   Hold here, push the hull by hand: the Hold view shows the distance, margin events, the
   controller's estimated push and inputs, and SHADOW; (6) live in the water with the transmitter
   in hand, pushing on the hull away from the thrusters.
-- **Practice mode off before any water run** (from the "ASV ROS 2 feature plan" chat):
-  `practice_no_tx.lua` (`SCR_ENABLE 1`) lets the Jetson drive with no transmitter heard. Remove it
-  once the receiver works; it and `~/practice_mode.py` exist only on the Jetson: bring them into
-  the repo or delete them.
+- **Competition mode on the Pixhawk before an event run** (from the "ASV ROS 2 feature plan"
+  chat): `control_switch.lua` in practice mode (`SCR_USER1 1`) lets the Jetson drive with no
+  transmitter heard; `python3 ~/practice_mode.py off` locks the boat when the transmitter is off
+  (handbook 5.3). FlySky failsafe presets: channels 1, 3, 4 centred, 5 and 6 low. The script and
+  `practice_mode.py` exist only on the Jetson and in that chat: bring them into the repo.
 
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with

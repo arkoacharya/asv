@@ -97,7 +97,7 @@ move the boat?* in the view says which is missing:
 
 | Needs | Today (2026-12-24) | Exit check |
 | --- | --- | --- |
-| RC receiver seen by the Pixhawk and the takeover switch proven (Q-014) | not yet: `RC_CHANNELS chancount 0` | probe: ch6 low -> override refused, high -> accepted, ~0.5 s timeout |
+| RC receiver and the strict channel 6 switch (`control_switch.lua`) | receiver works; strict switch installed (practice mode), bench tests next | thrusters off, `/mavros/rc/out` outputs 3-6: ch6 HIGH -> 1500 whatever the sticks do; transmitter off -> `practice_mode.py status` says PILOT side |
 | Thruster outputs mapped to corners on the hull (PLAN.md feature 3) | saved params, unverified | each motor test spins the corner it names |
 | Actuator gate (T-203) | not started | `/control/autonomy_engaged` true only with the takeover released |
 | Odometry from the VN-200 and UM982 (PLAN.md feature 1) | not built | `/odometry/local` at 50 Hz, Odometry row green |
