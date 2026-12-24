@@ -2153,8 +2153,10 @@ Each item is a step with an exit check in the device's integration doc.
 - **Restore the Pixhawk failsafes before any water run** (pitfall 32): `FS_THR_ENABLE` back on
   with a bound receiver, `BRD_SAFETY_DEFLT` and `BATT_MONITOR` to the T-201 baseline; check with
   `pixhawk_probe` (step 2) and a transmitter-off test (T-207).
-- **Actuator gate on the Jetson (T-203)**, thruster power off first: `sudo apt install ros-jazzy-mavros-extras`,
-  build, `ros2 run pixhawk_tools control_switch competition` (new script), `ros2 launch asv_bringup gate.launch.py`,
+- **Actuator gate on the Jetson (T-203)**, thruster power off first: `sudo apt install ros-jazzy-mavros
+  ros-jazzy-mavros-msgs ros-jazzy-mavros-extras ros-jazzy-libmavconn` (together, so the versions match); coming from
+  `main`, first `rm -rf build/asv_{control,guidance,sim} install/asv_{control,guidance,sim}`: these packages changed from
+  C++ to Python and the old folders make the build fail ("File exists", rehearsed 2026-12-25); build, `ros2 run pixhawk_tools control_switch competition` (new script), `ros2 launch asv_bringup gate.launch.py`,
   `ros2 run asv_control gate status`; channel 6 low -> high must give ENGAGED; `gate nudge --surge 0.15`, `--sway`,
   `--yaw`; takeover during a nudge. Then the same with thrusters in water to check the corners (T-208).
 - **FlySky failsafe presets (T-207):** channels 1, 3, 4 centred, 5 and 6 low; transmitter off while the Jetson drives
