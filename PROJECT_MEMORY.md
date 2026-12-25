@@ -810,6 +810,13 @@ written. Answers Q-028.
 
 Newest first.
 
+### 2026-12-25 · 3D model of the boat added (Claude, hardware chat)
+- Added `docs/3d-model/`: GLB for the website, STEP, STL, print files, eight pictures, README. No code changed.
+- Sizes are GUESS (scaled from photos, about 20 mm error); Q-006 and T-109 stay open.
+- The model shows an emergency stop, main fuse and contactor as a proposal: the real boat has none yet.
+- Thruster cones: all inward, front pair forward, rear pair backward (rear from a drawing only).
+  The motor directions in `vehicle.yaml` need the T-208 spin test.
+
 ### 2026-12-24 (night) · T-203: actuator gate and strict control switch (Claude, planning chat)
 - **Built:** `asv_control/core/gate.py` + `/control/actuator_gate` + `ros2 run asv_control gate`; `GateStatus`;
   `config/boat/vehicle.yaml` (RC channels, outputs); `control_switch.lua` + installer `control_switch`;
